@@ -1,0 +1,323 @@
+/**
+ * MusicXML 3.1 & Standard MIDI File (.mid) Exporters
+ * Supports SATB (4 separate staves) & Piano Grand Staff, accurate key/scale spelling,
+ * explicit accidentals in melodic minor, and proper <tie> / <tied> tags for Species 4 syncopations.
+ */
+import { STEPS_PER_MEASURE, VOICE_NAMES } from '../theory/constants.js';
+import { spellPitch } from '../theory/key.js';
+
+/**
+ * Splits a voice's NoteSpans at barline boundaries so each measure has valid MusicXML durations & tie flags.
+ */
+export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures) {
+  const perMeasure = Array.from({ length: totalMeasures }, () => []);
+
+  for (let m = 0; m < totalMeasures; m++) {
+    const mStart = m * STEPS_PER_MEASURE;
+    const mEnd = mStart + STEPS_PER_MEASURE;
+    let cursor = mStart;
+
+    for (const span of voiceTrack.notes) {
+      if (span.endStep <= mStart || span.startStep >= mEnd) continue;
+      const segStart = Math.max(mStart, span.startStep);
+      const segEnd = Math.min(mEnd, span.endStep);
+
+      if (segStart > cursor) {
+        emitRestSegments(perMeasure[m], cursor, segStart - cursor);
+      }
+
+      const dur = segEnd - segStart;
+      const tieStop = span.startStep < mStart;
+      const tieStart = span.endStep > mEnd;
+      emitNoteSegments(perMeasure[m], span, dur, tieStop, tieStart);
+      cursor = segEnd;
+    }
+
+    if (cursor < mEnd) {
+      emitRestSegments(perMeasure[m], cursor, mEnd - cursor);
+    }
+  }
+
+  return perMeasure;
+}
+
+// Decompose durations (like 3 quarters) into clean MusicXML note values (dotted half, half, quarter)
+function decomposeDuration(durSteps) {
+  if (durSteps === 4) return [{ dur: 4, type: 'whole', dot: false }];
+  if (durSteps === 3) return [{ dur: 3, type: 'half', dot: true }];
+  if (durSteps === 2) return [{ dur: 2, type: 'half', dot: false }];
+  if (durSteps === 1) return [{ dur: 1, type: 'quarter', dot: false }];
+  const out = [];
+  let rem = durSteps;
+  while (rem > 0) {
+    const chunk = Math.min(4, rem);
+    out.push(...decomposeDuration(chunk));
+    rem -= chunk;
+  }
+  return out;
+}
+
+function emitRestSegments(target, startStepInMeasure, durSteps) {
+  // Prefer quarter + half rests aligned to beats when starting with 3-quarter rest in 4/4 (§18: h rest + q rest)
+  if (durSteps === 3 && (startStepInMeasure % 4) === 0) {
+    target.push({ isRest: true, dur: 2, type: 'half', dot: false });
+    target.push({ isRest: true, dur: 1, type: 'quarter', dot: false });
+    return;
+  }
+  if (durSteps === 3 && (startStepInMeasure % 4) === 1) {
+    target.push({ isRest: true, dur: 1, type: 'quarter', dot: false });
+    target.push({ isRest: true, dur: 2, type: 'half', dot: false });
+    return;
+  }
+  for (const seg of decomposeDuration(durSteps)) {
+    target.push({ isRest: true, ...seg });
+  }
+}
+
+function emitNoteSegments(target, span, durSteps, tieStop, tieStart) {
+  const parts = decomposeDuration(durSteps);
+  parts.forEach((seg, i) => {
+    const stopHere = (i === 0 && tieStop) || i > 0;
+    const startHere = (i === parts.length - 1 && tieStart) || i < parts.length - 1;
+    target.push({
+      isRest: false,
+      pitch: span.pitch,
+      noteIndex: span.index,
+      dur: seg.dur,
+      type: seg.type,
+      dot: seg.dot,
+      tieStop: stopHere,
+      tieStart: startHere,
+    });
+  });
+}
+
+export function defaultKeySigAlter(letterIdx, fifths) {
+  // Sharp order: F(3), C(0), G(4), D(1), A(5), E(2), B(6)
+  const sharpOrder = [3, 0, 4, 1, 5, 2, 6];
+  // Flat order: B(6), E(2), A(5), D(1), G(4), C(0), F(3)
+  const flatOrder = [6, 2, 5, 1, 4, 0, 3];
+  if (fifths > 0) {
+    return sharpOrder.slice(0, fifths).includes(letterIdx) ? 1 : 0;
+  }
+  if (fifths < 0) {
+    return flatOrder.slice(0, -fifths).includes(letterIdx) ? -1 : 0;
+  }
+  return 0;
+}
+
+function accidentalName(alter) {
+  if (alter === 2) return 'double-sharp';
+  if (alter === 1) return 'sharp';
+  if (alter === 0) return 'natural';
+  if (alter === -1) return 'flat';
+  if (alter === -2) return 'flat-flat';
+  return null;
+}
+
+function renderMeasureEventsXml(events, keyCtx, voiceNum = null, staffNum = null) {
+  const fifths = keyCtx?.fifths ?? 0;
+  // Track current accidental state per (step, octave) inside this measure
+  const measureState = new Map();
+  let xml = '';
+
+  for (const evt of events) {
+    const voiceTag = voiceNum != null ? `<voice>${voiceNum}</voice>` : '';
+    const staffTag = staffNum != null ? `<staff>${staffNum}</staff>` : '';
+    const dotTag = evt.dot ? '<dot/>' : '';
+
+    if (evt.isRest) {
+      xml += `<note><rest/><duration>${evt.dur}</duration>${voiceTag}<type>${evt.type}</type>${dotTag}${staffTag}</note>`;
+      continue;
+    }
+
+    const sp = spellPitch(evt.pitch, keyCtx);
+    const stateKey = `${sp.step}${sp.octave}`;
+    const prevAlter = measureState.has(stateKey)
+      ? measureState.get(stateKey)
+      : defaultKeySigAlter(sp.letterIdx, fifths);
+
+    let accTag = '';
+    if (!evt.tieStop && sp.alter !== prevAlter) {
+      const accName = accidentalName(sp.alter);
+      if (accName) accTag = `<accidental>${accName}</accidental>`;
+    }
+    measureState.set(stateKey, sp.alter);
+
+    const alterTag = sp.alter !== 0 ? `<alter>${sp.alter}</alter>` : '';
+    let tieTags = '';
+    let tiedTags = '';
+    if (evt.tieStop) {
+      tieTags += '<tie type="stop"/>';
+      tiedTags += '<tied type="stop"/>';
+    }
+    if (evt.tieStart) {
+      tieTags += '<tie type="start"/>';
+      tiedTags += '<tied type="start"/>';
+    }
+    const notationsTag = tiedTags ? `<notations>${tiedTags}</notations>` : '';
+
+    xml += `<note><pitch><step>${sp.step}</step>${alterTag}<octave>${sp.octave}</octave></pitch><duration>${evt.dur}</duration>${tieTags}${voiceTag}<type>${evt.type}</type>${dotTag}${accTag}${staffTag}${notationsTag}</note>`;
+  }
+
+  return xml;
+}
+
+export function exportMusicXML(piece, format = 'satb') {
+  return format === 'piano' ? exportPianoXML(piece) : exportSATBXML(piece);
+}
+
+function exportSATBXML(piece) {
+  const { measures, keyCtx, activeVoiceIds, voices } = piece;
+  const fifths = keyCtx?.fifths ?? 0;
+
+  let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
+  xml += '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n';
+  xml += '<score-partwise version="3.1">\n  <part-list>\n';
+
+  for (const vId of activeVoiceIds) {
+    const pId = `P${vId + 1}`;
+    const roleSuffix = voices[vId].role === 'cantus' ? ' (C.F.)' : ` (${voices[vId].role.toUpperCase()})`;
+    xml += `    <score-part id="${pId}"><part-name>${VOICE_NAMES[vId]}${roleSuffix}</part-name></score-part>\n`;
+  }
+  xml += '  </part-list>\n';
+
+  for (const vId of activeVoiceIds) {
+    const pId = `P${vId + 1}`;
+    const sliced = sliceVoiceIntoMeasures(voices[vId], measures);
+    xml += `  <part id="${pId}">\n`;
+
+    for (let m = 0; m < measures; m++) {
+      xml += `    <measure number="${m + 1}">`;
+      if (m === 0) {
+        let clefXml = '<clef><sign>G</sign><line>2</line></clef>';
+        if (vId === 2 || vId === 3) clefXml = '<clef><sign>F</sign><line>4</line></clef>';
+        xml += `<attributes><divisions>1</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>${clefXml}</attributes>`;
+      }
+      xml += renderMeasureEventsXml(sliced[m], keyCtx);
+      if (m === measures - 1) {
+        xml += '<barline location="right"><bar-style>light-heavy</bar-style></barline>';
+      }
+      xml += '</measure>\n';
+    }
+    xml += '  </part>\n';
+  }
+
+  xml += '</score-partwise>\n';
+  return xml;
+}
+
+function exportPianoXML(piece) {
+  const { measures, keyCtx, activeVoiceIds, voices } = piece;
+  const fifths = keyCtx?.fifths ?? 0;
+  const slicedByVoice = {};
+  for (const vId of activeVoiceIds) {
+    slicedByVoice[vId] = sliceVoiceIntoMeasures(voices[vId], measures);
+  }
+
+  let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
+  xml += '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n';
+  xml += '<score-partwise version="3.1">\n';
+  xml += '  <part-list><score-part id="P1"><part-name>Counterpoint (Grand Staff)</part-name></score-part></part-list>\n';
+  xml += '  <part id="P1">\n';
+
+  for (let m = 0; m < measures; m++) {
+    xml += `    <measure number="${m + 1}">`;
+    if (m === 0) {
+      xml += `<attributes><divisions>1</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>`;
+    }
+    activeVoiceIds.forEach((vId, idx) => {
+      const staffNum = vId <= 1 ? 1 : 2;
+      const voiceNum = vId + 1;
+      xml += renderMeasureEventsXml(slicedByVoice[vId][m], keyCtx, voiceNum, staffNum);
+      if (idx < activeVoiceIds.length - 1) {
+        xml += '<backup><duration>4</duration></backup>';
+      }
+    });
+    if (m === measures - 1) {
+      xml += '<barline location="right"><bar-style>light-heavy</bar-style></barline>';
+    }
+    xml += '</measure>\n';
+  }
+
+  xml += '  </part>\n</score-partwise>\n';
+  return xml;
+}
+
+/**
+ * Pure-JS Standard MIDI File (.mid) Exporter (Format 1, 1 track per active voice).
+ */
+export function exportMidiBytes(piece, bpm = 96) {
+  const ticksPerQuarter = 480;
+  const usPerQuarter = Math.round(60_000_000 / bpm);
+
+  const encodeVarLen = (val) => {
+    const buf = [val & 0x7f];
+    let v = val >>> 7;
+    while (v > 0) {
+      buf.unshift((v & 0x7f) | 0x80);
+      v >>>= 7;
+    }
+    return buf;
+  };
+
+  const makeChunk = (id, data) => {
+    const len = data.length;
+    return [
+      id.charCodeAt(0), id.charCodeAt(1), id.charCodeAt(2), id.charCodeAt(3),
+      (len >>> 24) & 0xff, (len >>> 16) & 0xff, (len >>> 8) & 0xff, len & 0xff,
+      ...data,
+    ];
+  };
+
+  // Track 0: Tempo + Time Signature
+  const tempoTrack = [
+    0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08, // 4/4
+    0x00, 0xff, 0x51, 0x03,
+    (usPerQuarter >>> 16) & 0xff, (usPerQuarter >>> 8) & 0xff, usPerQuarter & 0xff,
+    0x00, 0xff, 0x2f, 0x00,
+  ];
+
+  const tracks = [makeChunk('MTrk', tempoTrack)];
+
+  piece.activeVoiceIds.forEach((vId, idx) => {
+    const channel = idx & 0x0f;
+    const events = [];
+    // Choir/organ gentle timbre: 52 = Choir Aahs (or 19 = Church Organ / 0 = Acoustic Grand)
+    for (const span of piece.voices[vId].notes) {
+      const startTick = span.startStep * ticksPerQuarter;
+      const endTick = span.endStep * ticksPerQuarter - 12; // tiny articulation gap
+      events.push({ tick: startTick, bytes: [0x90 | channel, span.pitch & 0x7f, span.role === 'cantus' ? 88 : 78] });
+      events.push({ tick: Math.max(startTick + 20, endTick), bytes: [0x80 | channel, span.pitch & 0x7f, 0x00] });
+    }
+    events.sort((a, b) => a.tick - b.tick || (a.bytes[0] & 0xf0) - (b.bytes[0] & 0xf0));
+
+    const trackData = [0x00, 0xc0 | channel, 0x00]; // Acoustic Grand Piano for crisp contrapuntal clarity
+    let lastTick = 0;
+    for (const e of events) {
+      const delta = Math.max(0, e.tick - lastTick);
+      trackData.push(...encodeVarLen(delta), ...e.bytes);
+      lastTick = e.tick;
+    }
+    trackData.push(0x00, 0xff, 0x2f, 0x00);
+    tracks.push(makeChunk('MTrk', trackData));
+  });
+
+  const nTracks = tracks.length;
+  const header = makeChunk('MThd', [
+    0x00, 0x01, // Format 1
+    (nTracks >>> 8) & 0xff, nTracks & 0xff,
+    (ticksPerQuarter >>> 8) & 0xff, ticksPerQuarter & 0xff,
+  ]);
+
+  const totalLen = header.length + tracks.reduce((s, t) => s + t.length, 0);
+  const out = new Uint8Array(totalLen);
+  let offset = 0;
+  out.set(header, offset);
+  offset += header.length;
+  for (const t of tracks) {
+    out.set(t, offset);
+    offset += t.length;
+  }
+  return out;
+}

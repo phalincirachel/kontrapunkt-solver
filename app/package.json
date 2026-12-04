@@ -1,0 +1,14 @@
+{
+  "name": "artinfuser-counterpoint-solver",
+  "version": "2.0.0",
+  "description": "Strict 2-4 Voice Mixed Species Counterpoint Solver (Species 1-4) following Artinfuser rules",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run-all.mjs",
+    "test:rules": "node tests/test-validator.mjs",
+    "quality": "node tests/quality-loop.mjs",
+    "loop": "node tests/smart-loop.mjs",
+    "benchmark": "node tests/benchmark-suite.mjs",
+    "bundle": "node scripts/build-standalone.mjs"
+  }
+}

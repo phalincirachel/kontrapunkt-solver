@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kontrapunkt · Spezies 1–4</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #efede6;
+      --paper: #fffdf8;
+      --subtle: #f7f5ee;
+      --ink: #242822;
+      --muted: #5e6359;
+      --border: #d7d6ca;
+      --accent: #354e40;
+      --accent-dark: #293d32;
+      --accent-light: #e6eee6;
+      --red: #922f29;
+      --red-bg: #f8e6e2;
+      --yellow: #795507;
+      --yellow-bg: #f8efd5;
+      --green: #2e6448;
+      --green-bg: #e4efe5;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--ink);
+      font: 0.9rem/1.5 system-ui, 'Segoe UI', sans-serif;
+    }
+    .wrap { max-width: 1280px; margin: auto; padding: 32px 28px 56px; }
+    .page-header { border-bottom: 1px solid var(--border); margin-bottom: 24px; padding-bottom: 19px; }
+    h1, h2, h3 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; line-height: 1.1; }
+    h1 { font-size: clamp(2.6rem, 6vw, 4.25rem); letter-spacing: -0.05em; margin: 0 0 5px; }
+    h2 { font-size: 1.7rem; margin: 0; letter-spacing: -0.028em; }
+    h3 { font-size: 1.4rem; margin: 0; }
+    p { margin: 0; }
+    .subtitle, .muted, .field-label, .range-badge, .status-banner { color: var(--muted); }
+    .subtitle { font-size: 0.97rem; }
+    .workspace { display: grid; grid-template-columns: minmax(270px, 320px) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .card { min-width: 0; background: var(--paper); border: 1px solid var(--border); border-radius: 12px; padding: 22px; }
+    .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 17px; }
+    .settings h2 { margin-bottom: 17px; }
+    .field-label { display: block; margin-bottom: 5px; font-size: 0.81rem; font-weight: 650; }
+    button, select, input { font: inherit; }
+    select, input[type="text"] {
+      display: block;
+      color: var(--ink);
+      width: 100%;
+      min-width: 0;
+      min-height: 38px;
+      padding: 6px 9px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    button { cursor: pointer; }
+    button:disabled { opacity: 0.47; cursor: default; }
+    .btn-sm, .btn-primary {
+      min-height: 36px;
+      padding: 6px 11px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 0.82rem;
+      font-weight: 650;
+    }
+    .btn-sm:hover:not(:disabled) { background: var(--subtle); border-color: #9fa696; }
+    .btn-primary, .btn-play { background: var(--accent); color: white; border-color: var(--accent); }
+    .btn-primary { min-height: 43px; padding-inline: 16px; }
+    .btn-primary:hover, .btn-play:hover:not(:disabled) { background: var(--accent-dark); }
+    .btn-cancel { background: var(--red); border-color: var(--red); }
+    .btn-cancel:hover { background: #78251f; }
+    .voice-list { display: grid; gap: 8px; margin-block: 15px 18px; }
+    .voice-row { padding: 8px 9px; background: var(--subtle); border: 1px solid var(--border); border-radius: 7px; }
+    .voice-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; margin-bottom: 5px; }
+    .voice-name { font-weight: 700; }
+    .range-badge { font-size: 0.74rem; white-space: nowrap; }
+    .range-badge.cf-active { color: var(--accent); font-weight: 700; }
+    .voice-row select { min-height: 32px; font-size: 0.8rem; }
+    .row-split { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .check-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 12px; font-size: 0.79rem; }
+    .check-row input { margin-top: 4px; }
+    .preset-field { width: min(100%, 290px); }
+    .editor-toolbar, .editor-footer, .toolbar, .btn-group, .rule-pills, .run-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+    }
+    .editor-toolbar, .editor-footer, .toolbar { justify-content: space-between; }
+    .editor-toolbar { margin-bottom: 9px; }
+    .editor-footer { align-items: baseline; margin-top: 9px; font-size: 0.8rem; }
+    .editor-status { font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; }
+    .accidentals { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--subtle); }
+    .accidentals button { padding: 0; width: 34px; min-height: 32px; border: 0; background: transparent; font: 1.3rem Georgia, serif; }
+    .btn-sm[aria-pressed="true"] { background: var(--accent-light); color: var(--accent-dark); border-color: #acbbac; }
+    .notation-paper { overflow-x: auto; border: 1px solid var(--border); border-radius: 7px; background: #fffefa; }
+    .notation-paper svg { display: block; max-width: none; }
+    #cantusStaff { cursor: crosshair; }
+    .editor-selection, .score-playback { fill: #e7eee6; }
+    .editor-measure, .score-measure { fill: var(--muted); font: 11px system-ui, sans-serif; text-anchor: middle; }
+    .editor-empty { fill: none; stroke: #8d9f90; stroke-dasharray: 4 3; }
+    .editor-hover { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+    .editor-keyboard-guide { stroke-dasharray: 3 3; }
+    details.input-options { margin-top: 17px; border-top: 1px solid var(--border); }
+    details.input-options summary { cursor: pointer; color: var(--accent); font-weight: 650; width: fit-content; padding: 9px 0; }
+    .input-options .row-split { align-items: end; }
+    #cfParsedInfo { margin-top: 5px; font-size: 0.77rem; }
+    #cfFileInput { max-width: 100%; font-size: 0.78rem; }
+    .run-row { justify-content: space-between; align-items: end; border-top: 1px solid var(--border); margin-top: 14px; padding-top: 15px; }
+    .effort-field { width: min(100%, 200px); }
+    .preview-option { margin: 0 0 10px; }
+    .progress-wrap { height: 4px; margin-top: 12px; border-radius: 4px; overflow: hidden; background: var(--subtle); }
+    .progress-fill { width: 0; height: 100%; background: var(--accent); transition: width 0.18s; }
+    .run-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; font-size: 0.83rem; }
+    .run-status > :not([hidden]) { margin-top: 10px; }
+    .run-status a { color: var(--accent); font-weight: 650; text-underline-offset: 3px; }
+    .status-success { color: var(--green); }
+    .status-error { color: var(--red); }
+    .status-warn { color: var(--yellow); }
+    #resultSection, #searchPreview { margin-top: 20px; }
+    .toolbar { margin-bottom: 12px; }
+    #bpmSlider { width: 82px; }
+    #bpmLabel { min-width: 58px; font-size: 0.78rem; }
+    #voiceMuteBar { margin-bottom: 12px; }
+    .voice-chip { font-weight: 500; }
+    .voice-chip.muted { opacity: 0.65; text-decoration: line-through; background: var(--subtle); }
+    .score-system + .score-system { border-top: 1px solid var(--border); }
+    .score-voice { fill: var(--ink); font: 600 12px system-ui, sans-serif; }
+    .score-cantus { fill: var(--accent); font: italic 11px Georgia, serif; }
+    .score-nct { fill: var(--muted); font: 10px system-ui, sans-serif; text-anchor: middle; }
+    .score-harmony { fill: var(--ink); font: 14px Georgia, serif; text-anchor: middle; }
+    .score-focus { fill: var(--severity-bg); stroke: var(--severity-ink); stroke-width: 0.6px; }
+    .score-search-focus { fill: #e8eef5; }
+    .score-search-focus.discarded { fill: var(--red-bg); }
+    .score-search-focus.accepted { fill: var(--green-bg); }
+    .rule-heading { margin-top: 19px; margin-bottom: 10px; }
+    .rule-pills { margin-bottom: 10px; }
+    .severity-red { --severity-ink: var(--red); --severity-bg: var(--red-bg); }
+    .severity-yellow { --severity-ink: var(--yellow); --severity-bg: var(--yellow-bg); }
+    .severity-green { --severity-ink: var(--green); --severity-bg: var(--green-bg); }
+    .rule-pill, .sev-tag { color: var(--severity-ink); background: var(--severity-bg); border-radius: 5px; font-weight: 650; }
+    .rule-pill { padding: 4px 9px; font-size: 0.8rem; border: 1px solid transparent; }
+    .rule-pill-btn { cursor: pointer; transition: opacity 0.14s, border-color 0.14s; }
+    .rule-pill-btn[aria-pressed="true"] { border-color: var(--severity-ink); }
+    .rule-pill-btn[aria-pressed="false"] { opacity: 0.45; }
+    .sev-tag { display: inline-block; padding: 2px 6px; font-size: 0.75rem; white-space: nowrap; }
+    .rule-title { display: block; font-weight: 650; color: var(--ink); margin-bottom: 1px; }
+    .rule-detail { display: block; color: var(--muted); }
+    .rule-voices { white-space: nowrap; font-size: 0.78rem; color: var(--muted); }
+    .score-issue { fill: var(--severity-ink); cursor: pointer; }
+    .score-issue-chip { cursor: pointer; }
+    .score-issue-chip rect { fill: var(--severity-bg); stroke: var(--severity-ink); stroke-width: 0.7px; }
+    .score-issue-chip text { fill: var(--severity-ink); font: 700 9px system-ui, sans-serif; text-anchor: middle; }
+    .rule-list { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: 7px; }
+    .rule-table tr.rule-row-active td { background: var(--accent-light); }
+    .rule-table { width: 100%; border-collapse: collapse; font-size: 0.81rem; }
+    .rule-table th, .rule-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    .rule-table th { position: sticky; top: 0; color: var(--muted); background: var(--subtle); }
+    .rule-table tbody tr:last-child td { border-bottom: 0; }
+    .rule-table td:nth-child(2) { white-space: nowrap; }
+    .rule-position { border: 0; padding: 0; background: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-align: left; white-space: nowrap; }
+    .rule-table .rule-empty { padding: 11px; color: var(--green); }
+    @media (max-width: 825px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .settings { grid-row: 2; }
+      .voice-list { grid-template-columns: 1fr 1fr; }
+      #resultSection, #searchPreview { margin-top: 12px; }
+    }
+    @media (max-width: 500px) {
+      .wrap { padding: 20px 10px 36px; }
+      .card { padding: 13px; }
+      .page-header { margin-bottom: 12px; }
+      .input-options .row-split { grid-template-columns: 1fr; }
+      .editor-toolbar .btn-group { gap: 5px; }
+      .editor-toolbar .btn-group button { padding-inline: 7px; font-size: 0.79rem; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="page-header">
+      <h1>Kontrapunkt</h1>
+      <p class="subtitle">Spezies 1–4 für zwei bis vier Stimmen · Artinfuser-Regelwerk</p>
+    </header>
+    <div class="workspace">
+      <section class="card settings" aria-labelledby="settingsTitle">
+        <h2 id="settingsTitle">Besetzung</h2>
+        <label class="field-label" for="ensemblePresetSelect">Ensemble-Vorlage</label>
+        <select id="ensemblePresetSelect"></select>
+        <div class="voice-list" id="voiceSetup"></div>
+        <div class="row-split">
+          <div>
+            <label class="field-label" for="modeSelect">Modus</label>
+            <select id="modeSelect">
+              <option value="auto">Automatisch</option>
+              <option value="major">Dur (Ionisch)</option>
+              <option value="melodic_minor">Melodisch Moll</option>
+              <option value="dorian">Dorisch</option>
+              <option value="phrygian">Phrygisch</option>
+              <option value="lydian">Lydisch</option>
+              <option value="mixolydian">Mixolydisch</option>
+              <option value="aeolian">Äolisch</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="tonicSelect">Grundton</label>
+            <select id="tonicSelect">
+              <option value="auto">Automatisch</option>
+              <option value="0">C</option>
+              <option value="2">D</option>
+              <option value="3">Es</option>
+              <option value="4">E</option>
+              <option value="5">F</option>
+              <option value="6">Fis</option>
+              <option value="7">G</option>
+              <option value="9">A</option>
+              <option value="10">B</option>
+              <option value="11">H</option>
+            </select>
+          </div>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" id="autoTransposeCheck" checked>
+          <span>Cantus automatisch in die Stimmlage transponieren</span>
+        </label>
+      </section>
+
+      <section class="card" aria-labelledby="cantusTitle">
+        <div class="section-heading">
+          <h2 id="cantusTitle">Cantus Firmus</h2>
+          <div class="preset-field">
+            <label class="field-label" for="cfPresetSelect">Beispielmelodie</label>
+            <select id="cfPresetSelect"><option value="" disabled>Eigener Cantus</option></select>
+          </div>
+        </div>
+        <div class="editor-toolbar">
+          <div class="accidentals" role="group" aria-label="Vorzeichen für die Noteneingabe">
+            <button type="button" class="btn-sm" data-accidental="-1" aria-label="Erniedrigen" aria-pressed="false" title="Erniedrigen">♭</button>
+            <button type="button" class="btn-sm" data-accidental="0" aria-label="Stammton" aria-pressed="true" title="Stammton">♮</button>
+            <button type="button" class="btn-sm" data-accidental="1" aria-label="Erhöhen" aria-pressed="false" title="Erhöhen">♯</button>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn-sm" id="cantusInsert" aria-pressed="false">Davor einfügen</button>
+            <button type="button" class="btn-sm" id="cantusRemove">Note löschen</button>
+            <button type="button" class="btn-sm" id="cantusUndo">Rückgängig</button>
+            <button type="button" class="btn-sm" id="cantusClear">Leeren</button>
+          </div>
+        </div>
+        <div class="notation-paper" id="cantusStaff" tabindex="0" role="group" aria-label="Cantus-Notensystem" aria-describedby="cantusHelp cantusKeys"></div>
+        <div class="editor-footer">
+          <p class="muted" id="cantusHelp">Klicke ins Notensystem. Am Ende ist ein freier Takt für die nächste Note.</p>
+          <output class="editor-status" id="cantusSelection" aria-live="polite"></output>
+        </div>
+        <details class="input-options">
+          <summary>Texteingabe, Dateiimport und Tastatur</summary>
+          <div class="row-split">
+            <div>
+              <label class="field-label" for="cfTextInput">Noten als Text</label>
+              <input type="text" id="cfTextInput" spellcheck="false" placeholder="D4 F4 E4 D4 …" aria-describedby="cfParsedInfo">
+            </div>
+            <div>
+              <label class="field-label" for="cfFileInput">MusicXML, MIDI, ABC oder Text</label>
+              <input type="file" id="cfFileInput" accept=".xml,.musicxml,.mid,.midi,.abc,.txt">
+            </div>
+          </div>
+          <p class="muted" id="cfParsedInfo"></p>
+          <p class="muted" id="cantusKeys">Im Notensystem wählen ← und → den Takt, ↑ und ↓ die Tonhöhe. Enter setzt die Note. Entf löscht sie.</p>
+        </details>
+        <div class="run-row">
+          <div class="effort-field">
+            <label class="field-label" for="effortSelect">Optimierungstiefe</label>
+            <select id="effortSelect">
+              <option value="fast">Schnell</option>
+              <option value="standard" selected>Standard</option>
+              <option value="thorough">Gründlich</option>
+            </select>
+          </div>
+          <label class="check-row preview-option" id="livePreviewOption">
+            <input type="checkbox" id="livePreviewCheck" checked>
+            <span>Suche im Notenbild verfolgen</span>
+          </label>
+          <button type="button" class="btn-primary" id="solveBtn">Kontrapunkt generieren</button>
+        </div>
+        <div class="progress-wrap" id="progressWrap" hidden>
+          <div class="progress-fill" id="progressBarFill"></div>
+        </div>
+        <div class="run-status">
+          <p class="status-banner" id="statusBanner" role="status" hidden></p>
+          <a id="resultJump" href="#resultSection" hidden>Zur Partitur</a>
+        </div>
+      </section>
+    </div>
+
+    <section class="card" id="searchPreview" aria-labelledby="searchPreviewTitle" hidden>
+      <div class="section-heading">
+        <h2 id="searchPreviewTitle">Suche im Notenbild</h2>
+        <p class="muted" id="searchPreviewCaption"></p>
+      </div>
+      <div class="notation-paper" id="searchPreviewScore" tabindex="0" role="group" aria-labelledby="searchPreviewTitle" hidden></div>
+    </section>
+
+    <section class="card" id="resultSection" aria-labelledby="resultTitle" hidden>
+      <div class="section-heading">
+        <h2 id="resultTitle">Partitur</h2>
+        <p class="muted" id="resultKey"></p>
+      </div>
+      <div class="toolbar">
+        <div class="btn-group">
+          <button type="button" class="btn-sm btn-play" id="playBtn">▶ Anhören</button>
+          <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stopp</button>
+          <input type="range" id="bpmSlider" min="56" max="152" value="96" aria-label="Tempo">
+          <span class="muted" id="bpmLabel">96 BPM</span>
+        </div>
+        <div class="btn-group" aria-label="Partitur exportieren" role="group">
+          <button type="button" class="btn-sm" id="dlSatbBtn">MusicXML · Stimmen</button>
+          <button type="button" class="btn-sm" id="dlPianoBtn">MusicXML · Klavier</button>
+          <button type="button" class="btn-sm" id="dlMidiBtn">MIDI</button>
+        </div>
+      </div>
+      <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Stimmen bei der Wiedergabe"></div>
+      <div class="notation-paper" id="scoreContainer"></div>
+      <h3 class="rule-heading">Regelprüfung</h3>
+      <div class="rule-pills" role="group" aria-label="Regelhinweise filtern">
+        <button type="button" class="rule-pill rule-pill-btn severity-red" id="badgeRed" data-sev="red" aria-pressed="true"></button>
+        <button type="button" class="rule-pill rule-pill-btn severity-yellow" id="badgeYellow" data-sev="yellow" aria-pressed="true"></button>
+        <button type="button" class="rule-pill rule-pill-btn severity-green" id="badgeGreen" data-sev="green" aria-pressed="true"></button>
+      </div>
+      <div class="rule-list">
+        <table class="rule-table">
+          <thead><tr><th>Stufe</th><th>Regel</th><th>Stimmen</th><th>Position</th><th>Regelname &amp; Diagnose</th></tr></thead>
+          <tbody id="violationTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="./vendor/vexflow-bravura.js"></script>
+  <script type="module">
+    import { initApp } from './src/ui/main.js';
+    initApp();
+  </script>
+</body>
+</html>

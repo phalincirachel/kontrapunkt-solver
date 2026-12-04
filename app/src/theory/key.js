@@ -1,0 +1,495 @@
+/**
+ * Key Detection, Scale Degrees, Diatonic Spelling & Allowed Chords (§4, §6, §8, §27, §33-36)
+ */
+import { MODES } from './constants.js';
+
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const NATURAL_PCS = [0, 2, 4, 5, 7, 9, 11];
+
+// Canonical tonic letter & fifths for each pitch class in major
+const TONIC_SPELLING_MAJOR = {
+  0: { letterIdx: 0, fifths: 0 },   // C
+  1: { letterIdx: 1, fifths: -5 },  // Db
+  2: { letterIdx: 1, fifths: 2 },   // D
+  3: { letterIdx: 2, fifths: -3 },  // Eb
+  4: { letterIdx: 2, fifths: 4 },   // E
+  5: { letterIdx: 3, fifths: -1 },  // F
+  6: { letterIdx: 3, fifths: 6 },   // F#
+  7: { letterIdx: 4, fifths: 1 },   // G
+  8: { letterIdx: 5, fifths: -4 },  // Ab
+  9: { letterIdx: 5, fifths: 3 },   // A
+  10: { letterIdx: 6, fifths: -2 }, // Bb
+  11: { letterIdx: 6, fifths: 5 },  // B
+};
+
+// Canonical tonic letter for minor/modal keys so e.g. G# vs Ab or D# vs Eb stays readable
+const TONIC_SPELLING_MINOR = {
+  0: { letterIdx: 0, majorFifths: 0 },   // C minor (-3)
+  1: { letterIdx: 0, majorFifths: 7 },   // C# minor (+4)
+  2: { letterIdx: 1, majorFifths: 2 },   // D minor (-1)
+  3: { letterIdx: 2, majorFifths: -3 },  // Eb minor (-6)
+  4: { letterIdx: 2, majorFifths: 4 },   // E minor (+1)
+  5: { letterIdx: 3, majorFifths: -1 },  // F minor (-4)
+  6: { letterIdx: 3, majorFifths: 6 },   // F# minor (+3)
+  7: { letterIdx: 4, majorFifths: 1 },   // G minor (-2)
+  8: { letterIdx: 4, majorFifths: 8 },   // G# minor (+5)
+  9: { letterIdx: 5, majorFifths: 3 },   // A minor (0)
+  10: { letterIdx: 6, majorFifths: -2 }, // Bb minor (-5)
+  11: { letterIdx: 6, majorFifths: 5 },  // B minor (+2)
+};
+
+export function mod12(n) {
+  return ((n % 12) + 12) % 12;
+}
+
+/**
+ * Builds a complete KeyContext for a (tonicPc, modeName) pair.
+ * Provides exact pitch-to-scale-degree mapping, diatonic spelling, and legal Artinfuser chords (§8).
+ */
+export function buildKeyContext(tonicPc, modeName = 'major') {
+  const mode = MODES[modeName] || MODES.major;
+  const root = mod12(tonicPc);
+  const baseInfo = mode.type === 'minor'
+    ? TONIC_SPELLING_MINOR[root]
+    : { letterIdx: TONIC_SPELLING_MAJOR[root].letterIdx, majorFifths: TONIC_SPELLING_MAJOR[root].fifths };
+
+  const tonicLetterIdx = baseInfo.letterIdx;
+  let fifths = baseInfo.majorFifths + mode.fifthsOffset;
+  if (fifths > 6) fifths -= 12;
+  if (fifths < -6) fifths += 12;
+
+  // Map each scale degree 0..6 (I..VII) to its letter index and pitch class(es)
+  const degreeLetters = [];
+  const baseScalePcs = [];
+  const pcToDegreeInfo = new Map(); // pc -> { degree: 0..6, raised: boolean, letterIdx, alter }
+
+  for (let deg = 0; deg < 7; deg++) {
+    const letterIdx = (tonicLetterIdx + deg) % 7;
+    degreeLetters.push(letterIdx);
+    const pc = mod12(root + mode.intervals[deg]);
+    baseScalePcs.push(pc);
+    const alter = computeAlter(letterIdx, pc);
+    pcToDegreeInfo.set(pc, { degree: deg, raised: false, letterIdx, alter });
+  }
+
+  // In melodic minor, degrees VI (deg=5) and VII (deg=6) also have raised forms (§33)
+  let natural6Pc = baseScalePcs[5];
+  let raised6Pc = null;
+  let natural7Pc = baseScalePcs[6];
+  let raised7Pc = null;
+  let leadingTonePc = mode.hasLeadingTone ? baseScalePcs[6] : null;
+
+  if (modeName === 'melodic_minor') {
+    raised6Pc = mod12(root + 9);
+    raised7Pc = mod12(root + 11);
+    leadingTonePc = raised7Pc;
+    pcToDegreeInfo.set(raised6Pc, {
+      degree: 5,
+      raised: true,
+      letterIdx: degreeLetters[5],
+      alter: computeAlter(degreeLetters[5], raised6Pc),
+    });
+    pcToDegreeInfo.set(raised7Pc, {
+      degree: 6,
+      raised: true,
+      letterIdx: degreeLetters[6],
+      alter: computeAlter(degreeLetters[6], raised7Pc),
+    });
+  }
+
+  const allowedPcs = new Set(pcToDegreeInfo.keys());
+  const tonicSpell = spellMidiInKey(60 + root, pcToDegreeInfo, fifths);
+  const tonicName = tonicSpell.step + (tonicSpell.alter === 1 ? '#' : tonicSpell.alter === -1 ? 'b' : '');
+
+  const keyCtx = {
+    root,
+    mode: modeName,
+    modeDef: mode,
+    type: mode.type,
+    isMinor: modeName === 'melodic_minor',
+    isAncient: mode.isAncient,
+    hasLeadingTone: mode.hasLeadingTone,
+    leadingTonePc,
+    natural6Pc,
+    raised6Pc,
+    natural7Pc,
+    raised7Pc,
+    fifths,
+    tonicLetterIdx,
+    tonicName,
+    label: `${tonicName} ${mode.name}`,
+    labelDe: `${tonicName} ${mode.nameDe}`,
+    baseScalePcs,
+    allowedPcs,
+    pcToDegreeInfo,
+    chords: [],
+  };
+
+  keyCtx.chords = buildAllowedChords(keyCtx);
+  return keyCtx;
+}
+
+function computeAlter(letterIdx, targetPc) {
+  const nat = NATURAL_PCS[letterIdx];
+  let diff = targetPc - nat;
+  if (diff > 6) diff -= 12;
+  if (diff < -6) diff += 12;
+  return diff; // -2..+2
+}
+
+/**
+ * Spells a MIDI pitch accurately in the given KeyContext (or fallback fifths).
+ */
+export function spellPitch(midiPitch, keyCtx) {
+  return spellMidiInKey(midiPitch, keyCtx?.pcToDegreeInfo, keyCtx?.fifths ?? 0);
+}
+
+function spellMidiInKey(midiPitch, pcToDegreeInfo, fifths = 0) {
+  const pc = mod12(midiPitch);
+  const baseOct = Math.floor(midiPitch / 12) - 1;
+
+  if (pcToDegreeInfo && pcToDegreeInfo.has(pc)) {
+    const info = pcToDegreeInfo.get(pc);
+    const step = LETTERS[info.letterIdx];
+    const natPc = NATURAL_PCS[info.letterIdx];
+    // Adjust octave across B#/Cb boundary
+    let octave = baseOct;
+    if (natPc === 11 && info.alter > 0 && pc < 6) octave -= 1; // B#
+    if (natPc === 0 && info.alter < 0 && pc > 6) octave += 1;  // Cb
+    return {
+      step,
+      letterIdx: info.letterIdx,
+      alter: info.alter,
+      octave,
+      degree: info.degree,
+      raised: info.raised,
+    };
+  }
+
+  // Chromatic fallback based on key signature
+  const sharpMap = [
+    [0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0],
+    [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0],
+  ];
+  const flatMap = [
+    [0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0],
+    [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0],
+  ];
+  const [letterIdx, alter] = (fifths >= 0 ? sharpMap : flatMap)[pc];
+  return {
+    step: LETTERS[letterIdx],
+    letterIdx,
+    alter,
+    octave: baseOct,
+    degree: null,
+    raised: false,
+  };
+}
+
+export function pitchName(midiPitch, keyCtx = null) {
+  if (midiPitch == null) return 'rest';
+  const s = spellPitch(midiPitch, keyCtx);
+  const acc = s.alter === 2 ? '##' : s.alter === 1 ? '#' : s.alter === -1 ? 'b' : s.alter === -2 ? 'bb' : '';
+  return `${s.step}${acc}${s.octave}`;
+}
+
+/**
+ * Computes exact diatonic + semitone interval between two MIDI pitches in a KeyContext.
+ * Crucial for Artinfuser §27 (melodic augmented 2nd, diminished 4th, chromatic semitone) and §42 (d5 vs A4).
+ */
+export function analyzeInterval(pitchA, pitchB, keyCtx) {
+  const semiSigned = pitchB - pitchA;
+  const semiAbs = Math.abs(semiSigned);
+  const spA = spellPitch(pitchA, keyCtx);
+  const spB = spellPitch(pitchB, keyCtx);
+
+  const diatonicPosA = spA.octave * 7 + spA.letterIdx;
+  const diatonicPosB = spB.octave * 7 + spB.letterIdx;
+  const diatonicSigned = diatonicPosB - diatonicPosA;
+  const diatonicSteps = Math.abs(diatonicSigned); // 0 = unison/aug1, 1 = 2nd, 2 = 3rd, 3 = 4th, 4 = 5th, 5 = 6th, 6 = 7th, 7 = 8ve
+  const simpleDiatonic = diatonicSteps % 7;
+  const simpleSemi = semiAbs % 12;
+
+  const isChromaticSameDegree = diatonicSteps === 0 && semiAbs > 0;
+  let isAugOrDim = false;
+  let quality = 'other';
+
+  if (isChromaticSameDegree) {
+    isAugOrDim = true;
+    quality = 'augmented_unison';
+  } else {
+    // Expected major/perfect semitones for simple diatonic steps 0..6: [0, 2, 4, 5, 7, 9, 11]
+    switch (simpleDiatonic) {
+      case 0: // Unison / Octave
+        quality = simpleSemi === 0 ? 'perfect' : 'aug_dim';
+        isAugOrDim = simpleSemi !== 0;
+        break;
+      case 1: // 2nd / 9th
+        if (simpleSemi === 1) quality = 'minor';
+        else if (simpleSemi === 2) quality = 'major';
+        else { quality = 'aug_dim'; isAugOrDim = true; } // e.g. Aug 2nd (3 semitones: VI - VII#)
+        break;
+      case 2: // 3rd / 10th
+        if (simpleSemi === 3) quality = 'minor';
+        else if (simpleSemi === 4) quality = 'major';
+        else { quality = 'aug_dim'; isAugOrDim = true; } // e.g. Dim 3rd (2 semitones)
+        break;
+      case 3: // 4th / 11th
+        if (simpleSemi === 5) quality = 'perfect';
+        else if (simpleSemi === 6) { quality = 'augmented'; isAugOrDim = true; }
+        else { quality = 'diminished'; isAugOrDim = true; } // e.g. Dim 4th (4 semitones: VII# - III)
+        break;
+      case 4: // 5th / 12th
+        if (simpleSemi === 7) quality = 'perfect';
+        else if (simpleSemi === 6) { quality = 'diminished'; isAugOrDim = true; }
+        else { quality = 'augmented'; isAugOrDim = true; }
+        break;
+      case 5: // 6th / 13th
+        if (simpleSemi === 8) quality = 'minor';
+        else if (simpleSemi === 9) quality = 'major';
+        else { quality = 'aug_dim'; isAugOrDim = true; }
+        break;
+      case 6: // 7th
+        if (simpleSemi === 10) quality = 'minor';
+        else if (simpleSemi === 11) quality = 'major';
+        else { quality = 'aug_dim'; isAugOrDim = true; } // e.g. Dim 7th (9 semitones)
+        break;
+    }
+  }
+
+  return {
+    semiSigned,
+    semiAbs,
+    simpleSemi,
+    diatonicSigned,
+    diatonicSteps,     // 0=1st, 1=2nd, 2=3rd, 3=4th, 4=5th, 5=6th, 6=7th, 7=8ve
+    genericInterval: diatonicSteps + 1, // 1=unison, 2=2nd, ..., 8=octave
+    simpleGeneric: simpleDiatonic + 1,  // 1..7
+    quality,
+    isAugOrDim,
+    isChromaticSameDegree,
+  };
+}
+
+/**
+ * Builds all allowed Artinfuser triads (§8) for a KeyContext:
+ * - Major triads: root position (inv=0) & 1st inversion (inv=1)
+ * - Minor triads: root position (inv=0) & 1st inversion (inv=1)
+ * - Diminished triads: 1st inversion (inv=1) ONLY in standard palette
+ *   (Note: §8 prohibits augmented III# in melodic minor completely!)
+ * - Also marks cadential V7 option for 4-voice penultimate measure (§8 fn 6).
+ */
+function buildAllowedChords(keyCtx) {
+  const chords = [];
+  const { baseScalePcs, mode, raised6Pc, raised7Pc } = keyCtx;
+
+  // Candidate scale variants per degree 0..6
+  const degreeVariants = baseScalePcs.map((pc, deg) => {
+    if (mode === 'melodic_minor' && deg === 5) return [pc, raised6Pc];
+    if (mode === 'melodic_minor' && deg === 6) return [pc, raised7Pc];
+    return [pc];
+  });
+
+  let idCounter = 0;
+  for (let rootDeg = 0; rootDeg < 7; rootDeg++) {
+    const thirdDeg = (rootDeg + 2) % 7;
+    const fifthDeg = (rootDeg + 4) % 7;
+
+    for (const rPc of degreeVariants[rootDeg]) {
+      for (const tPc of degreeVariants[thirdDeg]) {
+        for (const fPc of degreeVariants[fifthDeg]) {
+          const thirdSemi = mod12(tPc - rPc);
+          const fifthSemi = mod12(fPc - rPc);
+
+          let quality = null;
+          if (thirdSemi === 4 && fifthSemi === 7) quality = 'major';
+          else if (thirdSemi === 3 && fifthSemi === 7) quality = 'minor';
+          else if (thirdSemi === 3 && fifthSemi === 6) quality = 'dim';
+          else if (thirdSemi === 4 && fifthSemi === 8) quality = 'aug'; // §8: Augmented III# strictly prohibited!
+          else continue;
+
+          if (quality === 'aug') continue;
+
+          // In melodic minor, avoid unnatural hybrid triads (like combining b6 and #7 in one triad = aug anyway, or #6 with b7 = G-B-D? Wait: G-B-D has b7=G,t=B(#6),5=D -> major bVII! Artinfuser §57 mentions bVII major GBD in Am!)
+          // Notice how naturally degreeVariants discovers IV major (D-F#-A), ii minor (B-D-F#), vi°6 (F#-A-C), V major (E-G#-B), v minor (E-G-B), bVII major (G-B-D), vii°6 (G#-B-D)!
+          // Wait: in A minor, G-B-D uses G (natural7), B (deg 1), D (deg 3) — doesn't even touch deg 5!
+          // What about B-D-F (ii°6) vs B-D-F# (ii)? Both valid!
+
+          const pcs = [rPc, tPc, fPc];
+          const pcsSet = new Set(pcs);
+          const allowedInversions = quality === 'dim' ? [1] : [0, 1];
+
+          for (const inv of allowedInversions) {
+            const bassPc = inv === 0 ? rPc : tPc;
+            const label = formatChordRoman(rootDeg, quality, inv, rPc, keyCtx);
+            chords.push({
+              id: idCounter++,
+              rootDeg,        // 0..6 (I..VII)
+              rootPc: rPc,
+              thirdPc: tPc,
+              fifthPc: fPc,
+              seventhPc: null,
+              pcs,
+              pcsSet,
+              quality,        // 'major' | 'minor' | 'dim'
+              inversion: inv, // 0 = root (5/3), 1 = first inversion (6/3)
+              bassPc,
+              isSeventh: false,
+              usesRaised6: mode === 'melodic_minor' && pcsSet.has(raised6Pc),
+              usesNatural6: mode === 'melodic_minor' && pcsSet.has(keyCtx.natural6Pc),
+              usesRaised7: mode === 'melodic_minor' && pcsSet.has(raised7Pc),
+              usesNatural7: mode === 'melodic_minor' && pcsSet.has(keyCtx.natural7Pc),
+              label,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // §8 Fn. 6: Add Dominant 7th chord (V7, root position) for 4-voice penultimate cadence in Major & Melodic Minor!
+  if (keyCtx.hasLeadingTone) {
+    const domRootPc = baseScalePcs[4];
+    const domThirdPc = keyCtx.leadingTonePc; // Major 3rd above V
+    const domFifthPc = baseScalePcs[1];
+    const domSeventhPc = baseScalePcs[3];    // Minor 7th above V (scale degree IV)
+    const v7Pcs = [domRootPc, domThirdPc, domFifthPc, domSeventhPc];
+    const v7Set = new Set(v7Pcs);
+    chords.push({
+      id: idCounter++,
+      rootDeg: 4,
+      rootPc: domRootPc,
+      thirdPc: domThirdPc,
+      fifthPc: domFifthPc,
+      seventhPc: domSeventhPc,
+      pcs: v7Pcs,
+      pcsSet: v7Set,
+      quality: 'dom7',
+      inversion: 0,
+      bassPc: domRootPc,
+      isSeventh: true,
+      usesRaised6: false,
+      usesNatural6: false,
+      usesRaised7: mode === 'melodic_minor',
+      usesNatural7: false,
+      label: 'V7',
+    });
+  }
+
+  return chords;
+}
+
+function formatChordRoman(deg, quality, inv, rootPc, keyCtx) {
+  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+  let r = romans[deg];
+  if (quality === 'minor') r = r.toLowerCase();
+  if (quality === 'dim') r = r.toLowerCase() + '°';
+  if (keyCtx.mode === 'melodic_minor' && deg === 5 && rootPc === keyCtx.raised6Pc) r = '#' + r;
+  if (keyCtx.mode === 'melodic_minor' && deg === 6 && rootPc === keyCtx.raised7Pc) r = '#' + r;
+  if (inv === 1) r += '6';
+  return r;
+}
+
+/**
+ * Detects the most plausible Artinfuser KeyContext from Cantus Firmus MIDI pitches.
+ * Supports optional forced mode or forced tonic+mode from UI.
+ */
+export function detectKey(pitches, forcedMode = 'auto', forcedRoot = null) {
+  if (!pitches || pitches.length === 0) {
+    return buildKeyContext(0, 'major');
+  }
+
+  if (forcedMode !== 'auto' && forcedRoot !== null && forcedRoot !== 'auto') {
+    return buildKeyContext(Number(forcedRoot), forcedMode);
+  }
+
+  const pcs = [...new Set(pitches.map(p => mod12(p)))];
+  const startPc = mod12(pitches[0]);
+  const endPc = mod12(pitches[pitches.length - 1]);
+  const penultPc = pitches.length >= 2 ? mod12(pitches[pitches.length - 2]) : endPc;
+
+  const candidateModes = forcedMode !== 'auto'
+    ? [forcedMode]
+    : ['major', 'melodic_minor', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'aeolian'];
+
+  const candidateRoots = (forcedRoot !== null && forcedRoot !== 'auto')
+    ? [mod12(Number(forcedRoot))]
+    : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+  let best = null;
+  let bestScore = -Infinity;
+
+  for (const root of candidateRoots) {
+    for (const modeName of candidateModes) {
+      const ctx = buildKeyContext(root, modeName);
+      let score = 0;
+
+      for (const p of pitches) {
+        const pc = mod12(p);
+        if (ctx.baseScalePcs.includes(pc)) {
+          score += 10;
+        } else if (modeName === 'melodic_minor' && (pc === ctx.raised6Pc || pc === ctx.raised7Pc)) {
+          score += 8;
+        } else {
+          score -= 40;
+        }
+      }
+
+      // Strong Artinfuser §57 prior: Cantus Firmus begins and ends on degree I (or starts on V)
+      if (endPc === root) score += 60;
+      if (startPc === root) score += 35;
+      else if (startPc === mod12(root + 7)) score += 12;
+
+      // Cadential penultimate clue (II->I or VII->I)
+      if (endPc === root) {
+        if (penultPc === ctx.baseScalePcs[1]) score += 15; // II -> I
+        if (ctx.leadingTonePc !== null && penultPc === ctx.leadingTonePc) score += 20; // #VII -> I
+        if (modeName === 'phrygian' && penultPc === mod12(root + 1)) score += 22; // bII -> I Phrygian clausula
+      }
+
+      // Disambiguate Major/Melodic Minor vs Church Modes:
+      // In classical counterpoint, a minor-3rd CF without explicit modal signature (like b2 in Phrygian)
+      // is most gracefully harmonized in melodic_minor (which provides V / vii°6 cadential leading tone!)
+      // UNLESS the CF explicitly uses b7 in the penultimate or characteristic modal degrees without accidentals.
+      if (modeName === 'major') score += 8;
+      if (modeName === 'melodic_minor') {
+        score += 10;
+        if (pcs.includes(ctx.raised7Pc)) score += 25;
+        if (pcs.includes(ctx.raised6Pc) && pcs.includes(ctx.natural6Pc)) score += 25;
+        // If penultimate CF note is natural 7th (e.g. C4 -> D4 in D dorian!), melodic_minor cannot use b7 in penultimate V/vii°6 (§60)!
+        if (endPc === root && penultPc === ctx.natural7Pc) score -= 35;
+      }
+      if (modeName === 'dorian' && pcs.includes(mod12(root + 9)) && !pcs.includes(mod12(root + 11))) {
+        score += 14;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = ctx;
+      }
+    }
+  }
+
+  return best || buildKeyContext(endPc, 'major');
+}
+
+/**
+ * Artinfuser §28B & §55C table: Expected resolution pitch class(es) for a tritone note in Major / Melodic Minor.
+ */
+export function expectedTritoneResolutionPcs(pc, keyCtx) {
+  if (!keyCtx || keyCtx.isAncient) return [];
+  if (keyCtx.mode === 'major') {
+    if (pc === keyCtx.baseScalePcs[3]) return [keyCtx.baseScalePcs[2]]; // IV -> III
+    if (pc === keyCtx.leadingTonePc) return [keyCtx.root];              // VII -> I
+    return [];
+  }
+  if (keyCtx.isMinor) {
+    if (pc === keyCtx.baseScalePcs[1]) return [keyCtx.baseScalePcs[2]]; // II -> III
+    if (pc === keyCtx.baseScalePcs[2]) return [keyCtx.baseScalePcs[1]]; // III -> II
+    if (pc === keyCtx.baseScalePcs[3]) return [keyCtx.baseScalePcs[2]]; // IV -> III
+    if (pc === keyCtx.natural6Pc) return [keyCtx.baseScalePcs[4]];      // VI -> V
+    if (pc === keyCtx.raised6Pc) return [keyCtx.raised7Pc, keyCtx.natural7Pc]; // VI# -> VII# or VII
+    if (pc === keyCtx.raised7Pc) return [keyCtx.root];                  // VII# -> I
+  }
+  return [];
+}

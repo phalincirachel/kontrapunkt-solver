@@ -1,0 +1,134 @@
+/**
+ * Zero-dependency bundler that packs `app/index.html` + `app/src/**` (including the Web Worker!)
+ * into a single self-contained `app/standalone.html` file that works even via `file://` double-click!
+ *
+ * Uses isolated per-module closures (eliminating any variable collisions) and validates syntax via `node:vm`.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const appRoot = path.resolve(__dirname, '..');
+
+const ALL_MODULES = [
+  'src/theory/constants.js',
+  'src/theory/key.js',
+  'src/theory/score.js',
+  'src/io/parsers.js',
+  'src/io/musicxml.js',
+  'src/validator/nct.js',
+  'src/validator/validator.js',
+  'src/solver/entryPlan.js',
+  'src/solver/figures.js',
+  'src/solver/musicality.js',
+  'src/solver/skeleton.js',
+  'src/solver/solver.js',
+  'src/worker/solver.worker.js',
+  'src/ui/audioPlayer.js',
+  'src/ui/notation.js',
+  'src/ui/cantusEditor.js',
+  'src/ui/scoreRenderer.js',
+  'src/ui/main.js',
+];
+
+function normalizeRel(fromModule, spec) {
+  const dir = path.posix.dirname(fromModule);
+  return path.posix.normalize(path.posix.join(dir, spec));
+}
+
+function transformModuleToCommonFactory(relPath, code) {
+  let out = code.replace(/import\.meta\.url/g, '"https://localhost/"');
+
+  // Transform `import { a, b as c } from './foo.js';` (single or multi-line)
+  out = out.replace(/^\s*import\s*\{([\s\S]*?)\}\s*from\s*['"]([^'"]+)['"];?\s*$/gm, (_, importsList, spec) => {
+    const target = normalizeRel(relPath, spec);
+    const bindings = importsList
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean)
+      .map(s => s.replace(/\s+as\s+/g, ': '))
+      .join(', ');
+    return `const { ${bindings} } = __require(${JSON.stringify(target)});`;
+  });
+
+  // Transform `import './foo.js';`
+  out = out.replace(/^\s*import\s*['"]([^'"]+)['"];?\s*$/gm, (_, spec) => {
+    const target = normalizeRel(relPath, spec);
+    return `__require(${JSON.stringify(target)});`;
+  });
+
+  const exportedNames = [];
+
+  // Transform `export async function foo`, `export function foo`, `export class Foo`, `export const foo`, `export let foo`
+  out = out.replace(/^\s*export\s+(async\s+function|function|class|const|let)\s+([A-Za-z0-9_$]+)/gm, (_, kw, name) => {
+    exportedNames.push(name);
+    return `${kw} ${name}`;
+  });
+
+  // Transform `export { a, b };`
+  out = out.replace(/^\s*export\s*\{([^}]*)\};?\s*$/gm, (_, list) => {
+    for (const item of list.split(',').map(s => s.trim()).filter(Boolean)) {
+      exportedNames.push(item);
+    }
+    return '';
+  });
+
+  const exportAssigns = exportedNames.map(n => `__exports.${n} = ${n};`).join('\n');
+  return `${out}\n${exportAssigns}`;
+}
+
+const registryEntries = ALL_MODULES.map((rel) => {
+  const raw = fs.readFileSync(path.join(appRoot, rel), 'utf8');
+  const body = transformModuleToCommonFactory(rel, raw);
+  return `${JSON.stringify(rel)}: function(__exports, __require) {\n${body}\n}`;
+});
+
+const runtimeCore = `function __createRuntime(factories) {
+  const cache = {};
+  return function __require(id) {
+    if (cache[id]) return cache[id];
+    const exportsObj = {};
+    cache[id] = exportsObj;
+    factories[id](exportsObj, __require);
+    return exportsObj;
+  };
+}`;
+
+const bundleScript = `(function() {
+  "use strict";
+  const __FACTORIES = {\n${registryEntries.join(',\n')}\n  };
+  ${runtimeCore}
+
+  // Create inline Blob Worker from the exact same factory map!
+  try {
+    const fnEntries = Object.keys(__FACTORIES).map(k => JSON.stringify(k) + ": " + __FACTORIES[k].toString()).join(",\\n");
+    const workerCode = '"use strict";\\nconst __FACTORIES = {' + fnEntries + '};\\n' + ${JSON.stringify(runtimeCore)} + '\\nconst req = __createRuntime(__FACTORIES); req("src/worker/solver.worker.js");';
+    const blob = new Blob([workerCode], { type: 'application/javascript' });
+    window.__INLINE_SOLVER_WORKER_BLOB_URL__ = URL.createObjectURL(blob);
+  } catch (e) {}
+
+  const __req = __createRuntime(__FACTORIES);
+  __req("src/ui/main.js").initApp();
+})();`;
+
+// Validate generated JS syntax using Node's VM compiler before writing!
+new vm.Script(bundleScript);
+
+const indexHtml = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
+const safeScript = `<script>\n${bundleScript.replace(/<\/script/gi, '<\\/script')}\n</script>`;
+const vendorPath = './vendor/vexflow-bravura.js';
+const vendorTag = `<script src="${vendorPath}"></script>`;
+if (!indexHtml.includes(vendorTag)) throw new Error('VexFlow script tag missing from index.html.');
+const vendorCode = fs.readFileSync(path.join(appRoot, vendorPath), 'utf8').replace(/\n\/\/# sourceMappingURL=.*$/, '');
+const notices = ['vexflow-LICENSE.txt', 'bravura-LICENSE.txt']
+  .map(filename => fs.readFileSync(path.join(appRoot, 'vendor', filename), 'utf8')).join('\n');
+new vm.Script(vendorCode);
+const standaloneHtml = indexHtml
+  .replace(vendorTag, () => `<!--\n${notices}\n-->\n<script>\n${vendorCode.replace(/<\/script/gi, '<\\/script')}\n</script>`)
+  .replace(/<script type="module">[\s\S]*?<\/script>/, () => safeScript);
+
+const outPath = path.join(appRoot, 'standalone.html');
+fs.writeFileSync(outPath, standaloneHtml, 'utf8');
+console.log(`Built & VM-verified standalone bundle: ${outPath} (${Math.round(standaloneHtml.length / 1024)} KB)`);

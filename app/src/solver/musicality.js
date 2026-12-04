@@ -14,6 +14,8 @@ import { pitchRegisterCost } from './entryPlan.js';
 
 export function computeMusicalityPenalty(piece, validation) {
   const { measures, activeVoiceIds, voices, harmonies, keyCtx } = piece;
+  const quarter = piece.stepsPerQuarter ?? 1;
+  const barSteps = STEPS_PER_MEASURE * quarter;
   let pen = 0;
 
   // 1. Harmonic progression & chord-color quality
@@ -66,7 +68,7 @@ export function computeMusicalityPenalty(piece, validation) {
       pen += pitchRegisterCost(vId, notes[i].pitch, i === 0) * regWeight;
 
       // Reward authentic downward dissonant suspensions in SP4!
-      if (track.role === 'sp4' && ncts[i]?.type === 'suspension' && ncts[i].isDissonantSuspension) {
+      if ((track.role === 'sp4' || track.role === 'sp5') && ncts[i]?.type === 'suspension' && ncts[i].isDissonantSuspension) {
         pen += ncts[i].resolvesUp ? -12 : -44;
       }
 
@@ -160,7 +162,7 @@ export function computeMusicalityPenalty(piece, validation) {
     else pen += (hiCount - 1) * 28;
 
     // Discourage pitch hammering (single pitch dominating > 20% of a florid line)
-    if ((track.role === 'sp2' || track.role === 'sp3') && pitches.length >= 8) {
+    if ((track.role === 'sp2' || track.role === 'sp3' || track.role === 'sp5') && pitches.length >= 8) {
       const pCounts = new Map();
       for (const p of pitches) pCounts.set(p, (pCounts.get(p) || 0) + 1);
       for (const c of pCounts.values()) {
@@ -170,11 +172,11 @@ export function computeMusicalityPenalty(piece, validation) {
     }
 
     // Discourage monotonous bar-to-bar identical motif repetition ANYWHERE in florid voices (SP2/SP3)
-    if (track.role === 'sp2' || track.role === 'sp3') {
+    if (track.role === 'sp2' || track.role === 'sp3' || track.role === 'sp5') {
       const barSigs = [];
       for (let m = 0; m < measures - 1; m++) {
-        const bStart = m * STEPS_PER_MEASURE;
-        const bEnd = bStart + STEPS_PER_MEASURE;
+        const bStart = m * barSteps;
+        const bEnd = bStart + barSteps;
         const seq = [];
         for (const n of notes) {
           if (n.startStep >= bStart && n.startStep < bEnd) seq.push(n.pitch);
@@ -206,11 +208,11 @@ export function computeMusicalityPenalty(piece, validation) {
   // 3. Step-by-step choral voice spacing, vertical dissonance purity, beat-3 clarity & outer contrary motion
   const topId = activeVoiceIds[0];
   const botId = activeVoiceIds[activeVoiceIds.length - 1];
-  const totalSteps = measures * STEPS_PER_MEASURE;
+  const totalSteps = measures * barSteps;
 
   for (let s = 0; s < totalSteps; s++) {
-    const beat = s % 4;
-    const m = Math.floor(s / 4);
+    const beat = (s % barSteps) / quarter;
+    const m = Math.floor(s / barSteps);
     const isLastBar = m === measures - 1;
 
     // 3a. Choral spacing & voice-crossing avoidance on EVERY beat (especially prevent crossing below Bass!)
@@ -221,10 +223,10 @@ export function computeMusicalityPenalty(piece, validation) {
       const lSt = voices[l].atStep[s];
       if (!uSt || !lSt) continue;
       if (lSt.pitch > uSt.pitch) {
-        pen += (l === botId) ? 240 : 48; // Strongly avoid Tenor crossing below Bass!
+        pen += ((l === botId) ? 240 : 48) / quarter; // Strongly avoid Tenor crossing below Bass!
       } else if (!(l === 3 && activeVoiceIds.length >= 3)) {
         const gap = uSt.pitch - lSt.pitch;
-        if (gap > 12) pen += (beat === 0 ? 34 : 16) + (gap - 12) * (beat === 0 ? 8 : 4);
+        if (gap > 12) pen += ((beat === 0 ? 34 : 16) + (gap - 12) * (beat === 0 ? 8 : 4)) / quarter;
       }
     }
 
@@ -303,7 +305,7 @@ export function computeMusicalityPenalty(piece, validation) {
   }
 
   // 4. Bonus for clean tonic root in outer voices at end & full triads
-  const lastStep = (measures - 1) * STEPS_PER_MEASURE;
+  const lastStep = (measures - 1) * barSteps;
   if (voices[topId].atStep[lastStep] && mod12(voices[topId].atStep[lastStep].pitch) === keyCtx.root) pen -= 8;
   if (voices[botId].atStep[lastStep] && mod12(voices[botId].atStep[lastStep].pitch) === keyCtx.root) pen -= 8;
 

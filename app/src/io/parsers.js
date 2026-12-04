@@ -18,8 +18,8 @@ export const PRESET_CANTUS_FIRMI = Object.freeze([
   },
   {
     id: 'c_major_classic',
-    name: 'Klassisch – C-Dur (10 Takte)',
-    pitches: [60, 62, 64, 65, 67, 64, 69, 67, 65, 62, 60], // wait: 11 bars, penult D4 -> C4
+    name: 'Klassisch – C-Dur (11 Takte)',
+    pitches: [60, 62, 64, 65, 67, 64, 69, 67, 65, 62, 60],
     suggestedMode: 'major',
   },
   {

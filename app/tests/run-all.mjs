@@ -2,6 +2,7 @@ import './test-theory.mjs';
 import './test-validator.mjs';
 import assert from 'node:assert/strict';
 import { solveCounterpoint } from '../src/solver/solver.js';
+import { solveSpeciesFive } from '../src/solver/speciesFive.js';
 import { PRESET_CANTUS_FIRMI } from '../src/io/parsers.js';
 
 // Quick end-to-end integration test across S, A, T, B Cantus Firmus placements & Species 1-4
@@ -27,10 +28,34 @@ for (const roles of quickConfigs) {
 
 const opening = suspensionFrames[0];
 assert.equal(opening.phase, 'skeleton');
-assert.equal(opening.measureOffset, 0);
-assert.equal(opening.piece.measures, 1);
+assert.deepEqual(opening.focus, [0, 0]);
+assert.equal(opening.piece.voices[0].availableMeasures, 1);
 assert.ok(opening.piece.voices[0].notes.some(note => note.startStep === 2 && note.endStep === 4),
   'The first unfinished skeleton should preview the suspension preparation');
-assert.ok(suspensionFrames.every(frame => frame.piece.measures <= 3), 'Preview frames should contain at most three bars');
+for (const { piece } of suspensionFrames) {
+  assert.equal(piece.measures, cf.length, 'Every preview should contain the entire score');
+  const { notes } = piece.voices[1];
+  assert.equal(notes.length, cf.length, 'Every preview should contain the whole cantus');
+  const shift = notes[0].pitch - cf[0];
+  assert.deepEqual(notes.map(note => note.pitch), cf.map(pitch => pitch + shift));
+}
 
-console.log('PASS: run-all.mjs (Theory, Validator, and 4-Voice S/A/T/B Integration Tests all passed with 0 red violations!)');
+const mixedSettings = { cantusPitches: cf, mode: 'dorian', effort: 'fast' };
+const foundation = await solveCounterpoint({ ...mixedSettings, voiceRoles: { 0: 'sp2', 2: 'sp1', 3: 'cantus' } });
+const mixedFrames = [];
+const mixed = await solveSpeciesFive({
+  ...mixedSettings,
+  voiceRoles: { 0: 'sp5', 2: 'sp1', 3: 'cantus' },
+  onPreview: frame => mixedFrames.push(frame),
+}, async () => foundation);
+assert.equal(mixed.validation.redCount, 0, 'Expected a clean SP5/SP1/CF score');
+assert.equal(mixed.piece.stepsPerQuarter, 2);
+assert.ok(mixedFrames.length > 0);
+assert.ok(mixedFrames.every(({ piece }) => piece.stepsPerQuarter === 2 && piece.voices[3].notes.length === cf.length));
+for (const id of [2, 3]) {
+  const expected = foundation.piece.voices[id].notes.map(n => [n.pitch, n.startStep * 2, n.durationSteps * 2]);
+  const actual = mixed.piece.voices[id].notes.map(n => [n.pitch, n.startStep, n.durationSteps]);
+  assert.deepEqual(actual, expected, 'The florid search must preserve the fixed accompaniment');
+}
+
+console.log('PASS: run-all.mjs (theory, rules and S/A/T/B integration for Species 1–5)');

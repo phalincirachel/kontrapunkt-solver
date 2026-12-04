@@ -19,6 +19,7 @@ import { computeEntrySteps, getPitchesInRangeWithFallback } from './entryPlan.js
 import { solveStructuralSkeletons } from './skeleton.js';
 import { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } from './figures.js';
 import { computeMusicalityPenalty } from './musicality.js';
+import { solveSpeciesFive } from './speciesFive.js';
 
 /**
  * Strict lexicographic comparison of two complete candidates:
@@ -43,7 +44,7 @@ export async function solveCounterpoint({
   onProgress = null,
   onPreview = null,
   shouldCancel = null,
-}) {
+}, plannedEntries = null) {
   const startTimeMs = Date.now();
   const report = (phase, percent, message) => {
     if (typeof onProgress === 'function') onProgress({ phase, percent, message, elapsedMs: Date.now() - startTimeMs });
@@ -59,6 +60,12 @@ export async function solveCounterpoint({
   }
   const cantusVoiceId = cantusVoiceIds[0];
 
+  if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
+    return solveSpeciesFive({
+      cantusPitches, voiceRoles, mode, tonic, autoTransposeCf, effort, onProgress, onPreview, shouldCancel,
+    }, solveCounterpoint);
+  }
+
   const fit = fitCantusToVoiceRange(cantusPitches, cantusVoiceId, autoTransposeCf, voiceRoles);
   let effectiveCf = fit.pitches;
   let effectiveShift = fit.shiftSemitones;
@@ -70,31 +77,26 @@ export async function solveCounterpoint({
     due: () => Date.now() >= nextPreviewAt,
     publish(phase, outcome, first, last, key, harmonies, notesForVoice) {
       nextPreviewAt = Date.now() + 300;
-      const endMeasure = Math.min(measures, Math.max(first + (phase === 'lns' ? 2 : 1), last + 1));
-      const measureOffset = Math.max(0, endMeasure - 3);
-      const startStep = measureOffset * STEPS_PER_MEASURE;
-      const endStep = endMeasure * STEPS_PER_MEASURE;
       const voices = {};
       for (const id of activeVoiceIds) {
+        const role = voiceRoles[id];
+        const isPartial = (phase === 'skeleton' && id !== cantusVoiceId)
+          || (phase === 'florid' && (role === 'sp2' || role === 'sp3'));
         const notes = [];
         for (const span of notesForVoice(id) ?? []) {
-          if (span.startStep >= endStep) break;
-          const end = span.startStep + span.durationSteps;
-          if (span.pitch == null || end <= startStep) continue;
-          notes.push({ pitch: span.pitch, startStep: span.startStep - startStep, endStep: end - startStep });
+          if (span.pitch == null) continue;
+          notes.push({ pitch: span.pitch, startStep: span.startStep, endStep: span.startStep + span.durationSteps });
         }
-        voices[id] = { role: voiceRoles[id], notes };
+        voices[id] = { role, notes, availableMeasures: isPartial ? last + 1 : measures };
       }
       onPreview({
-        phase, outcome, measureOffset,
-        focus: [first - measureOffset, last - measureOffset],
-        hasScoreEnd: endMeasure === measures,
+        phase, outcome,
+        focus: [first, last],
         piece: {
-          measures: endMeasure - measureOffset,
+          measures,
           activeVoiceIds,
           voices,
-          harmonies: harmonies.filter(h => h.startStep >= startStep && h.startStep < endStep)
-            .map(h => ({ startStep: h.startStep - startStep, label: h.chord.label })),
+          harmonies: harmonies.map(h => ({ startStep: h.startStep, label: h.chord.label })),
           keyCtx: { fifths: key.fifths, pcToDegreeInfo: key.pcToDegreeInfo },
         },
       });
@@ -113,7 +115,7 @@ export async function solveCounterpoint({
   };
 
   let keyCtx = resolveKeyForShift(effectiveCf, effectiveShift);
-  const entrySteps = computeEntrySteps(voiceRoles);
+  const entrySteps = plannedEntries ?? computeEntrySteps(voiceRoles);
   const floridVoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'sp2' || voiceRoles[v] === 'sp3');
 
   const maxSkeletons = effort === 'fast' ? 9 : (effort === 'thorough' ? 20 : 14);
@@ -199,7 +201,7 @@ export async function solveCounterpoint({
       let candPiece = null;
       if (floridVoiceIds.length === 0) {
         candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skel.harmonies, skel.fixedVoiceNotes);
-        if (preview?.due()) preview.piece('florid', 'searching', 0, Math.min(2, measures - 1), candPiece);
+        if (preview?.due()) preview.piece('florid', 'searching', 0, measures - 1, candPiece);
       } else {
         candPiece = solveFloridForSkeleton({
           skeleton: skel,

@@ -39,7 +39,7 @@ export class CounterpointAudioPlayer {
 
     this.onStepChange = onStepChange;
     this.onEnded = onEnded;
-    this.secondsPerStep = 60 / Math.max(40, Math.min(200, bpm));
+    this.secondsPerStep = 60 / Math.max(40, Math.min(200, bpm)) / (piece.stepsPerQuarter ?? 1);
     this.totalSteps = piece.totalSteps;
     this.isPlaying = true;
 

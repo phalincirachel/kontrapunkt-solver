@@ -40,10 +40,12 @@ export function ensurePieceHarmonies(piece) {
   }
 
   const { measures, keyCtx, activeVoiceIds, voices } = piece;
+  const quarter = piece.stepsPerQuarter ?? 1;
+  const barSteps = STEPS_PER_MEASURE * quarter;
   const inferred = [];
   for (let m = 0; m < measures; m++) {
-    const startStep = m * STEPS_PER_MEASURE;
-    const endStep = startStep + STEPS_PER_MEASURE;
+    const startStep = m * barSteps;
+    const endStep = startStep + barSteps;
     let bestChord = keyCtx.chords[0];
     let bestScore = -Infinity;
 
@@ -65,7 +67,7 @@ export function ensurePieceHarmonies(piece) {
       }
 
       for (let step = startStep; step < endStep; step++) {
-        const w = step === startStep ? 12 : (step === startStep + 2 ? 6 : 3);
+        const w = step === startStep ? 12 : (step === startStep + 2 * quarter ? 6 : 3 / quarter);
         for (const vId of activeVoiceIds) {
           const st = voices[vId].atStep[step];
           if (!st) continue;
@@ -83,7 +85,7 @@ export function ensurePieceHarmonies(piece) {
     inferred.push({ index: m, startStep, endStep, chord: bestChord });
   }
 
-  const harmonyAtStep = new Array(measures * STEPS_PER_MEASURE).fill(null);
+  const harmonyAtStep = new Array(measures * barSteps).fill(null);
   for (const h of inferred) {
     for (let s = h.startStep; s < h.endStep; s++) harmonyAtStep[s] = h;
   }
@@ -108,21 +110,17 @@ export function ensurePieceHarmonies(piece) {
  */
 export function classifyAllVoiceNotes(piece, harmonyAtStep) {
   const { voices, activeVoiceIds, keyCtx, measures } = piece;
+  const quarter = piece.stepsPerQuarter ?? 1;
+  const half = 2 * quarter;
+  const barSteps = STEPS_PER_MEASURE * quarter;
   const result = new Map();
 
   for (const vId of activeVoiceIds) {
     const track = voices[vId];
+    const florid = track.role === 'sp5';
     const notes = track.notes;
     const n = notes.length;
     const labels = new Array(n).fill(null);
-
-    // Helper: is notes[i] a chord tone at its onset harmony?
-    const isChordAtOnset = (i) => {
-      if (i < 0 || i >= n) return false;
-      const sp = notes[i];
-      const h = harmonyAtStep[sp.startStep];
-      return isChordTonePitch(sp.pitch, h);
-    };
 
     // Helper: is notes[i] a chord tone at the end of its span (important for ties across harmonies)?
     const isChordAtStep = (pitch, step) => {
@@ -132,6 +130,10 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
 
     // Pass 1: Identify chord tones AND ties that become suspensions on a new harmony (§61-64)
     for (let i = 0; i < n; i++) {
+      if (florid) {
+        classifyFloridSuspension(piece, track, i, labels, harmonyAtStep, quarter, barSteps);
+        continue;
+      }
       const sp = notes[i];
       const hOnset = harmonyAtStep[sp.startStep];
       const chordAtStart = isChordTonePitch(sp.pitch, hOnset);
@@ -154,7 +156,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
           // Short suspension across mid-measure chord change (§63: max quarter note in 4/4)
           const susDur = sp.endStep - dissonantTailHarmony.step;
           const prepDur = dissonantTailHarmony.step - sp.startStep;
-          if (i + 1 < n && susDur <= 1 && prepDur >= susDur) {
+          if (i + 1 < n && susDur <= quarter && prepDur >= susDur) {
             const nextSp = notes[i + 1];
             const iv = analyzeInterval(sp.pitch, nextSp.pitch, keyCtx);
             const nextIsChord = isChordAtStep(nextSp.pitch, nextSp.startStep);
@@ -175,10 +177,10 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
         }
       } else {
         // Crosses barline (Species 4 syncopation or SP2 penultimate suspension)!
-        const startMeas = Math.floor(sp.startStep / STEPS_PER_MEASURE);
-        const endMeas = Math.floor((sp.endStep - 1) / STEPS_PER_MEASURE);
+        const startMeas = Math.floor(sp.startStep / barSteps);
+        const endMeas = Math.floor((sp.endStep - 1) / barSteps);
         const tiedTwoBars = (endMeas - startMeas) >= 2;
-        const barStep = (startMeas + 1) * STEPS_PER_MEASURE;
+        const barStep = (startMeas + 1) * barSteps;
         const hNew = harmonyAtStep[barStep];
         const chordInNew = isChordTonePitch(sp.pitch, hNew);
         const prepDur = barStep - sp.startStep;
@@ -199,8 +201,8 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
           // Candidate dissonant suspension at `barStep` (§61-64)
           const resSp = notes[i + 1];
           const resStep = resSp.startStep;
-          const resMeas = Math.floor(resStep / STEPS_PER_MEASURE);
-          const susMeas = Math.floor(barStep / STEPS_PER_MEASURE);
+          const resMeas = Math.floor(resStep / barSteps);
+          const susMeas = Math.floor(barStep / barSteps);
           const iv = analyzeInterval(sp.pitch, resSp.pitch, keyCtx);
           const resIsChord = isChordAtStep(resSp.pitch, resStep);
 
@@ -209,7 +211,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
             && mod12(sp.pitch) === keyCtx.leadingTonePc && mod12(resSp.pitch) === keyCtx.root;
 
           const resSameHarmony = harmonyAtStep[resStep] === hNew;
-          const validLengths = !tiedTwoBars && prepDur >= susDur && resSp.durationSteps >= 1 && resMeas === susMeas && resSameHarmony;
+          const validLengths = !tiedTwoBars && prepDur >= susDur && resSp.durationSteps >= quarter && resMeas === susMeas && resSameHarmony;
           if (resIsChord && (validDown || validUp) && validLengths) {
             labels[i] = {
               type: 'suspension',
@@ -241,8 +243,10 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
       // Both inner notes must be quarter notes on upbeats (not on harmony downbeat) and <= outer chord tones (§68, §69)
       const n1OnDownbeat = n1.startStep === harmonyAtStep[n1.startStep]?.startStep;
       const n2OnDownbeat = n2.startStep === harmonyAtStep[n2.startStep]?.startStep;
-      if (n1.durationSteps !== 1 || n2.durationSteps !== 1) continue;
-      if (c1.durationSteps < 1 || c2.durationSteps < 1) continue;
+      const unusualFigureLengths = n1.durationSteps > Math.min(quarter, c1.durationSteps, c2.durationSteps)
+        || n2.durationSteps > Math.min(quarter, c1.durationSteps, c2.durationSteps)
+        || c1.durationSteps < quarter || c2.durationSteps < quarter;
+      if (!florid && (n1.durationSteps !== quarter || n2.durationSteps !== quarter || unusualFigureLengths)) continue;
       if (n1OnDownbeat || n2OnDownbeat) continue;
 
       const iv1 = analyzeInterval(c1.pitch, n1.pitch, keyCtx);
@@ -260,7 +264,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
         Math.sign(iv1.semiSigned) !== Math.sign(iv2.semiSigned) &&
         Math.sign(iv2.semiSigned) !== Math.sign(iv3.semiSigned)
       ) {
-        labels[i + 1] = { type: 'dnt', role: 'n1', anchorPitch: c1.pitch };
+        labels[i + 1] = { type: 'dnt', role: 'n1', anchorPitch: c1.pitch, ...(florid && unusualFigureLengths ? { unusualFigureLengths } : {}) };
         labels[i + 2] = { type: 'dnt', role: 'n2', anchorPitch: c1.pitch };
         continue;
       }
@@ -275,7 +279,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
         Math.sign(iv1.semiSigned) === Math.sign(iv2.semiSigned) &&
         Math.sign(iv3.semiSigned) === -Math.sign(iv2.semiSigned)
       ) {
-        labels[i + 1] = { type: 'cambiata', role: 'n1' };
+        labels[i + 1] = { type: 'cambiata', role: 'n1', ...(florid && unusualFigureLengths ? { unusualFigureLengths } : {}) };
         labels[i + 2] = { type: 'cambiata', role: 'n2' };
       }
     }
@@ -309,7 +313,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
         const ivOut = analyzeInterval(curr.pitch, next.pitch, keyCtx);
         const stepwiseBoth = ivIn.genericInterval === 2 && ivOut.genericInterval === 2 && !ivIn.isAugOrDim && !ivOut.isAugOrDim;
 
-        if (!onHarmonyBeat1 && curr.durationSteps <= prev.durationSteps && curr.durationSteps <= 2 && stepwiseBoth) {
+        if (!onHarmonyBeat1 && curr.durationSteps <= prev.durationSteps && curr.durationSteps <= half && stepwiseBoth) {
           if (Math.sign(ivIn.semiSigned) === Math.sign(ivOut.semiSigned)) {
             labels[i] = { type: 'passing' };
             i = j + 1;
@@ -325,9 +329,9 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
         // §70 Passing Downbeat Dissonance (PDD)
         if (
           onHarmonyBeat1 &&
-          curr.durationSteps <= 2 &&
+          curr.durationSteps <= half &&
           curr.durationSteps <= next.durationSteps &&
-          Math.floor(curr.startStep / STEPS_PER_MEASURE) === Math.floor(next.startStep / STEPS_PER_MEASURE) &&
+          Math.floor(curr.startStep / barSteps) === Math.floor(next.startStep / barSteps) &&
           stepwiseBoth &&
           Math.sign(ivIn.semiSigned) === Math.sign(ivOut.semiSigned)
         ) {
@@ -340,13 +344,13 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
         }
 
         // §31 Cadential Anticipation (between penultimate and last measure)
-        const lastBarStart = (measures - 1) * STEPS_PER_MEASURE;
+        const lastBarStart = (measures - 1) * barSteps;
         if (
           !onHarmonyBeat1 &&
           curr.endStep === lastBarStart &&
           next.startStep === lastBarStart &&
           curr.pitch === next.pitch &&
-          curr.durationSteps <= 2 &&
+          curr.durationSteps <= half &&
           curr.durationSteps <= prev.durationSteps
         ) {
           labels[i] = { type: 'anticipation' };
@@ -360,7 +364,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
         for (let k = i; k <= j; k++) {
           const sp = notes[k];
           const h = harmonyAtStep[sp.startStep];
-          if ((h && sp.startStep === h.startStep) || sp.durationSteps > 2 || sp.durationSteps > notes[k - 1].durationSteps) {
+          if ((h && sp.startStep === h.startStep) || sp.durationSteps > half || sp.durationSteps > notes[k - 1].durationSteps) {
             allUpbeatSteps = false;
             break;
           }
@@ -397,7 +401,124 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
     result.set(vId, labels);
   }
 
+  // §66 exceptions depend on the other voices' analyzed suspensions.
+  for (const id of activeVoiceIds) {
+    const track = voices[id];
+    if (track.role !== 'sp5') continue;
+    const labels = result.get(id);
+    for (let i = 1; i < track.notes.length - 1; i++) {
+      if (labels[i].type !== 'invalid_nct') continue;
+      const current = track.notes[i];
+      const previous = track.notes[i - 1];
+      const next = track.notes[i + 1];
+      const harmony = harmonyAtStep[current.startStep];
+      if (harmony?.startStep !== current.startStep || current.durationSteps > previous.durationSteps
+        || !isChordToneAtStep(labels[i - 1], current.startStep - 1) || !isChordToneAtStep(labels[i + 1], next.startStep)) continue;
+      const inward = analyzeInterval(previous.pitch, current.pitch, keyCtx);
+      const outward = analyzeInterval(current.pitch, next.pitch, keyCtx);
+      if (inward.genericInterval !== 2 || outward.genericInterval !== 2 || inward.isAugOrDim || outward.isAugOrDim) continue;
+      const sameHarmony = harmonyAtStep[current.startStep - 1]?.chord.label === harmony.chord.label;
+      const againstSuspension = activeVoiceIds.some(other => {
+        const sounding = voices[other].atStep[current.startStep];
+        const info = sounding && result.get(other)[sounding.noteIndex];
+        return other !== id && info?.isDissonantSuspension && info.susStep <= current.startStep;
+      });
+      if (sameHarmony && next.pitch === previous.pitch) {
+        labels[i] = { type: 'neighbor', downbeatException: true };
+      } else if ((sameHarmony || againstSuspension) && Math.sign(inward.semiSigned) === Math.sign(outward.semiSigned)) {
+        labels[i] = { type: 'passing', downbeatException: true };
+      }
+    }
+  }
+
   return result;
+}
+
+function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, quarter, barSteps) {
+  if (labels[index]) return;
+  const { notes, voiceId } = track;
+  const { keyCtx, activeVoiceIds, voices } = piece;
+  const span = notes[index];
+  if (!isChordTonePitch(span.pitch, harmonyAtStep[span.startStep])) return;
+
+  let firstDissonance = null;
+  for (let step = span.startStep + 1; step < span.endStep; step++) {
+    if (!isChordTonePitch(span.pitch, harmonyAtStep[step])) {
+      firstDissonance = step;
+      break;
+    }
+  }
+  const consonant = firstDissonance === null;
+  if (consonant) labels[index] = { type: 'chord', isDissonantSuspension: false };
+
+  const nextHarmonyStart = harmonyAtStep[span.startStep]?.endStep;
+  const susStep = firstDissonance ?? nextHarmonyStart;
+  if (susStep == null || susStep >= span.endStep) return;
+  if (Math.floor((span.endStep - 1) / barSteps) - Math.floor(span.startStep / barSteps) > 1) return;
+
+  const preparationStart = Math.max(span.startStep, harmonyAtStep[susStep - 1]?.startStep ?? span.startStep);
+  const prepDur = susStep - preparationStart;
+  const susDur = span.endStep - susStep;
+  const dissonanceInBar = susStep % barSteps !== 0;
+  const allowedDuration = dissonanceInBar ? susDur <= quarter : (susDur === quarter || susDur === 2 * quarter);
+  const wholePreparation = prepDur === barSteps && activeVoiceIds.some(id => id !== voiceId && voices[id].notes.some(note => {
+    if (note.startStep <= preparationStart || note.startStep >= susStep) return false;
+    const previous = voices[id].atStep[note.startStep - 1];
+    return previous && previous.pitch !== note.pitch;
+  }));
+  if (!(prepDur === 2 * quarter || wholePreparation) || prepDur < susDur || !allowedDuration) return;
+
+  const harmony = harmonyAtStep[susStep];
+  const firstResolution = notes[index + 1];
+  if (!firstResolution || firstResolution.startStep !== span.endStep || firstResolution.startStep % quarter !== 0) return;
+  const releaseHarmony = harmonyAtStep[firstResolution.startStep];
+  const releaseBass = Math.min(firstResolution.pitch, ...activeVoiceIds.filter(id => id !== voiceId)
+    .map(id => voices[id].atStep[firstResolution.startStep]?.pitch ?? Infinity));
+  const releaseInterval = analyzeInterval(releaseBass, firstResolution.pitch, keyCtx);
+  const consonantHarmonyChange = consonant && releaseHarmony !== harmony && releaseHarmony?.startStep === firstResolution.startStep
+    && Math.floor(susStep / barSteps) === Math.floor(firstResolution.startStep / barSteps)
+    && releaseInterval.simpleGeneric === 5 && mod12(releaseInterval.semiSigned) === 7;
+  if (releaseHarmony !== harmony && !consonantHarmonyChange) return;
+
+  // Resolve to a chord tone in the new harmony, with up to two ornaments (§64).
+  for (const ornaments of [2, 1, 0]) {
+    const resSpanIndex = index + 1 + ornaments;
+    const res = notes[resSpanIndex];
+    if (!res || harmonyAtStep[res.startStep] !== releaseHarmony || !isChordTonePitch(res.pitch, releaseHarmony)) continue;
+    const iv = analyzeInterval(span.pitch, res.pitch, keyCtx);
+    if (iv.genericInterval !== 2 || iv.isAugOrDim) continue;
+    const resolvesUp = iv.semiSigned > 0;
+    if (consonantHarmonyChange && (!resolvesUp || ornaments > 0)) continue;
+    if (resolvesUp && !consonant && !(keyCtx.hasLeadingTone && mod12(span.pitch) === keyCtx.leadingTonePc && mod12(res.pitch) === keyCtx.root)) continue;
+    if (ornaments === 1) {
+      const ornament = firstResolution;
+      if (ornament.durationSteps !== quarter || isChordTonePitch(ornament.pitch, harmony)) continue;
+      const inInterval = analyzeInterval(span.pitch, ornament.pitch, keyCtx);
+      const outInterval = analyzeInterval(ornament.pitch, res.pitch, keyCtx);
+      const sizes = [inInterval.genericInterval, outInterval.genericInterval];
+      if (inInterval.isAugOrDim || outInterval.isAugOrDim || !sizes.includes(2) || !sizes.includes(3)
+        || Math.sign(inInterval.semiSigned) === Math.sign(outInterval.semiSigned)) continue;
+      labels[index + 1] = { type: 'suspension-ornament' };
+    } else if (ornaments === 2) {
+      const neighbor = notes[index + 2];
+      if (firstResolution.durationSteps !== quarter / 2 || neighbor.durationSteps !== quarter / 2
+        || firstResolution.pitch !== res.pitch || isChordTonePitch(neighbor.pitch, harmony)) continue;
+      const neighborInterval = analyzeInterval(res.pitch, neighbor.pitch, keyCtx);
+      if (neighborInterval.genericInterval !== 2 || neighborInterval.isAugOrDim
+        || Math.sign(neighborInterval.semiSigned) !== Math.sign(iv.semiSigned)) continue;
+      labels[index + 1] = { type: 'chord' };
+      labels[index + 2] = { type: 'suspension-ornament' };
+    }
+    labels[index] = {
+      type: consonant ? 'chord' : 'suspension',
+      isConsonantSyncopation: consonant,
+      isDissonantSuspension: !consonant,
+      susStep, resSpanIndex, resPitch: res.pitch, prepDur, susDur, resolvesUp,
+      consonantHarmonyChange,
+      unusualResolution: ornaments === 2 || res.durationSteps < quarter,
+    };
+    return;
+  }
 }
 
 /**

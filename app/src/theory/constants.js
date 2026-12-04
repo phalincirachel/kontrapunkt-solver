@@ -117,7 +117,7 @@ export const MODES = Object.freeze({
   }),
 });
 
-export const SPECIES_ROLES = Object.freeze(['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'off']);
+export const SPECIES_ROLES = Object.freeze(['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'off']);
 
 /**
  * Harmonic consonances in semitones mod 12 (§7):
@@ -129,4 +129,5 @@ export const CONSONANT_MOD12_UPPER = new Set([0, 3, 4, 5, 7, 8, 9]);
 export const PERFECT_CONSONANCES_MOD12 = new Set([0, 7]);
 export const IMPERFECT_CONSONANCES_MOD12 = new Set([3, 4, 8, 9]);
 
-export const STEPS_PER_MEASURE = 4; // 4 quarter-note steps per 4/4 measure (extensible to 8 for SP5 quavers)
+export const STEPS_PER_MEASURE = 4; // Quarter-note steps in the original 4/4 search.
+export const FLORID_STEPS_PER_QUARTER = 2;

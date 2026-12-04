@@ -11,6 +11,7 @@
  *  - 'green'  = Style & Polyphonic Quality (Artinfuser Green) -> Aesthetic optimization
  */
 import { STEPS_PER_MEASURE, VOCAL_RANGES, getVoiceRegister, VOICE_NAMES_DE } from '../theory/constants.js';
+import { FLORID_ENTRIES, FLORID_WHOLE, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
 import { mod12, analyzeInterval, spellPitch, pitchName, expectedTritoneResolutionPcs } from '../theory/key.js';
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep } from './nct.js';
 
@@ -49,6 +50,15 @@ export const ARTINFUSER_RULES = Object.freeze({
   Y11_DISBAL:     { sec: '§11',       severity: 'yellow', cost: 260, title: 'Register-Disbalance zwischen 1 und 1,5 Takten' },
   Y17_SYNC_BREAK: { sec: '§17',       severity: 'yellow', cost: 240, title: 'Unterbrochene Synkope in Spezies 4 (max. 1 pro 10 Takte erlaubt)' },
   Y18_SIM_START:  { sec: '§18',       severity: 'yellow', cost: 260, title: 'Gleichzeitiger Einsatz bewegter Stimmen' },
+  Y18_SP5_ENTRY:  { sec: '§18/§22',   severity: 'yellow', cost: 260, title: 'Unüblicher Einsatz einer floriden Stimme' },
+  Y19_SP5_END:    { sec: '§19',       severity: 'yellow', cost: 300, title: 'Florider Schlusstakt mit verkürztem Schlusston' },
+  Y21_SP5_RHYTHM: { sec: '§21',       severity: 'yellow', cost: 380, title: 'Rhythmus außerhalb der floriden Regelmuster' },
+  Y21_SP5_WHOLE:  { sec: '§21',       severity: 'yellow', cost: 240, title: 'Ganze Note im floriden Binnentakt' },
+  Y21_SP5_QUAVERS:{ sec: '§21/§25',   severity: 'yellow', cost: 360, title: 'Achtel außerhalb eines schrittweise geführten Paars' },
+  Y23_SP5_REPEAT: { sec: '§23A',      severity: 'yellow', cost: 220, title: 'Gleicher Rhythmus in benachbarten Takten' },
+  Y63_SP5_RES:    { sec: '§63/§64',   severity: 'yellow', cost: 260, title: 'Kurze oder mit Achteln verzierte Vorhaltsauflösung' },
+  Y66_SP5_DOWNBEAT:{ sec: '§66',      severity: 'yellow', cost: 320, title: 'Durchgangs- oder Wechselnote auf der schweren Zählzeit' },
+  Y68_SP5_LENGTH: { sec: '§68/§69',   severity: 'yellow', cost: 260, title: 'Unübliche Notenlängen in Doppelwechselnote oder Cambiata' },
   Y24_STEPS:      { sec: '§24',       severity: 'yellow', cost: 220, title: 'Übermäßig lange Stufenkette in einer Richtung' },
   Y25_LEAPS:      { sec: '§25/§27',   severity: 'yellow', cost: 300, title: 'Sprungdichte, fehlende Quint-Kompensation, Sprunghäufung oder gleichgerichtete Sprünge' },
   Y26_BAR_LEAP:   { sec: '§26',       severity: 'yellow', cost: 200, title: 'Unvorbereiteter Sprung über den Taktstrich' },
@@ -73,6 +83,8 @@ export const ARTINFUSER_RULES = Object.freeze({
   // GREEN — Aesthetic & Polyphonic Polish
   G11_EXTREME:    { sec: '§11',       severity: 'green',  cost: 22,  title: 'Grenzton des Stimmumfangs' },
   G11_DISBAL:     { sec: '§11 Fn.7',  severity: 'green',  cost: 20,  title: 'Kurze Register-Disbalance (< 1 Takt)' },
+  G20_SP5_MIX:    { sec: '§20',       severity: 'green',  cost: 18,  title: 'Floride Stimme mit Spezies 2, 3 oder 4 kombiniert' },
+  G25_SP5_THIRDS: { sec: '§25',       severity: 'green',  cost: 22,  title: 'Zwei gleichgerichtete Terzsprünge in Spezies 5' },
   G25_TWO_THIRDS: { sec: '§25',       severity: 'green',  cost: 22,  title: 'Zwei gleichgerichtete Terzsprünge in Folge (SP1/SP4)' },
   G32_CLIMAX:     { sec: '§32',       severity: 'green',  cost: 24,  title: 'Melodischer Hochpunkt innerhalb einer Stimme mehrfach erreicht' },
   G32_MOTIF_SP3:  { sec: '§32Aa',     severity: 'green',  cost: 26,  title: 'Unmittelbare 2-Ton-Motivwiederholung in Spezies 3' },
@@ -81,10 +93,11 @@ export const ARTINFUSER_RULES = Object.freeze({
   G58_FULL_TRIAD: { sec: '§58',       severity: 'green',  cost: 30,  title: 'Dreiklang ohne alle 3 Akkordtöne (Grundton, Terz, Quinte empfohlen)' },
 });
 
-function formatLoc(step) {
+function formatLoc(step, quarter, barSteps) {
   if (step == null || step < 0) return 'Global';
-  const bar = Math.floor(step / STEPS_PER_MEASURE) + 1;
-  const beat = (step % STEPS_PER_MEASURE) + 1;
+  const bar = Math.floor(step / barSteps) + 1;
+  const beat = (step % barSteps) / quarter + 1;
+  if (!Number.isInteger(beat)) return `Takt ${bar}, Schlag ${Math.floor(beat)} und`;
   return `Takt ${bar}, Schlag ${beat}`;
 }
 
@@ -92,6 +105,9 @@ function formatLoc(step) {
  * Validates a complete `CounterpointPiece` against all Artinfuser rules (§§1–71).
  */
 export function validatePiece(piece) {
+  const quarter = piece.stepsPerQuarter ?? 1;
+  const half = 2 * quarter;
+  const barSteps = STEPS_PER_MEASURE * quarter;
   const violations = [];
   const addV = (code, step, detail, voiceIds = []) => {
     const def = ARTINFUSER_RULES[code];
@@ -103,15 +119,16 @@ export function validatePiece(piece) {
       cost: def.cost,
       title: def.title,
       step,
-      measure: step != null && step >= 0 ? Math.floor(step / STEPS_PER_MEASURE) + 1 : null,
-      beat: step != null && step >= 0 ? (step % STEPS_PER_MEASURE) + 1 : null,
-      location: formatLoc(step),
+      measure: step != null && step >= 0 ? Math.floor(step / barSteps) + 1 : null,
+      beat: step != null && step >= 0 ? (step % barSteps) / quarter + 1 : null,
+      location: formatLoc(step, quarter, barSteps),
       voices: voiceIds,
       detail,
     });
   };
 
   const { measures, totalSteps, keyCtx, voices, activeVoiceIds, numVoices } = piece;
+  const hasSpeciesFive = activeVoiceIds.some(id => voices[id].role === 'sp5');
   const harmonyAtStep = ensurePieceHarmonies(piece);
   const harmonies = piece.harmonies && piece.harmonies.length > 0
     ? piece.harmonies
@@ -146,10 +163,14 @@ export function validatePiece(piece) {
     }
 
     // §19 Last measure must be a single whole note
-    const lastBarStart = (measures - 1) * STEPS_PER_MEASURE;
+    const lastBarStart = (measures - 1) * barSteps;
     const lastNote = notes[notes.length - 1];
-    if (lastNote.startStep !== lastBarStart || lastNote.durationSteps !== STEPS_PER_MEASURE) {
-      addV('R17_RHYTHM', lastBarStart, `${vName}: Schlusstakt muss eine Ganze Note sein (§19).`, [vId]);
+    if (lastNote.startStep !== lastBarStart || lastNote.durationSteps !== barSteps) {
+      if (role === 'sp5') {
+        addV('Y19_SP5_END', lastBarStart, `${vName}: eine Ganze im Schlusstakt wird bevorzugt (§19).`, [vId]);
+      } else {
+        addV('R17_RHYTHM', lastBarStart, `${vName}: Schlusstakt muss eine Ganze Note sein (§19).`, [vId]);
+      }
     }
 
     // §18 First measure entry & §17 Species rhythmic limitations
@@ -159,70 +180,75 @@ export function validatePiece(piece) {
         addV('R17_RHYTHM', 0, `${vName} (${role}): muss ohne Pause auf Takt 1 Schlag 1 beginnen (§18).`, [vId]);
       }
       for (const sp of notes) {
-        if (sp.durationSteps !== 4 || (sp.startStep % 4) !== 0) {
+        if (sp.durationSteps !== barSteps || (sp.startStep % barSteps) !== 0) {
           addV('R17_RHYTHM', sp.startStep, `${vName} (${role}): nur Ganze Noten erlaubt (§17).`, [vId]);
         }
       }
     } else if (role === 'sp2') {
       nonWholeEntries.push({ vId, role, startStep: first.startStep });
-      if ((first.startStep % 4) !== 2) {
+      if ((first.startStep % barSteps) !== half) {
         addV('R17_RHYTHM', first.startStep, `${vName} (SP2): muss nach einer halben Pause auf Schlag 3 einsetzen (§18).`, [vId]);
       }
       for (let i = 0; i < notes.length - 1; i++) {
         const sp = notes[i];
-        const penultBarStart = (measures - 2) * STEPS_PER_MEASURE;
+        const penultBarStart = (measures - 2) * barSteps;
         const isPenultLeadingTie = sp.crossesBarline
-          && sp.startStep === penultBarStart - 2
-          && sp.durationSteps === 4
+          && sp.startStep === penultBarStart - half
+          && sp.durationSteps === barSteps
           && keyCtx.hasLeadingTone
           && notes[i + 1]
           && mod12(notes[i + 1].pitch) === keyCtx.leadingTonePc;
         if (isPenultLeadingTie) continue;
-        if (sp.durationSteps !== 2 || (sp.startStep % 2) !== 0) {
+        if (sp.durationSteps !== half || (sp.startStep % half) !== 0) {
           addV('R17_RHYTHM', sp.startStep, `${vName} (SP2): nur Halbe Noten erlaubt (§17).`, [vId]);
         }
       }
     } else if (role === 'sp3') {
       nonWholeEntries.push({ vId, role, startStep: first.startStep });
-      const entryBeat = first.startStep % 4;
+      const entryBeat = first.startStep % barSteps;
       if (entryBeat === 0) {
         addV('R17_RHYTHM', first.startStep, `${vName} (SP3): muss mit Pause beginnen (§18).`, [vId]);
-      } else if (entryBeat === 2) {
+      } else if (entryBeat === half) {
         addV('Y18_SIM_START', first.startStep, `${vName} (SP3): Beginn nach halber Pause auf Schlag 3 nicht empfohlen (§18*).`, [vId]);
       }
       for (let i = 0; i < notes.length - 1; i++) {
-        if (notes[i].durationSteps !== 1) {
+        if (notes[i].durationSteps !== quarter || notes[i].startStep % quarter !== 0) {
           addV('R17_RHYTHM', notes[i].startStep, `${vName} (SP3): nur Viertelnoten bis vor dem Schlusstakt erlaubt (§17).`, [vId]);
         }
       }
     } else if (role === 'sp4') {
       nonWholeEntries.push({ vId, role, startStep: first.startStep });
-      if ((first.startStep % 4) !== 2) {
+      if ((first.startStep % barSteps) !== half) {
         addV('R17_RHYTHM', first.startStep, `${vName} (SP4): muss nach halber Pause auf Schlag 3 einsetzen (§17/§18).`, [vId]);
       }
       // Check syncopations in interior measures (bars 1 .. measures-2)
       const brokenBars = [];
-      const firstFullSyncBar = Math.floor(first.startStep / 4) + 1;
+      const firstFullSyncBar = Math.floor(first.startStep / barSteps) + 1;
       for (let m = firstFullSyncBar; m <= measures - 2; m++) {
-        const st = track.atStep[m * 4];
+        const st = track.atStep[m * barSteps];
         if (!st || !st.isTiedAcrossBar) {
           brokenBars.push(m);
         }
       }
       for (const sp of notes.slice(0, -1)) {
-        const okSync = (sp.startStep % 4 === 2 && sp.durationSteps === 4);
-        const okHalf = (sp.startStep % 2 === 0 && sp.durationSteps === 2);
+        const okSync = (sp.startStep % barSteps === half && sp.durationSteps === barSteps);
+        const okHalf = (sp.startStep % half === 0 && sp.durationSteps === half);
         if (!okSync && !okHalf) {
           addV('R17_RHYTHM', sp.startStep, `${vName} (SP4): unzulässige Notendauer in Synkopen-Spezies (§17).`, [vId]);
         }
       }
       for (let bIdx = 0; bIdx < brokenBars.length; bIdx++) {
         const m = brokenBars[bIdx];
-        addV('Y17_SYNC_BREAK', m * 4, `${vName} (SP4): Synkope in Takt ${m + 1} unterbrochen (§17).`, [vId]);
+        addV('Y17_SYNC_BREAK', m * barSteps, `${vName} (SP4): Synkope in Takt ${m + 1} unterbrochen (§17).`, [vId]);
         if (bIdx > 0 && (m - brokenBars[bIdx - 1]) < 10) {
-          addV('R17_RHYTHM', m * 4, `${vName} (SP4): mehr als 1 Synkopen-Unterbrechung innerhalb von 10 Takten ist verboten (§17).`, [vId]);
+          addV('R17_RHYTHM', m * barSteps, `${vName} (SP4): mehr als 1 Synkopen-Unterbrechung innerhalb von 10 Takten ist verboten (§17).`, [vId]);
         }
       }
+    }
+
+    if (role === 'sp5') {
+      nonWholeEntries.push({ vId, role, startStep: first.startStep });
+      checkFloridRhythm(piece, track, quarter, barSteps, addV);
     }
 
     // §11 Vocal range & boundary register checks (skip range RED on user's fixed CF if they forced out-of-range pitch)
@@ -235,6 +261,10 @@ export function validatePiece(piece) {
         }
       }
     }
+  }
+
+  if (hasSpeciesFive && activeVoiceIds.some(id => ['sp2', 'sp3', 'sp4'].includes(voices[id].role))) {
+    addV('G20_SP5_MIX', null, 'Die Kombination von Spezies 5 mit Spezies 2, 3 oder 4 ist zulässig und stilistisch seltener (§20).', activeVoiceIds.filter(id => voices[id].role !== 'cantus'));
   }
 
   // §18 Simultaneous voice entries (Footnote 8: up to two SP2/SP4 voices may start simultaneously)
@@ -257,12 +287,13 @@ export function validatePiece(piece) {
   let disbalStart = 0;
   let disbalVoices = [];
   const flushDisbal = () => {
-    if (disbalRun > 6) {
-      addV('R11_DISBAL_RED', disbalStart, `Register-Disbalance (tiefstes + höchstes Register gleichzeitig) über ${disbalRun} Viertel (> 3 Halbe, §11).`, disbalVoices);
-    } else if (disbalRun >= 4) {
-      addV('Y11_DISBAL', disbalStart, `Register-Disbalance über ${disbalRun} Viertel (§11 Fn. 7).`, disbalVoices);
+    const quarterDuration = disbalRun / quarter;
+    if (disbalRun > 6 * quarter) {
+      addV('R11_DISBAL_RED', disbalStart, `Register-Disbalance (tiefstes + höchstes Register gleichzeitig) über ${quarterDuration} Viertel (> 3 Halbe, §11).`, disbalVoices);
+    } else if (disbalRun >= barSteps) {
+      addV('Y11_DISBAL', disbalStart, `Register-Disbalance über ${quarterDuration} Viertel (§11 Fn. 7).`, disbalVoices);
     } else if (disbalRun >= 1) {
-      addV('G11_DISBAL', disbalStart, `Kurze Register-Disbalance über ${disbalRun} Viertel (< 1 Takt, §11 Fn. 7).`, disbalVoices);
+      addV('G11_DISBAL', disbalStart, `Kurze Register-Disbalance über ${quarterDuration} Viertel (< 1 Takt, §11 Fn. 7).`, disbalVoices);
     }
     disbalRun = 0;
     disbalVoices = [];
@@ -317,12 +348,25 @@ export function validatePiece(piece) {
     }
 
     // Verify only 1 harmony per measure except penultimate measure (§57/§59)
-    const hStartMeas = Math.floor(h.startStep / 4);
-    const hEndMeas = Math.floor((h.endStep - 1) / 4);
-    if (hStartMeas === hEndMeas && (h.endStep - h.startStep) < 4) {
+    const hStartMeas = Math.floor(h.startStep / barSteps);
+    const hEndMeas = Math.floor((h.endStep - 1) / barSteps);
+    const harmonyOffset = h.startStep % barSteps;
+    if (hasSpeciesFive && harmonyOffset !== 0) {
+      const previous = harmonies[hIdx - 1];
+      const firstInBar = previous?.startStep === hStartMeas * barSteps && previous.endStep === h.startStep;
+      const penultimateSplit = hStartMeas === measures - 2 && (harmonyOffset === half || harmonyOffset === 3 * quarter);
+      const suspensionSplit = activeVoiceIds.some(id => {
+        const held = voices[id].atStep[h.startStep - 1];
+        const analysis = held && nctMap.get(id)[held.noteIndex];
+        return analysis?.consonantHarmonyChange && voices[id].notes[analysis.resSpanIndex]?.startStep === h.startStep;
+      });
+      if (!firstInBar || (!penultimateSplit && !suspensionSplit) || hEndMeas !== hStartMeas) {
+        addV('R57_CADENCE', h.startStep, 'Eine zweite Harmonie setzt im vorletzten Takt auf Schlag 3 oder 4 ein (§57).');
+      }
+    } else if (!hasSpeciesFive && hStartMeas === hEndMeas && (h.endStep - h.startStep) < barSteps) {
       if (hStartMeas !== measures - 2) {
         addV('Y59_HARM_RHYTHM', h.startStep, `Mehr als eine Harmonie in Takt ${hStartMeas + 1} (nur im vorletzten Takt erlaubt, §57/§59).`);
-      } else if (h.startStep % 4 === 1) {
+      } else if (harmonyOffset === quarter) {
         addV('R57_CADENCE', h.startStep, 'Zweiter Akkord im vorletzten Takt darf in 4/4 erst auf Schlag 3 oder 4 beginnen (§57).');
       }
     }
@@ -382,7 +426,7 @@ export function validatePiece(piece) {
       const nct = nctMap.get(vId)[st.noteIndex];
       if (isChordToneAtStep(nct, h.startStep)) {
         effectivePcsOnBeat1.add(mod12(st.pitch));
-        if (!st.isTiedAcrossBar) hasArticulatedChordToneOnBeat1 = true;
+        if (hasSpeciesFive ? st.isOnset : !st.isTiedAcrossBar) hasArticulatedChordToneOnBeat1 = true;
       } else if (nct?.type === 'suspension' && nct.resPitch != null) {
         effectivePcsOnBeat1.add(mod12(nct.resPitch)); // §58 fn 42
       } else if (nct?.type === 'pdd') {
@@ -394,7 +438,7 @@ export function validatePiece(piece) {
     if (soundingOnBeat1.length > 0 && !hasArticulatedChordToneOnBeat1) {
       // Allow only if at least one voice holds a chord tone in first bar or only 1 sounding voice
       const anyDirectChordTone = soundingOnBeat1.some(x => isChordToneAtStep(nctMap.get(x.vId)[x.st.noteIndex], h.startStep));
-      if (!anyDirectChordTone) {
+      if (hasSpeciesFive || !anyDirectChordTone) {
         addV('R58_AMBIGUOUS', h.startStep, 'Kein einziger Akkordton auf dem ersten Schlag der Harmonie (§58).');
       }
     }
@@ -462,7 +506,7 @@ export function validatePiece(piece) {
       const prevH = harmonies[hIdx - 1];
       if (prevH?.chord) {
         const sameRoot = prevH.chord.rootPc === chord.rootPc && prevH.chord.quality === chord.quality;
-        const crossesBar = Math.floor(prevH.startStep / 4) !== Math.floor(h.startStep / 4);
+        const crossesBar = Math.floor(prevH.startStep / barSteps) !== Math.floor(h.startStep / barSteps);
         if (sameRoot && crossesBar) {
           if (prevH.chord.inversion === chord.inversion) {
             addV('Y59_HARM_RHYTHM', h.startStep, `Gleicher Akkord (${chord.label}) über den Taktstrich wiederholt (§59).`);
@@ -495,7 +539,7 @@ export function validatePiece(piece) {
         // §57 Premature authentic V -> I cadence before the end
         if (
           !isLast &&
-          (h.startStep % 4 === 0) &&
+          (harmonyOffset === 0) &&
           prevH.chord.rootDeg === 4 && prevH.chord.inversion === 0 &&
           chord.rootDeg === 0 && chord.inversion === 0 &&
           activeVoiceIds.length >= 2
@@ -571,23 +615,34 @@ export function validatePiece(piece) {
 
     // Check NCT validity on non-CF voices
     if (!isCF) {
-      const penultEndStep = (measures - 1) * STEPS_PER_MEASURE;
+      const penultEndStep = (measures - 1) * barSteps;
       for (let i = 0; i < notes.length; i++) {
         const sp = notes[i];
         const info = ncts[i];
-        if (info?.tiedTwoBars) {
+        if (info?.tiedTwoBars || (role === 'sp5' && Math.floor((sp.endStep - 1) / barSteps) - Math.floor(sp.startStep / barSteps) > 1)) {
           addV('R17_RHYTHM', sp.startStep, `${vName}: Note darf nicht gleichzeitig über zwei Taktstriche gebunden sein (§61/§64 Fn.43).`, [vId]);
         }
         if (info?.type === 'invalid_nct') {
           addV('R06_NCT', sp.startStep, `${vName}: harmoniefremde Note ${pitchName(sp.pitch, keyCtx)} nicht regelkonform ein-/ausgeführt (§6/§66–70).`, [vId]);
         } else if (info?.type === 'pdd') {
-          if (info.illegalAscendingPdd) {
+          if (info.illegalAscendingPdd && role !== 'sp5') {
             addV('R06_NCT', sp.startStep, `${vName}: aufsteigende Ganzton-PDD auf Takt-Eins ist verboten (§70).`, [vId]);
+          } else if (info.illegalAscendingPdd) {
+            addV('Y70_PDD', sp.startStep, `${vName}: aufsteigende Ganzton-PDD zwischen verschiedenen Harmonien (§70).`, [vId]);
           } else {
             addV('Y70_PDD', sp.startStep, `${vName}: Durchgangsdissonanz auf Takt-Eins (${pitchName(sp.pitch, keyCtx)}, §70).`, [vId]);
           }
         } else if (info?.type === 'anticipation') {
           addV('Y31_SP1_REPEAT', sp.startStep, `${vName}: Antizipation vor dem Schlusstakt (§31).`, [vId]);
+        }
+        if (role === 'sp5' && info?.unusualResolution) {
+          addV('Y63_SP5_RES', info.susStep, `${vName}: kurze oder mit Achteln verzierte Vorhaltsauflösung (§63/§64).`, [vId]);
+        }
+        if (role === 'sp5' && info?.downbeatException) {
+          addV('Y66_SP5_DOWNBEAT', sp.startStep, `${vName}: Durchgangs- oder Wechselnote auf der schweren Zählzeit (§66).`, [vId]);
+        }
+        if (role === 'sp5' && info?.unusualFigureLengths) {
+          addV('Y68_SP5_LENGTH', sp.startStep, `${vName}: Dauer der Töne in Doppelwechselnote oder Cambiata (§68/§69).`, [vId]);
         }
         // §6 p. 6: VII in major / VII# in melodic minor cannot be a non-chord tone if it is the last note in penultimate measure
         if (
@@ -668,7 +723,7 @@ export function validatePiece(piece) {
       leapFlags.push(isLeap);
 
       // §26 Leaps across measure boundary
-      if (isLeap && (b.startStep % 4 === 0) && a.endStep === b.startStep) {
+      if (isLeap && (b.startStep % barSteps === 0) && a.endStep === b.startStep) {
         const hA = harmonyAtStep[b.startStep - 1];
         const hB = harmonyAtStep[b.startStep];
         const sameRoot = hA && hB && hA.chord.rootPc === hB.chord.rootPc;
@@ -822,17 +877,18 @@ export function validatePiece(piece) {
 
     // §25 Consecutive leaps (> 2 consecutive leaps, ignoring up to 1 third in SP2/3 or up to 2 thirds in SP1/4)
     const allowedIgnoredThirds = (role === 'sp1' || role === 'sp4') ? 2 : 1;
+    const maxConsecutiveLeaps = role === 'sp5' ? 3 : 2;
     let leapRunStart = -1;
     const checkLeapRun = (startIdx, endIdxExclusive) => {
       const runLen = endIdxExclusive - startIdx;
-      if (runLen <= 2) return;
+      if (runLen <= maxConsecutiveLeaps) return;
       let thirdsInRun = 0;
       for (let k = startIdx; k < endIdxExclusive; k++) {
         if (intervals[k].genericInterval === 3) thirdsInRun++;
       }
       const effectiveLeaps = runLen - Math.min(thirdsInRun, allowedIgnoredThirds);
-      if (effectiveLeaps > 2) {
-        addV('Y25_LEAPS', notes[endIdxExclusive].startStep, `${vName}: mehr als 2 aufeinanderfolgende Sprünge (${runLen} Sprünge in Folge, §25).`, [vId]);
+      if (effectiveLeaps > maxConsecutiveLeaps) {
+        addV('Y25_LEAPS', notes[endIdxExclusive].startStep, `${vName}: mehr als ${maxConsecutiveLeaps} aufeinanderfolgende Sprünge (${runLen} Sprünge in Folge, §25).`, [vId]);
       }
     };
     for (let i = 0; i <= intervals.length; i++) {
@@ -873,7 +929,7 @@ export function validatePiece(piece) {
         if (sameDir) {
           const prevSameDirLeap = i > 0 && intervals[i - 1].genericInterval >= 3 && Math.sign(intervals[i - 1].semiSigned) === leapDir;
           const nextSameDirLeap = (i + 2 < intervals.length) && intervals[i + 2].genericInterval >= 3 && Math.sign(intervals[i + 2].semiSigned) === leapDir;
-          const twoThirdsInSp1Or4 = (role === 'sp1' || role === 'sp4') && iv.genericInterval === 3 && iv2.genericInterval === 3 && !prevSameDirLeap && !nextSameDirLeap;
+          const twoThirdsInSp1Or4 = (role === 'sp1' || role === 'sp4' || role === 'sp5') && iv.genericInterval === 3 && iv2.genericInterval === 3 && !prevSameDirLeap && !nextSameDirLeap;
           const totalSpan = Math.abs(notes[i + 2].pitch - notes[i].pitch);
           if (!twoThirdsInSp1Or4) {
             if (totalSpan >= 10 || totalSpan === 6) {
@@ -883,8 +939,8 @@ export function validatePiece(piece) {
             }
           } else {
             // §25 p. 19 [GREEN]: 2 unidirectional 3rds allowed in SP1/SP4, avoiding increases quality; also needs 5th-like compensation (§25.2)!
-            addV('G25_TWO_THIRDS', notes[i + 2].startStep, `${vName}: zwei gleichgerichtete Terzsprünge (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}→${pitchName(notes[i + 2].pitch, keyCtx)}, §25).`, [vId]);
-            if (!isLeapSequenceCompensated(notes, intervals, i, i + 2, 5, keyCtx, role === 'sp4')) {
+            addV(role === 'sp5' ? 'G25_SP5_THIRDS' : 'G25_TWO_THIRDS', notes[i + 2].startStep, `${vName}: zwei gleichgerichtete Terzsprünge (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}→${pitchName(notes[i + 2].pitch, keyCtx)}, §25).`, [vId]);
+            if (!isLeapSequenceCompensated(notes, intervals, i, i + 2, 5, keyCtx, role === 'sp4', quarter)) {
               addV('Y25_LEAPS', notes[i + 2].startStep, `${vName}: zwei gleichgerichtete Terzsprünge (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}→${pitchName(notes[i + 2].pitch, keyCtx)}) nicht ausgeglichen (§25).`, [vId]);
             }
           }
@@ -896,11 +952,11 @@ export function validatePiece(piece) {
 
       // §25 p. 20 Exc. 3: Quarter-note neighbor immediately before or after a leap
       const hasQuarterNeighborBefore = i >= 2
-        && notes[i - 1].durationSteps === 1
+        && (role === 'sp5' ? notes[i - 1].durationSteps <= quarter : notes[i - 1].durationSteps === quarter)
         && intervals[i - 1].genericInterval === 2
         && notes[i - 2].pitch === notes[i].pitch;
       const hasQuarterNeighborAfter = (i + 2 < intervals.length)
-        && notes[i + 2].durationSteps === 1
+        && (role === 'sp5' ? notes[i + 2].durationSteps <= quarter : notes[i + 2].durationSteps === quarter)
         && intervals[i + 1].genericInterval === 2
         && notes[i + 3].pitch === notes[i + 1].pitch;
 
@@ -947,7 +1003,7 @@ export function validatePiece(piece) {
           const isBassFinalCadence5th = iv.genericInterval === 5
             && i === intervals.length - 1
             && vId === activeVoiceIds[activeVoiceIds.length - 1];
-          if (!isBassFinalCadence5th && !isLeapSequenceCompensated(notes, intervals, i, i + 1, iv.genericInterval, keyCtx, role === 'sp4')) {
+          if (!isBassFinalCadence5th && !isLeapSequenceCompensated(notes, intervals, i, i + 1, iv.genericInterval, keyCtx, role === 'sp4', quarter)) {
             if (iv.genericInterval >= 6) {
               addV('R25_LEAP_RED', notes[i + 1].startStep, `${vName}: ${iv.genericInterval === 6 ? 'Sext' : 'Oktav'}sprung (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}) nicht schrittweise ausgeglichen (§25.${iv.genericInterval === 6 ? '3' : '4'}).`, [vId]);
             } else {
@@ -1007,9 +1063,9 @@ export function validatePiece(piece) {
         const lastSp = notes[i + winLen - 1];
         const prevToLastSp = notes[i + winLen - 2];
         const lastIsLonger = lastSp.durationSteps > prevToLastSp.durationSteps;
-        const lastBar = Math.floor(lastSp.startStep / STEPS_PER_MEASURE);
+        const lastBar = Math.floor(lastSp.startStep / barSteps);
         let lastRepeatedInBar = false;
-        for (let k = i + winLen; k < notes.length && Math.floor(notes[k].startStep / STEPS_PER_MEASURE) === lastBar; k++) {
+        for (let k = i + winLen; k < notes.length && Math.floor(notes[k].startStep / barSteps) === lastBar; k++) {
           if (notes[k].pitch === pLast) { lastRepeatedInBar = true; break; }
         }
 
@@ -1037,7 +1093,7 @@ export function validatePiece(piece) {
       ) {
         if (role === 'sp1' || role === 'sp4') {
           addV('R32_MOTIF_RED', notes[i + 2].startStep, `${vName}: unmittelbare 2-Ton-Motivwiederholung in ${role.toUpperCase()} verboten (§32Aa Fn. 16).`, [vId]);
-        } else if (role === 'sp2') {
+        } else if (role === 'sp2' || (role === 'sp5' && notes[i + 1].durationSteps === notes[i].durationSteps)) {
           addV('Y32_MELODY', notes[i + 2].startStep, `${vName}: unmittelbare 2-Ton-Motivwiederholung (${pitchName(notes[i].pitch, keyCtx)}–${pitchName(notes[i + 1].pitch, keyCtx)}, §32Aa).`, [vId]);
         } else if (role === 'sp3') {
           // §32Aa Fn. 16 [GREEN-BG]: Allowed in SP3, avoiding improves quality
@@ -1060,7 +1116,7 @@ export function validatePiece(piece) {
           }
         }
         if (sameAll) {
-          const sig = `${notes[i].startStep % STEPS_PER_MEASURE}:${notes.slice(i, i + fragLen).map(x => x.pitch).join(',')}`;
+          const sig = `${notes[i].startStep % barSteps}:${notes.slice(i, i + fragLen).map(x => x.pitch).join(',')}`;
           if (!immediateMotifSigs.has(sig)) {
             immediateMotifSigs.add(sig);
             addV('Y32_MELODY', notes[i + fragLen * 2].startStep, `${vName}: dreifache unmittelbare Wiederholung einer ${fragLen}-Ton-Gruppe (§32Ab).`, [vId]);
@@ -1070,7 +1126,7 @@ export function validatePiece(piece) {
 
       const byBeatAndPitches = new Map();
       for (let i = 0; i + fragLen <= notes.length; i++) {
-        const beat = notes[i].startStep % STEPS_PER_MEASURE;
+        const beat = notes[i].startStep % barSteps;
         const sig = `${beat}:${notes.slice(i, i + fragLen).map(x => x.pitch).join(',')}`;
         let list = byBeatAndPitches.get(sig);
         if (!list) { list = []; byBeatAndPitches.set(sig, list); }
@@ -1151,7 +1207,7 @@ export function validatePiece(piece) {
     }
 
     // §32Dc: 11/12 notes within a 4th (<= 5 semitones) -> YELLOW
-    const stag4Len = role === 'sp3' ? 12 : 11;
+    const stag4Len = role === 'sp5' ? 14 : (role === 'sp3' ? 12 : 11);
     let inStag4 = false;
     for (let i = 0; i + stag4Len <= notes.length; i++) {
       const slice = notes.slice(i, i + stag4Len).map(x => x.pitch);
@@ -1233,9 +1289,9 @@ export function validatePiece(piece) {
     if (sounding.length < 2) continue;
 
     const h = harmonyAtStep[s];
-    const isBeat1 = (s % 4) === 0;
+    const isBeat1 = (s % barSteps) === 0;
     const isHarmonyStart = h && s === h.startStep;
-    const measureIdx = Math.floor(s / 4);
+    const measureIdx = Math.floor(s / barSteps);
 
     // Actual lowest sounding note at step `s`
     const byPitchAsc = [...sounding].sort((a, b) => a.pitch - b.pitch || b.vId - a.vId);
@@ -1311,7 +1367,7 @@ export function validatePiece(piece) {
         const pcCur = mod12(cur.pitch);
         for (const oId of activeVoiceIds) {
           if (oId === cur.vId) continue;
-          for (let back = 1; back < 4 && s - back >= 0; back++) {
+          for (let back = 1; back < barSteps && s - back >= 0; back++) {
             const oPrev = voices[oId].atStep[s - back];
             if (!oPrev) continue;
             const oNct = nctMap.get(oId)[oPrev.noteIndex];
@@ -1431,7 +1487,7 @@ export function validatePiece(piece) {
         // §50 Voice crossing
         if (lSt.pitch > uSt.pitch) {
           if (!isAdjacentPair || numVoices === 2 || measureIdx === 0 || measureIdx === measures - 1) {
-            if (uSt.isOnset || lSt.isOnset) {
+            if (uSt.isOnset || lSt.isOnset || (hasSpeciesFive && isBeat1)) {
               addV('R50_CROSS_RED', s, `Verbotene Stimmkreuzung zwischen ${VOICE_NAMES_DE[uId]} und ${VOICE_NAMES_DE[lId]} (§50).`, [uId, lId]);
             }
           } else {
@@ -1453,7 +1509,7 @@ export function validatePiece(piece) {
                 }
               }
             }
-            if (cur.len === 7) {
+            if (cur.len === barSteps + half + 1) {
               addV('R50_CROSS_RED', s, `Stimmkreuzung benachbarter Stimmen länger als 1,5 Takte (§50).`, [uId, lId]);
             }
           }
@@ -1699,6 +1755,7 @@ export function validatePiece(piece) {
       const uId = activeVoiceIds[idxU];
       const lId = activeVoiceIds[idxL];
       const isOuterPair = idxU === 0 && idxL === activeVoiceIds.length - 1;
+      const floridPair = voices[uId].role === 'sp5' || voices[lId].role === 'sp5';
 
       // Build distinct pitch-pair event stream across steps 0..totalSteps-1
       const events = [];
@@ -1737,8 +1794,8 @@ export function validatePiece(piece) {
         const dL = curr.lPitch - prev.lPitch;
         const bothMoved = dU !== 0 && dL !== 0;
         const similarMotion = bothMoved && Math.sign(dU) === Math.sign(dL);
-        const measureIdx = Math.floor(curr.step / 4);
-        const onBeat1 = (curr.step % 4) === 0;
+        const measureIdx = Math.floor(curr.step / barSteps);
+        const onBeat1 = (curr.step % barSteps) === 0;
 
         const prevIsP8 = prev.semiMod === 0;
         const currIsP8 = curr.semiMod === 0;
@@ -1796,7 +1853,8 @@ export function validatePiece(piece) {
         const currIs6 = (curr.semiMod === 8 || curr.semiMod === 9) && curr.iv.simpleGeneric === 6;
         const prevIs6 = (prev.semiMod === 8 || prev.semiMod === 9) && prev.iv.simpleGeneric === 6;
 
-        if (similarMotion && prevIs3 && currIs3) {
+        const equalDuration = !floridPair || curr.step - prev.step === (events[eIdx + 1]?.step ?? totalSteps) - curr.step;
+        if (similarMotion && equalDuration && prevIs3 && currIs3) {
           par3Count++;
           if (par3Count === 3) { // 4th consecutive 3rd in parallel motion!
             addV('Y40_PAR_3_6', curr.step, `Mehr als 3 parallele Terzen in Folge (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §40).`, [uId, lId]);
@@ -1805,7 +1863,7 @@ export function validatePiece(piece) {
           par3Count = 0;
         }
 
-        if (similarMotion && prevIs4 && currIs4) {
+        if (similarMotion && equalDuration && prevIs4 && currIs4) {
           par4Count++;
           if (par4Count === 3) {
             addV('Y40_PAR_3_6', curr.step, `Mehr als 3 parallele Quarten in Folge (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §40).`, [uId, lId]);
@@ -1814,7 +1872,7 @@ export function validatePiece(piece) {
           par4Count = 0;
         }
 
-        if (similarMotion && prevIs6 && currIs6) {
+        if (similarMotion && equalDuration && prevIs6 && currIs6) {
           par6Count++;
           if (par6Count === 3) {
             addV('Y40_PAR_3_6', curr.step, `Mehr als 3 parallele Sexten in Folge (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §40).`, [uId, lId]);
@@ -1863,7 +1921,7 @@ export function validatePiece(piece) {
             const earlier = events[back];
             const earlierEndStep = events[back + 1].step;
             const gapSteps = curr.step - earlierEndStep;
-            if (gapSteps >= 4) break;
+            if (gapSteps >= barSteps) break;
 
             const samePerfKind = (currIsP8 && earlier.semiMod === 0)
               || (currIsP5 && earlier.semiMod === 7 && earlier.iv.simpleGeneric === 5);
@@ -1883,7 +1941,7 @@ export function validatePiece(piece) {
               // §43 Bottom of p. 34: allowed on beat 1 ONLY in final cadence with contrary motion!
               const allowedFinalCadence = measureIdx === measures - 1 && netContrary;
               if (!allowedFinalCadence) {
-                addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} (Abstand ${gapSteps} Viertel < 1 Takt) auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId]);
+                addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} (Abstand ${gapSteps / quarter} Viertel < 1 Takt) auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId]);
                 break;
               }
             } else {
@@ -1898,13 +1956,13 @@ export function validatePiece(piece) {
                 || !isChordToneAtStep(lNct1, earlier.step)
                 || !isChordToneAtStep(uNct2, curr.step)
                 || !isChordToneAtStep(lNct2, curr.step);
-              const anyUpbeatPassingCT = isUpbeatPassingChordTone(voices[uId].notes, earlier.uNoteIdx, earlier.step, keyCtx)
-                || isUpbeatPassingChordTone(voices[lId].notes, earlier.lNoteIdx, earlier.step, keyCtx)
-                || isUpbeatPassingChordTone(voices[uId].notes, curr.uNoteIdx, curr.step, keyCtx)
-                || isUpbeatPassingChordTone(voices[lId].notes, curr.lNoteIdx, curr.step, keyCtx);
+              const anyUpbeatPassingCT = isUpbeatPassingChordTone(voices[uId].notes, earlier.uNoteIdx, earlier.step, keyCtx, quarter, barSteps)
+                || isUpbeatPassingChordTone(voices[lId].notes, earlier.lNoteIdx, earlier.step, keyCtx, quarter, barSteps)
+                || isUpbeatPassingChordTone(voices[uId].notes, curr.uNoteIdx, curr.step, keyCtx, quarter, barSteps)
+                || isUpbeatPassingChordTone(voices[lId].notes, curr.lNoteIdx, curr.step, keyCtx, quarter, barSteps);
               const excB = anyTrueNct || anyUpbeatPassingCT;
-              const excC = (earlier.step % 4) !== (curr.step % 4);
-              const excDoubleOblique = (earlier.step % 4 !== 0)
+              const excC = (earlier.step % barSteps) !== (curr.step % barSteps);
+              const excDoubleOblique = (earlier.step % barSteps !== 0)
                 && ((earlier.uOnset && !earlier.lOnset && !curr.uOnset && curr.lOnset)
                   || (!earlier.uOnset && earlier.lOnset && curr.uOnset && !curr.lOnset));
               if (!excA && !excB && !excC && !excDoubleOblique) {
@@ -1912,7 +1970,7 @@ export function validatePiece(piece) {
                   // §43 Fn. 23 [YELLOW-BG]: In difficult cases allowed in 4 voices on upbeat
                   addV('Y43_UPBEAT_5_8', curr.step, `Nahe ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher leichter Zählzeit (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43 Fn. 23).`, [uId, lId]);
                 } else {
-                  addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher Zählzeit (Abstand ${gapSteps} Viertel < 1 Takt, ${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId]);
+                  addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher Zählzeit (Abstand ${gapSteps / quarter} Viertel < 1 Takt, ${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId]);
                 }
                 break;
               }
@@ -1928,8 +1986,8 @@ export function validatePiece(piece) {
   if (numVoices >= 3 && activeVoiceIds.every(v => voices[v].role === 'cantus' || voices[v].role === 'sp1')) {
     let parAllCount = 0;
     for (let m = 1; m < measures; m++) {
-      const sPrev = (m - 1) * STEPS_PER_MEASURE;
-      const sCurr = m * STEPS_PER_MEASURE;
+      const sPrev = (m - 1) * barSteps;
+      const sCurr = m * barSteps;
       let dir = 0;
       let allSameDir = true;
       let sameGenericStructure = true;
@@ -1967,7 +2025,8 @@ export function validatePiece(piece) {
     const ncts = nctMap.get(vId);
     for (let i = 0; i < notes.length; i++) {
       const info = ncts[i];
-      if (info?.type !== 'suspension' || !info.isDissonantSuspension) continue;
+      const floridConsonant = voices[vId].role === 'sp5' && info?.isConsonantSyncopation;
+      if (!floridConsonant && (info?.type !== 'suspension' || !info.isDissonantSuspension)) continue;
       const prepStep = notes[i].startStep;
       const resSp = notes[info.resSpanIndex];
       if (!resSp) continue;
@@ -2038,6 +2097,53 @@ export function validatePiece(piece) {
   };
 }
 
+function checkFloridRhythm(piece, track, quarter, barSteps, addV) {
+  const { voiceId, notes } = track;
+  const voice = VOICE_NAMES_DE[voiceId];
+  const firstBar = Math.floor(notes[0].startStep / barSteps);
+  const hasCantus = piece.activeVoiceIds.some(id => piece.voices[id].role === 'cantus');
+  const whole = rhythmKey(FLORID_WHOLE);
+  let previousRhythm;
+
+  for (let measure = firstBar; measure < piece.measures; measure++) {
+    const start = measure * barSteps;
+    const end = start + barSteps;
+    const observed = measureRhythm(track, measure, quarter);
+    const signature = rhythmKey(observed);
+    const opening = measure === firstBar && hasCantus;
+    if (opening) {
+      const entry = FLORID_ENTRIES.find(pattern => rhythmKey(pattern) === signature);
+      if (!entry || entry.discouraged) {
+        addV('Y18_SP5_ENTRY', notes[0].startStep, `${voice}: unüblicher Einsatzrhythmus in Spezies 5 (§18/§22).`, [voiceId]);
+      }
+    } else if (signature === whole && measure < piece.measures - 1) {
+      const allWhole = piece.activeVoiceIds.every(id => rhythmKey(measureRhythm(piece.voices[id], measure, quarter)) === whole);
+      const code = allWhole ? 'Y21_SP5_RHYTHM' : 'Y21_SP5_WHOLE';
+      addV(code, start, `${voice}: Ganze im Binnentakt${allWhole ? ' gleichzeitig mit ganzen Noten in allen Stimmen' : ' als Ausnahme'} (§21).`, [voiceId]);
+    } else if (signature !== whole && !floridRhythmsForMeasure(piece, voiceId, measure).some(pattern => rhythmKey(pattern) === signature)) {
+      addV('Y21_SP5_RHYTHM', start, `${voice}: Taktform außerhalb der vorgesehenen Rhythmen (§21).`, [voiceId]);
+    }
+
+    if (signature === previousRhythm && observed.lengths.length > 0) {
+      addV('Y23_SP5_REPEAT', start, `${voice}: gleicher Rhythmus in zwei benachbarten Takten (§23A).`, [voiceId]);
+    }
+    previousRhythm = signature;
+
+    const quavers = notes.filter(note => note.startStep >= start && note.startStep < end && note.durationSteps === quarter / 2);
+    if (quavers.length === 0) continue;
+    const first = quavers[0];
+    const paired = quavers.length === 2 && first.index + 1 === quavers[1].index && first.startStep !== start;
+    const stepwise = paired && [first.index - 1, first.index, first.index + 1].every(index => {
+      if (!notes[index] || !notes[index + 1]) return false;
+      const interval = analyzeInterval(notes[index].pitch, notes[index + 1].pitch, piece.keyCtx);
+      return interval.genericInterval === 2 && !interval.isAugOrDim;
+    });
+    if (!stepwise) {
+      addV('Y21_SP5_QUAVERS', first.startStep, `${voice}: Achtel paarweise auf leichter Zählzeit und mit schrittweiser Ein- und Ausführung führen (§21/§25).`, [voiceId]);
+    }
+  }
+}
+
 function extractDistinctHarmonies(harmonyAtStep) {
   const out = [];
   for (const h of harmonyAtStep) {
@@ -2058,10 +2164,10 @@ function isSurroundedBySteps(notes, idx, keyCtx) {
  * Must be a short upbeat passing chord tone (onset at `step`, duration = 1 quarter, not on beat 1, not tied across barline)
  * embedded inside unidirectional stepwise motion (never a whole-note CF/SP1, half-note SP2, SP4 syncopation, or direction-turning barline tone).
  */
-function isUpbeatPassingChordTone(notes, idx, step, keyCtx) {
+function isUpbeatPassingChordTone(notes, idx, step, keyCtx, quarter, barSteps) {
   if (idx <= 0 || idx >= notes.length - 1) return false;
   const sp = notes[idx];
-  if (!sp || sp.startStep !== step || (sp.startStep % 4) === 0 || sp.crossesBarline || sp.durationSteps > 1) {
+  if (!sp || sp.startStep !== step || (sp.startStep % barSteps) === 0 || sp.crossesBarline || sp.durationSteps > quarter) {
     return false;
   }
   const iv1 = analyzeInterval(notes[idx - 1].pitch, sp.pitch, keyCtx);
@@ -2085,7 +2191,7 @@ function diatonicPosition(pitch, keyCtx) {
  *      * Leap between last two notes or two penultimate notes needs no post-compensation if precompensated
  *      * Leap > 5th within last 8 notes can compensate to a 5th if precompensated
  */
-function isLeapSequenceCompensated(notes, intervals, startIdx, landIdx, genericSize, keyCtx, allowSp4Precomp = false) {
+function isLeapSequenceCompensated(notes, intervals, startIdx, landIdx, genericSize, keyCtx, allowSp4Precomp, quarter) {
   const startPitch = notes[startIdx].pitch;
   const landPitch = notes[landIdx].pitch;
   const posStart = diatonicPosition(startPitch, keyCtx);
@@ -2113,7 +2219,7 @@ function isLeapSequenceCompensated(notes, intervals, startIdx, landIdx, genericS
 
     // Allow a single 1-quarter neighbor right after landPitch (§25 p. 20 Exc. 3); otherwise stop if contour exceeds landPitch
     const isImmediateQuarterNeighbor = k === landIdx + 1
-      && notes[k].durationSteps === 1
+      && notes[k].durationSteps === quarter
       && Math.abs(pos - posLand) === 1
       && k + 1 < notes.length
       && notes[k + 1].pitch === landPitch;

@@ -17,7 +17,7 @@ import { CounterpointAudioPlayer } from './audioPlayer.js';
 import { initCantusEditor } from './cantusEditor.js';
 import { renderScore, SEVERITIES } from './scoreRenderer.js';
 
-const ENSEMBLE_PRESETS = [
+export const ENSEMBLE_PRESETS = [
   { id: '4v_s_cf_melange', label: '4 Stimmen · Cantus im Sopran', roles: { 0: 'cantus', 1: 'sp2', 2: 'sp3', 3: 'sp1' } },
   { id: '4v_s_cf_sp4',     label: '4 Stimmen · mit Vorhalten', roles: { 0: 'cantus', 1: 'sp4', 2: 'sp3', 3: 'sp1' } },
   { id: '4v_b_cf_melange', label: '4 Stimmen · Cantus im Bass', roles: { 0: 'sp3', 1: 'sp4', 2: 'sp2', 3: 'cantus' } },
@@ -26,11 +26,12 @@ const ENSEMBLE_PRESETS = [
   { id: '3v_melange',      label: '3 Stimmen · Cantus im Bass', roles: { 0: 'sp3', 1: 'off', 2: 'sp2', 3: 'cantus' } },
   { id: '2v_sp3',          label: '2 Stimmen · Spezies 3', roles: { 0: 'sp3', 1: 'off', 2: 'off', 3: 'cantus' } },
   { id: '2v_sp4',          label: '2 Stimmen · Spezies 4', roles: { 0: 'sp4', 1: 'off', 2: 'cantus', 3: 'off' } },
+  { id: '2v_sp5',          label: '2 Stimmen · Spezies 5 · Florid', roles: { 0: 'sp5', 1: 'off', 2: 'off', 3: 'cantus' } },
 ];
 
 const VOICE_ROLES = {
   cantus: 'Cantus Firmus', sp1: 'Spezies 1 · Ganze', sp2: 'Spezies 2 · Halbe',
-  sp3: 'Spezies 3 · Viertel', sp4: 'Spezies 4 · Vorhalte', off: 'Aus',
+  sp3: 'Spezies 3 · Viertel', sp4: 'Spezies 4 · Vorhalte', sp5: 'Spezies 5 · Florid', off: 'Aus',
 };
 
 const player = new CounterpointAudioPlayer();
@@ -44,6 +45,7 @@ let lastPlaybackStep = -1;
 let focusedIssue = null;
 let pendingPreview = null;
 let previewAnimation = 0;
+let previewSystems = [];
 const mutedVoices = new Set();
 const visibleSeverities = new Set(['red', 'yellow', 'green']);
 
@@ -464,6 +466,7 @@ function clearSearchPreview() {
   cancelAnimationFrame(previewAnimation);
   previewAnimation = 0;
   pendingPreview = null;
+  previewSystems = [];
   section.hidden = true;
   const score = document.getElementById('searchPreviewScore');
   score.hidden = true;
@@ -478,16 +481,16 @@ function queueSearchPreview(frame) {
   if (previewAnimation) return;
   previewAnimation = requestAnimationFrame(() => {
     previewAnimation = 0;
-    const { piece, phase, outcome, measureOffset, focus } = pendingPreview;
+    const { piece, phase, outcome, focus } = pendingPreview;
     const phases = { skeleton: 'Harmoniegerüst', florid: 'Ausarbeitung der Gegenstimmen', lns: 'Feinpolitur' };
     const outcomes = { searching: 'Zwischenstand', discarded: 'Variante verworfen', accepted: 'Verbesserung übernommen' };
-    const first = measureOffset + focus[0] + 1;
-    const last = measureOffset + focus[1] + 1;
+    const first = focus[0] + 1;
+    const last = focus[1] + 1;
     const position = first === last ? `Takt ${first}` : `Takte ${first}–${last}`;
     document.getElementById('searchPreviewCaption').textContent = `${phases[phase]} · ${outcomes[outcome]} · ${position}`;
     const score = document.getElementById('searchPreviewScore');
     score.hidden = false;
-    renderScore(score, piece, null, null, pendingPreview);
+    previewSystems = renderScore(score, piece, null, null, { focus, outcome, systems: previewSystems });
     pendingPreview = null;
   });
 }
@@ -522,7 +525,7 @@ function selectIssue(issue, scrollTable = false) {
 function updateScore() {
   const { piece, validation } = lastResult;
   scoreView = renderScore(document.getElementById('scoreContainer'), piece, validation, issue => selectIssue(issue, true));
-  scoreView.setPlayback(lastPlaybackStep, false);
+  scoreView.setPlayback(lastPlaybackStep);
   scoreView.showIssue(focusedIssue, false);
 }
 
@@ -534,6 +537,7 @@ function presentResult(data) {
   mutedVoices.clear();
 
   const { piece, validation, cantusTranspositionSemitones, elapsedMs, fallbackTier } = data;
+  const florid = piece.activeVoiceIds.some(id => piece.voices[id].role === 'sp5');
   const shiftTxt = cantusTranspositionSemitones !== 0
     ? ` · Cantus ${cantusTranspositionSemitones > 0 ? '+' : '−'}${Math.abs(cantusTranspositionSemitones)} Halbtöne`
     : '';
@@ -541,9 +545,12 @@ function presentResult(data) {
   let summary;
   let bannerKind;
   if (validation.redCount > 0) {
-    summary = fallbackTier === 'best_effort'
-      ? `Bestmöglicher Kontrapunkt (streng 0-Rot nicht lösbar: ${validation.redCount} Regelkonflikt${validation.redCount === 1 ? '' : 'e'})`
-      : `Ergebnis mit ${validation.redCount} Regelverst${validation.redCount === 1 ? 'oß' : 'ößen'}`;
+    const conflicts = `${validation.redCount} Regelkonflikt${validation.redCount === 1 ? '' : 'e'}`;
+    if (fallbackTier === 'best_effort') {
+      summary = florid ? `Spezies 5 · Suche ohne 0-Rot-Ergebnis · ${conflicts}` : `Bestmöglicher Kontrapunkt (streng 0-Rot nicht lösbar: ${conflicts})`;
+    } else {
+      summary = `Ergebnis mit ${validation.redCount} Regelverst${validation.redCount === 1 ? 'oß' : 'ößen'}`;
+    }
     bannerKind = 'warn';
   } else if (validation.yellowCount > 0) {
     summary = fallbackTier === 'expanded'

@@ -111,20 +111,23 @@ export function solveStructuralSkeletons({
 
   const previewBeam = (m, discarded = false) => {
     if (!previewDue?.()) return;
-    // Include the preceding bar so any suspension into the visible window keeps its tie.
-    const chain = unwindStateChain(beam[0], 4);
-    const startMeasure = m + 1 - chain.length;
-    const notes = materializeFixedVoiceNotes(chain, measures, voiceRoles, entrySteps, startMeasure);
+    const chain = unwindStateChain(beam[0]);
+    const notes = materializeFixedVoiceNotes(chain, measures, voiceRoles, entrySteps);
+    notes[cantusVoiceId] = cantusPitches.map((pitch, index) => ({
+      pitch,
+      startStep: index * STEPS_PER_MEASURE,
+      durationSteps: STEPS_PER_MEASURE,
+    }));
     for (const id of activeVoiceIds) {
       if (voiceRoles[id] !== 'sp2' && voiceRoles[id] !== 'sp3') continue;
       notes[id] = chain.map((state, index) => ({
         pitch: state.beat1Pitches[id],
-        startStep: (startMeasure + index) * STEPS_PER_MEASURE,
+        startStep: index * STEPS_PER_MEASURE,
         durationSteps: 1,
       }));
     }
     const harmonies = chain.map((state, index) => ({
-      startStep: (startMeasure + index) * STEPS_PER_MEASURE,
+      startStep: index * STEPS_PER_MEASURE,
       chord: state.chord,
     }));
     onPreview(m, notes, harmonies, discarded);
@@ -1744,10 +1747,10 @@ function pruneSkeletonBeam(sortedStates, maxKeep, activeVoiceIds, voiceRoles = n
   return out;
 }
 
-function unwindStateChain(finalState, limit = Infinity) {
+function unwindStateChain(finalState) {
   const chain = [];
   let cur = finalState;
-  while (cur && chain.length < limit) {
+  while (cur) {
     chain.push(cur);
     cur = cur.parent;
   }
@@ -2269,9 +2272,9 @@ function materializeSkeleton(chain, measures, keyCtx, voiceRoles, entrySteps) {
   };
 }
 
-function materializeFixedVoiceNotes(chain, measures, voiceRoles, entrySteps, startMeasure = 0) {
+function materializeFixedVoiceNotes(chain, measures, voiceRoles, entrySteps) {
   const fixedVoiceNotes = {};
-  const endMeasure = startMeasure + chain.length;
+  const endMeasure = chain.length;
   for (let vId = 0; vId < 4; vId++) {
     const role = voiceRoles[vId];
     if (!role || role === 'off') continue;
@@ -2279,7 +2282,7 @@ function materializeFixedVoiceNotes(chain, measures, voiceRoles, entrySteps, sta
     if (role === 'cantus' || role === 'sp1') {
       fixedVoiceNotes[vId] = chain.map((st, m) => ({
         pitch: st.beat1Pitches[vId],
-        startStep: (startMeasure + m) * 4,
+        startStep: m * 4,
         durationSteps: 4,
       }));
     } else if (role === 'sp4') {
@@ -2287,9 +2290,9 @@ function materializeFixedVoiceNotes(chain, measures, voiceRoles, entrySteps, sta
       const eStep = entrySteps[vId];
       const startMeas = Math.floor(eStep / 4);
 
-      for (let m = Math.max(startMeas, startMeasure); m < Math.min(endMeasure, measures - 1); m++) {
-        const st = chain[m - startMeasure];
-        const nextSt = chain[m + 1 - startMeasure];
+      for (let m = startMeas; m < Math.min(endMeasure, measures - 1); m++) {
+        const st = chain[m];
+        const nextSt = chain[m + 1];
         const nextIsLast = (m + 1) === (measures - 1);
         const nextBroke = nextSt?.chosenMeta?.[vId]?.brokeSync;
 

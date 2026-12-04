@@ -9,12 +9,13 @@ import { spellPitch } from '../theory/key.js';
 /**
  * Splits a voice's NoteSpans at barline boundaries so each measure has valid MusicXML durations & tie flags.
  */
-export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures) {
+export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voiceTrack.stepsPerQuarter ?? 1) {
+  const barSteps = STEPS_PER_MEASURE * quarter;
   const perMeasure = Array.from({ length: totalMeasures }, () => []);
 
   for (let m = 0; m < totalMeasures; m++) {
-    const mStart = m * STEPS_PER_MEASURE;
-    const mEnd = mStart + STEPS_PER_MEASURE;
+    const mStart = m * barSteps;
+    const mEnd = mStart + barSteps;
     let cursor = mStart;
 
     for (const span of voiceTrack.notes) {
@@ -23,18 +24,18 @@ export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures) {
       const segEnd = Math.min(mEnd, span.endStep);
 
       if (segStart > cursor) {
-        emitRestSegments(perMeasure[m], cursor, segStart - cursor);
+        emitRestSegments(perMeasure[m], cursor, segStart - cursor, quarter, barSteps);
       }
 
       const dur = segEnd - segStart;
       const tieStop = span.startStep < mStart;
       const tieStart = span.endStep > mEnd;
-      emitNoteSegments(perMeasure[m], span, dur, tieStop, tieStart);
+      emitNoteSegments(perMeasure[m], span, dur, tieStop, tieStart, quarter);
       cursor = segEnd;
     }
 
     if (cursor < mEnd) {
-      emitRestSegments(perMeasure[m], cursor, mEnd - cursor);
+      emitRestSegments(perMeasure[m], cursor, mEnd - cursor, quarter, barSteps);
     }
   }
 
@@ -42,40 +43,44 @@ export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures) {
 }
 
 // Decompose durations (like 3 quarters) into clean MusicXML note values (dotted half, half, quarter)
-function decomposeDuration(durSteps) {
-  if (durSteps === 4) return [{ dur: 4, type: 'whole', dot: false }];
-  if (durSteps === 3) return [{ dur: 3, type: 'half', dot: true }];
-  if (durSteps === 2) return [{ dur: 2, type: 'half', dot: false }];
-  if (durSteps === 1) return [{ dur: 1, type: 'quarter', dot: false }];
+function decomposeDuration(durSteps, quarter) {
+  const values = [
+    { dur: 4 * quarter, type: 'whole', dot: false },
+    { dur: 3 * quarter, type: 'half', dot: true },
+    { dur: 2 * quarter, type: 'half', dot: false },
+    { dur: quarter, type: 'quarter', dot: false },
+    { dur: quarter / 2, type: 'eighth', dot: false },
+  ];
   const out = [];
   let rem = durSteps;
   while (rem > 0) {
-    const chunk = Math.min(4, rem);
-    out.push(...decomposeDuration(chunk));
-    rem -= chunk;
+    const value = values.find(candidate => candidate.dur <= rem);
+    if (!value) throw new RangeError(`Notendauer ${durSteps} liegt außerhalb des Zeitrasters.`);
+    out.push(value);
+    rem -= value.dur;
   }
   return out;
 }
 
-function emitRestSegments(target, startStepInMeasure, durSteps) {
+function emitRestSegments(target, startStepInMeasure, durSteps, quarter, barSteps) {
   // Prefer quarter + half rests aligned to beats when starting with 3-quarter rest in 4/4 (§18: h rest + q rest)
-  if (durSteps === 3 && (startStepInMeasure % 4) === 0) {
-    target.push({ isRest: true, dur: 2, type: 'half', dot: false });
-    target.push({ isRest: true, dur: 1, type: 'quarter', dot: false });
+  if (durSteps === 3 * quarter && (startStepInMeasure % barSteps) === 0) {
+    target.push({ isRest: true, dur: 2 * quarter, type: 'half', dot: false });
+    target.push({ isRest: true, dur: quarter, type: 'quarter', dot: false });
     return;
   }
-  if (durSteps === 3 && (startStepInMeasure % 4) === 1) {
-    target.push({ isRest: true, dur: 1, type: 'quarter', dot: false });
-    target.push({ isRest: true, dur: 2, type: 'half', dot: false });
+  if (durSteps === 3 * quarter && (startStepInMeasure % barSteps) === quarter) {
+    target.push({ isRest: true, dur: quarter, type: 'quarter', dot: false });
+    target.push({ isRest: true, dur: 2 * quarter, type: 'half', dot: false });
     return;
   }
-  for (const seg of decomposeDuration(durSteps)) {
+  for (const seg of decomposeDuration(durSteps, quarter)) {
     target.push({ isRest: true, ...seg });
   }
 }
 
-function emitNoteSegments(target, span, durSteps, tieStop, tieStart) {
-  const parts = decomposeDuration(durSteps);
+function emitNoteSegments(target, span, durSteps, tieStop, tieStart, quarter) {
+  const parts = decomposeDuration(durSteps, quarter);
   parts.forEach((seg, i) => {
     const stopHere = (i === 0 && tieStop) || i > 0;
     const startHere = (i === parts.length - 1 && tieStart) || i < parts.length - 1;
@@ -169,6 +174,7 @@ export function exportMusicXML(piece, format = 'satb') {
 
 function exportSATBXML(piece) {
   const { measures, keyCtx, activeVoiceIds, voices } = piece;
+  const quarter = piece.stepsPerQuarter ?? 1;
   const fifths = keyCtx?.fifths ?? 0;
 
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
@@ -192,7 +198,7 @@ function exportSATBXML(piece) {
       if (m === 0) {
         let clefXml = '<clef><sign>G</sign><line>2</line></clef>';
         if (vId === 2 || vId === 3) clefXml = '<clef><sign>F</sign><line>4</line></clef>';
-        xml += `<attributes><divisions>1</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>${clefXml}</attributes>`;
+        xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>${clefXml}</attributes>`;
       }
       xml += renderMeasureEventsXml(sliced[m], keyCtx);
       if (m === measures - 1) {
@@ -209,6 +215,7 @@ function exportSATBXML(piece) {
 
 function exportPianoXML(piece) {
   const { measures, keyCtx, activeVoiceIds, voices } = piece;
+  const quarter = piece.stepsPerQuarter ?? 1;
   const fifths = keyCtx?.fifths ?? 0;
   const slicedByVoice = {};
   for (const vId of activeVoiceIds) {
@@ -224,14 +231,14 @@ function exportPianoXML(piece) {
   for (let m = 0; m < measures; m++) {
     xml += `    <measure number="${m + 1}">`;
     if (m === 0) {
-      xml += `<attributes><divisions>1</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>`;
+      xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>`;
     }
     activeVoiceIds.forEach((vId, idx) => {
       const staffNum = vId <= 1 ? 1 : 2;
       const voiceNum = vId + 1;
       xml += renderMeasureEventsXml(slicedByVoice[vId][m], keyCtx, voiceNum, staffNum);
       if (idx < activeVoiceIds.length - 1) {
-        xml += '<backup><duration>4</duration></backup>';
+        xml += `<backup><duration>${STEPS_PER_MEASURE * quarter}</duration></backup>`;
       }
     });
     if (m === measures - 1) {
@@ -249,6 +256,7 @@ function exportPianoXML(piece) {
  */
 export function exportMidiBytes(piece, bpm = 96) {
   const ticksPerQuarter = 480;
+  const ticksPerStep = ticksPerQuarter / (piece.stepsPerQuarter ?? 1);
   const usPerQuarter = Math.round(60_000_000 / bpm);
 
   const encodeVarLen = (val) => {
@@ -285,8 +293,8 @@ export function exportMidiBytes(piece, bpm = 96) {
     const events = [];
     // Choir/organ gentle timbre: 52 = Choir Aahs (or 19 = Church Organ / 0 = Acoustic Grand)
     for (const span of piece.voices[vId].notes) {
-      const startTick = span.startStep * ticksPerQuarter;
-      const endTick = span.endStep * ticksPerQuarter - 12; // tiny articulation gap
+      const startTick = span.startStep * ticksPerStep;
+      const endTick = span.endStep * ticksPerStep - 12; // tiny articulation gap
       events.push({ tick: startTick, bytes: [0x90 | channel, span.pitch & 0x7f, span.role === 'cantus' ? 88 : 78] });
       events.push({ tick: Math.max(startTick + 20, endTick), bytes: [0x80 | channel, span.pitch & 0x7f, 0x00] });
     }

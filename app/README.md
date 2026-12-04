@@ -1,6 +1,6 @@
-# Strikter Kontrapunkt-Generator (Spezies 1–4 · Artinfuser-Regelwerk)
+# Strikter Kontrapunkt-Generator (Spezies 1–5 · Artinfuser-Regelwerk)
 
-Reiner Client-Side-Kontrapunkt-Solver für **2 bis 4 Stimmen** (reine und gemischte Spezies **1, 2, 3 und 4**) nach den 71 Paragraphen aus `Artinfuser_Counterpoint_rules.pdf`, mit frei wählbarer Cantus-Firmus-Stimme (**Sopran, Alt, Tenor oder Bass**).
+Clientseitiger Kontrapunkt-Generator für zwei bis vier Stimmen im 4/4-Takt nach Artinfuser §§1–71. Der Cantus Firmus kann im Sopran, Alt, Tenor oder Bass liegen. Im Stimmenmenü steht **Spezies 5 · Florid** auch für Mischbesetzungen zur Wahl. [Artinfuser-Regelwerk](../Artinfuser_Counterpoint_rules.md)
 
 ## Zwei Möglichkeiten zur Nutzung & Weitergabe
 
@@ -19,6 +19,8 @@ Im Cantus-Editor setzt ein Klick auf eine Notenlinie oder einen Zwischenraum ein
 ```bash
 cd app
 npm test            # Musiktheorie-, Validator- und 4-Stimmen-Integrationstests
+npm run test:presets # Alle Cantus-Vorlagen mit allen Besetzungen für Spezies 1–4
+npm run test:sp5     # 80 Fälle mit Spezies 5 in verschiedenen Lagen und Modi
 npm run benchmark   # 110-Läufe-Benchmark über 15 Cantus Firmi (Dur, Melodisch Moll, Kirchentonarten)
 npm run bundle      # Aktualisiert standalone.html aus index.html + src/
 ```
@@ -30,6 +32,7 @@ npm run bundle      # Aktualisiert standalone.html aus index.html + src/
   1. `skeleton.js`: Harmonie-, Kadenz- und Strukturgerüst-CSP (inkl. Spezies-4-Vorhalten & Brückenprüfung für bewegte Stimmen).
   2. `figures.js`: *Correct-by-Construction*-Figurengrammatik für Spezies 2 & 3 (Durchgänge, Wechselnoten, Doppelwechselnoten §68, Nota Cambiata §69).
   3. `solver.js`: Gekoppelte Taktsuche + **Large Neighborhood Search (LNS)** zur globalen Politur gegen den eingefrorenen Validator.
+- `speciesFive.js` arbeitet floride Stimmen auf einem Achtelraster über dem Harmoniegerüst aus. Der Validator prüft dabei alle Stimmen gemeinsam.
 - `src/io/` – Parser (Text, ABC, MIDI, MusicXML) & Exporter (MusicXML SATB, MusicXML Klavierauszug mit Überbindungen, MIDI).
 - `src/ui/` & `src/worker/` – Web-Oberfläche, Cantus-Editor, Partitur, Web-Audio-Wiedergabe und Web Worker.
 - `vendor/` – VexFlow 4.2.5 mit Bravura-Notenschrift und Lizenztexten. Der Standalone-Build bettet Bibliothek und Lizenzen ein.

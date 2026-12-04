@@ -5,11 +5,11 @@
 import { STEPS_PER_MEASURE, VOCAL_RANGES } from './constants.js';
 
 /**
- * Creates a VoiceTrack from an ordered list of NoteSpans:
+ * Creates a VoiceTrack from an ordered list of NoteSpans in the score's time grid:
  *   NoteSpan = {
  *     pitch: number,          // MIDI pitch (never null; rests are gaps before first note)
- *     startStep: number,      // 0-based quarter-note step
- *     durationSteps: number,  // length in quarter-note steps (1=q, 2=h, 4=w, etc.)
+ *     startStep: number,      // 0-based onset on the score's grid
+ *     durationSteps: number,  // length on the same grid
  *     tiedFromPrev?: boolean, // true if tied from previous NoteSpan (or merged into single long NoteSpan)
  *   }
  *
@@ -36,8 +36,9 @@ import { STEPS_PER_MEASURE, VOCAL_RANGES } from './constants.js';
  *     - And at every quarter step `s`, `atStep[s]` tells you the sounding `NoteSpan`, whether `s === span.startStep`
  *       (an actual onset!), or `s > span.startStep` (sustained / tied!).
  */
-export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures) {
-  const totalSteps = totalMeasures * STEPS_PER_MEASURE;
+export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures, stepsPerQuarter = 1) {
+  const barSteps = STEPS_PER_MEASURE * stepsPerQuarter;
+  const totalSteps = totalMeasures * barSteps;
   const sorted = [...(rawNotes || [])]
     .filter(n => n && n.pitch != null && n.durationSteps > 0)
     .sort((a, b) => a.startStep - b.startStep)
@@ -48,7 +49,7 @@ export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures) {
       startStep: n.startStep,
       durationSteps: n.durationSteps,
       endStep: n.startStep + n.durationSteps,
-      crossesBarline: Math.floor(n.startStep / STEPS_PER_MEASURE) !== Math.floor((n.startStep + n.durationSteps - 1) / STEPS_PER_MEASURE),
+      crossesBarline: Math.floor(n.startStep / barSteps) !== Math.floor((n.startStep + n.durationSteps - 1) / barSteps),
       nctType: n.nctType || null, // populated/verified by validator or solver ('chord' | 'passing' | 'neighbor' | 'dnt' | 'cambiata' | 'suspension' | 'pdd' | 'anticipation')
     }));
 
@@ -61,14 +62,15 @@ export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures) {
         span,
         isOnset: s === span.startStep,
         isSustained: s > span.startStep,
-        isTiedAcrossBar: Math.floor(s / STEPS_PER_MEASURE) > Math.floor(span.startStep / STEPS_PER_MEASURE),
+        isTiedAcrossBar: Math.floor(s / barSteps) > Math.floor(span.startStep / barSteps),
       };
     }
   }
 
   return {
     voiceId,
-    role, // 'cantus' | 'sp1' | 'sp2' | 'sp3' | 'sp4' | 'off'
+    role,
+    ...(stepsPerQuarter !== 1 ? { stepsPerQuarter } : {}),
     notes: sorted,
     atStep,
     firstOnsetStep: sorted.length > 0 ? sorted[0].startStep : null,
@@ -82,19 +84,20 @@ export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures) {
  * @param {number} params.measures - Number of measures
  * @param {object} params.keyCtx - KeyContext from buildKeyContext / detectKey
  * @param {object} params.voices - Map or array of { voiceId, role, notes } for active voices
- * @param {Array}  params.harmonies - Array of HarmonySpan { startStep, endStep, chord } covering 0..4*measures
+ * @param {Array}  params.harmonies - Array of HarmonySpan { startStep, endStep, chord } on the same grid as notes
+ * @param {number} params.stepsPerQuarter - 1 for the quarter grid, 2 for the eighth grid
  */
-export function buildPiece({ measures, keyCtx, voices, harmonies = [] }) {
-  const totalSteps = measures * STEPS_PER_MEASURE;
+export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQuarter = 1 }) {
+  const totalSteps = measures * STEPS_PER_MEASURE * stepsPerQuarter;
   const voiceTracks = {};
   const activeVoiceIds = [];
 
   for (let v = 0; v < 4; v++) {
     const spec = voices[v];
     if (!spec || spec.role === 'off') {
-      voiceTracks[v] = buildVoiceTrack(v, 'off', [], measures);
+      voiceTracks[v] = buildVoiceTrack(v, 'off', [], measures, stepsPerQuarter);
     } else {
-      voiceTracks[v] = buildVoiceTrack(v, spec.role, spec.notes, measures);
+      voiceTracks[v] = buildVoiceTrack(v, spec.role, spec.notes, measures, stepsPerQuarter);
       activeVoiceIds.push(v);
     }
   }
@@ -112,6 +115,7 @@ export function buildPiece({ measures, keyCtx, voices, harmonies = [] }) {
   return {
     measures,
     totalSteps,
+    ...(stepsPerQuarter !== 1 ? { stepsPerQuarter } : {}),
     keyCtx,
     voices: voiceTracks,
     activeVoiceIds, // sorted top-to-bottom e.g. [0, 1, 2, 3] or [0, 2, 3]

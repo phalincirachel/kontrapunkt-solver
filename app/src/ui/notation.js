@@ -6,7 +6,7 @@ export const CLEFS = [
   { name: 'bass', bottom: 18, octaveShift: 0 },
 ];
 
-const DURATIONS = { whole: 'w', half: 'h', quarter: 'q' };
+const DURATIONS = { whole: 'w', half: 'h', quarter: 'q', eighth: '8' };
 const ACCIDENTALS = { '-2': 'bb', '-1': 'b', 0: 'n', 1: '#', 2: '##' };
 
 export function createStave(x, y, width, clef, signature, showTime) {

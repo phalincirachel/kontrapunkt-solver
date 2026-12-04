@@ -1,3 +1,4 @@
+import './test-florid-rules.mjs';
 import assert from 'node:assert/strict';
 import { buildKeyContext } from '../src/theory/key.js';
 import { buildPiece } from '../src/theory/score.js';

@@ -5,7 +5,7 @@ import { CLEFS, createStave, createStaveNote, createNotationSurface, formatVoice
 
 const STAFF_GAP = 116;
 const SIGNATURES = ['Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#'];
-const NCT_LABELS = { passing: 'D', neighbor: 'W', cambiata: 'Camb', dnt: 'DNT', suspension: 'Vorh.', pdd: 'PDD', anticipation: 'Ant.', invalid_nct: '!' };
+const NCT_LABELS = { passing: 'D', neighbor: 'W', cambiata: 'Camb', dnt: 'DNT', suspension: 'Vorh.', 'suspension-ornament': 'Verz.', pdd: 'PDD', anticipation: 'Ant.', invalid_nct: '!' };
 export const SEVERITIES = {
   red: { label: 'Verboten', order: 0 },
   yellow: { label: 'Ausnahmefall', order: 1 },
@@ -18,14 +18,17 @@ function shortRuleSec(sec = '') {
 }
 
 function prepareMeasures(piece, key, nctByVoice) {
-  const tracks = piece.activeVoiceIds.map(id => sliceVoiceIntoMeasures(piece.voices[id], piece.measures));
+  const tracks = piece.activeVoiceIds.map(id => {
+    const voice = piece.voices[id];
+    return sliceVoiceIntoMeasures(voice, voice.availableMeasures ?? piece.measures, piece.stepsPerQuarter ?? 1);
+  });
   return Array.from({ length: piece.measures }, (_, index) => {
     const accidentalBeats = new Set();
     const beats = new Set();
     const voices = tracks.map((track, voiceIndex) => {
       let beat = 0;
       const accidentals = new Map();
-      return track[index].map(event => {
+      return (track[index] ?? []).map(event => {
         const start = beat;
         beats.add(start);
         beat += event.dur;
@@ -72,6 +75,8 @@ function moveCursor(cursor, x) {
 
 export function renderScore(container, piece, validation, onSelectIssue = null, preview = null) {
   const { StaveTie, StaveConnector, Barline, Voice } = globalThis.Vex.Flow;
+  const quarter = piece.stepsPerQuarter ?? 1;
+  const barSteps = STEPS_PER_MEASURE * quarter;
   const key = { ...piece.keyCtx, pcToDegreeInfo: new Map(piece.keyCtx.pcToDegreeInfo) };
   const measures = prepareMeasures(piece, key, validation?.nctByVoice || {});
   const issuesAtStep = new Map();
@@ -90,27 +95,39 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   const harmonies = new Map((piece.harmonies || []).map(harmony => [harmony.startStep, harmony.label]));
   const innerWidth = Math.max(275, container.clientWidth - 2);
   const labelWidth = 72;
-  const headerWidth = 63 + Math.abs(key.fifths) * 11;
+  const headerWidth = 63 + (preview ? 6 : Math.abs(key.fifths)) * 11;
   const rightMargin = 15;
   const previewMeasureWidth = 184;
-  if (preview) measures.forEach(measure => { measure.width = previewMeasureWidth; });
-  const staffWidth = preview
-    ? headerWidth + measures.length * previewMeasureWidth
-    : innerWidth - labelWidth - rightMargin;
+  if (preview) measures.forEach(measure => {
+    measure.width = quarter === 1 ? previewMeasureWidth : Math.max(previewMeasureWidth, measure.width);
+  });
+  const staffWidth = innerWidth - labelWidth - rightMargin;
   const systems = wrapMeasures(measures, staffWidth, headerWidth);
   const locations = [];
   const fragment = document.createDocumentFragment();
-  const measureOffset = preview?.measureOffset ?? 0;
-  let previewFocusEnd = 0;
+  const previewSystems = [];
 
   for (const { line, used } of systems) {
     const first = line[0].index;
     const last = line.at(-1).index;
+    const voiceIds = piece.activeVoiceIds;
+    // Keep systems in place and only re-engrave those whose music or layout changed.
+    const signature = preview && JSON.stringify([
+      staffWidth, key.fifths, piece.measures,
+      voiceIds.map(id => [id, piece.voices[id].role]),
+      line, line.map(measure => harmonies.get(measure.index * barSteps)),
+    ]);
+    const previous = preview?.systems[previewSystems.length];
+    if (previous?.signature === signature) {
+      previewSystems.push(previous);
+      continue;
+    }
+
     const system = document.createElement('div');
     system.className = 'score-system';
-    const voiceIds = piece.activeVoiceIds;
+    const searchMarkers = [];
     let maxIssueStack = 0;
-    for (let s = first * STEPS_PER_MEASURE; s < (last + 1) * STEPS_PER_MEASURE; s++) {
+    for (let s = first * barSteps; s < (last + 1) * barSteps; s++) {
       const len = issuesAtStep.get(s)?.length || 0;
       if (len > maxIssueStack) maxIssueStack = len;
     }
@@ -118,11 +135,11 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     const height = baseBottomY + 8 + (maxIssueStack > 0 ? 6 + maxIssueStack * 16 : 0);
     const { context, svg } = createNotationSurface(system, Math.max(staffWidth, used) + labelWidth + rightMargin, height);
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', `${preview ? 'Suchvorschau' : 'Partitur'}, Takt ${first + measureOffset + 1} bis ${last + measureOffset + 1}`);
+    svg.setAttribute('aria-label', `${preview ? 'Suchvorschau' : 'Partitur'}, Takt ${first + 1} bis ${last + 1}`);
     const overlayHeight = baseBottomY - 29;
     const focus = svgElement('rect', { y: 20, width: 23, height: overlayHeight, rx: 4, class: 'score-focus', visibility: 'hidden' });
     const playback = svgElement('rect', { y: 20, width: 23, height: overlayHeight, rx: 4, class: 'score-playback', visibility: 'hidden' });
-    svg.prepend(focus, playback);
+    if (!preview) svg.prepend(focus, playback);
 
     let x = labelWidth;
     const extraWidth = Math.max(0, Math.min(24, (staffWidth - used) / line.length));
@@ -130,17 +147,18 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     for (const measure of line) {
       const firstInSystem = measure.index === first;
       const width = measure.width + extraWidth + (firstInSystem ? headerWidth : 0);
-      if (preview && measure.index >= preview.focus[0] && measure.index <= preview.focus[1]) {
-        svg.prepend(svgElement('rect', {
+      if (preview) {
+        const marker = svgElement('rect', {
           x, y: 19, width, height: baseBottomY - 38,
-          class: `score-search-focus ${preview.outcome}`,
-        }));
-        previewFocusEnd = x + width;
+          class: 'score-search-focus', visibility: 'hidden',
+        });
+        svg.prepend(marker);
+        searchMarkers.push({ index: measure.index, marker });
       }
       const staves = voiceIds.map((id, i) => {
         const stave = createStave(x, STAFF_GAP * i, width, firstInSystem ? CLEFS[id] : null,
-          firstInSystem ? SIGNATURES[key.fifths + 6] : null, measure.index + measureOffset === 0);
-        if (measure.index === piece.measures - 1 && (!preview || preview.hasScoreEnd)) stave.setEndBarType(Barline.type.END);
+          firstInSystem ? SIGNATURES[key.fifths + 6] : null, measure.index === 0);
+        if (measure.index === piece.measures - 1) stave.setEndBarType(Barline.type.END);
         if (firstInSystem) {
           const isCantus = piece.voices[id].role === 'cantus';
           addText(svg, 13, stave.getYForLine(2) - (isCantus ? 3 : 0), VOICE_NAMES_DE[id], 'score-voice');
@@ -152,8 +170,14 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
         new StaveConnector(staves[0], staves.at(-1)).setType(StaveConnector.type.SINGLE_LEFT).setContext(context).draw();
       }
       const notes = measure.voices.map((events, i) => events.map(({ event, pitch, accidental }) => createStaveNote(CLEFS[voiceIds[i]], event, pitch, accidental)));
-      const voices = notes.map(tickables => new Voice('4/4').addTickables(tickables));
-      formatVoices(voices, staves, context);
+      const voices = [];
+      const stavesWithNotes = [];
+      notes.forEach((tickables, i) => {
+        if (!tickables.length) return;
+        voices.push(new Voice('4/4').addTickables(tickables));
+        stavesWithNotes.push(staves[i]);
+      });
+      formatVoices(voices, stavesWithNotes, context);
 
       const beatPositions = new Map();
       measure.voices.forEach((events, voiceIndex) => {
@@ -178,17 +202,17 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
         });
       });
       const firstNote = beatPositions.get(0);
-      addText(svg, firstNote + 6, 14, measure.index + measureOffset + 1, 'score-measure');
+      addText(svg, firstNote + 6, 14, measure.index + 1, 'score-measure');
       // A sustained texture may have no glyph at a beat. Interpolate between engraved onsets for the cursor.
-      beatPositions.set(STEPS_PER_MEASURE, x + width - 8);
+      beatPositions.set(barSteps, x + width - 8);
       let previousBeat = 0;
-      for (let beat = 0; beat < STEPS_PER_MEASURE; beat++) {
+      for (let beat = 0; beat < barSteps; beat++) {
         if (beatPositions.has(beat)) previousBeat = beat;
         let nextBeat = beat + 1;
         while (!beatPositions.has(nextBeat)) nextBeat++;
         const fraction = (beat - previousBeat) / (nextBeat - previousBeat);
         const beatX = beatPositions.get(previousBeat) + fraction * (beatPositions.get(nextBeat) - beatPositions.get(previousBeat));
-        const step = measure.index * STEPS_PER_MEASURE + beat;
+        const step = measure.index * barSteps + beat;
         locations[step] = { x: beatX, system, focus, playback };
         const harmony = harmonies.get(step);
         if (harmony) addText(svg, beatX + 6, baseBottomY - 4, harmony, 'score-harmony');
@@ -243,13 +267,29 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
       }
       x += width;
     }
-    fragment.append(system);
+    if (preview) previewSystems.push({ signature, system, searchMarkers });
+    else fragment.append(system);
+  }
+
+  if (preview) {
+    const [first, last] = preview.focus;
+    previewSystems.forEach(({ system, searchMarkers }, i) => {
+      const current = container.children[i];
+      if (!current) container.append(system);
+      else if (current !== system) current.replaceWith(system);
+      for (const { index, marker } of searchMarkers) {
+        if (index >= first && index <= last) {
+          marker.setAttribute('class', `score-search-focus ${preview.outcome}`);
+          marker.removeAttribute('visibility');
+        } else {
+          marker.setAttribute('visibility', 'hidden');
+        }
+      }
+    });
+    while (container.children.length > previewSystems.length) container.lastElementChild.remove();
+    return previewSystems;
   }
   container.replaceChildren(fragment);
-  if (preview) {
-    container.scrollLeft = Math.max(0, previewFocusEnd - container.clientWidth);
-    return;
-  }
 
   function updateCursor(kind, previous, step, follow, severity) {
     const next = locations[step];
@@ -257,7 +297,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     if (next) {
       if (severity) next[kind].setAttribute('class', `score-focus severity-${severity}`);
       moveCursor(next[kind], next.x);
-      if (follow && (kind === 'focus' || previous?.system !== next.system)) {
+      if (follow) {
         next.system.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     }
@@ -267,7 +307,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   let playbackLocation;
   let focusLocation;
   return {
-    setPlayback(step, follow = true) { playbackLocation = updateCursor('playback', playbackLocation, step, follow); },
+    setPlayback(step) { playbackLocation = updateCursor('playback', playbackLocation, step, false); },
     showIssue(issue, follow = true) { focusLocation = updateCursor('focus', focusLocation, issue?.step, follow, issue?.severity); },
   };
 }

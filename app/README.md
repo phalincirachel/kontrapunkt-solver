@@ -12,17 +12,21 @@ Clientseitiger Kontrapunkt-Generator für zwei bis vier Stimmen im 4/4-Takt nach
    - Den Inhalt dieses Ordners (`app/`) in ein GitHub-Repository hochladen und in den Repository-Einstellungen **GitHub Pages** aktivieren.
    - `index.html` lädt die sauberen ES-Module aus `src/` inklusive eigenem Hintergrund-Worker (`src/worker/solver.worker.js`) – komplett ohne Serverkosten.
 
-Im Cantus-Editor setzt ein Klick auf eine Notenlinie oder einen Zwischenraum eine ganze Note. Im freien Takt am Ende wächst die Melodie weiter. Vorhandene Takte lassen sich bearbeiten, löschen oder durch einen Takt davor ergänzen. Unter „Texteingabe und Dateiimport“ stehen die weiteren Eingabewege.
+## Vorgabemelodie schreiben
 
-## Floride Vorgabemelodie
+Cantus firmi und floride Melodien liegen in demselben 4/4-Notensystem. Wähle einen Notenwert und klicke auf eine Notenlinie oder einen Zwischenraum. Die Einfügemarke rückt mit jeder neuen Note vor. Ein Klick auf eine vorhandene Note wählt sie für die Bearbeitung aus. Der freie Takt am Ende ist die nächste Eingabeposition. **+ Takt** fügt einen leeren Takt an der Einfügemarke ein.
 
-Unter **Vorgabe → Floride Melodie** kann eine einstimmige 4/4-Melodie mit mindestens drei Takten eingegeben oder aus dem ersten einstimmigen Part einer MusicXML-Datei geladen werden. Die Stimmenwahl legt die Lage der Vorgabe und die Spezies der Begleitstimmen fest. Beim Transponieren werden alle Tonhöhen gemeinsam verschoben. Rhythmus, Pausen und Bindungen bleiben erhalten.
+Mit **Pause** setzt du eine Pause, mit **Punkt** punktierst du Halbe oder Viertel, und mit **Bindung** verbindest du gleiche Töne oder führst eine Note weiter. Eine über den Taktstrich gehaltene Note erscheint mit Haltebogen. Die Leiste und die Tastatur steuern dieselben Notenwerte. Unter **Tastaturbefehle** stehen die Kürzel.
+
+**Datei laden** übernimmt die Stimmenrhythmik aus dem ersten einstimmigen MusicXML-Part. MIDI und ABC liefern eine Ganze pro erkanntem Ton. Unter **Notentext** lassen sich sowohl eine einfache Tonfolge wie `D4 F4 E4` als auch Takte mit Rhythmus eingeben.
 
 ```text
 C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5:W | C5:W
 ```
 
-`W`, `H`, `Q` und `E` stehen für Ganze, Halbe, Viertel und Achtel. Punktierte Halbe (`H.`) und Viertel (`Q.`), Pausen wie `R:H` und Bindungen `~` sind möglich. Jeder mit `|` getrennte Takt enthält insgesamt vier Viertel. Ein Auftakt lässt sich durch Pausen am Taktanfang eingeben.
+`W`, `H`, `Q` und `E` stehen für Ganze, Halbe, Viertel und Achtel. Punktierte Halbe (`H.`) und Viertel (`Q.`), Pausen wie `R:H` und Bindungen `~` sind möglich. `|` trennt 4/4-Takte. Freie Zeit nach der letzten Note eines Takts erscheint als Pause. Ein Auftakt lässt sich durch Pausen am Taktanfang eingeben.
+
+Ab drei Takten kann der Solver die Begleitstimmen berechnen. Eine Ganze auf jedem Taktbeginn verwendet die Cantus-Suche. Die floride Suche übernimmt das Achtelraster samt Pausen und Bindungen. Die Besetzung legt die Lage der Vorgabe und die Spezies der Begleitstimmen fest. Beim Transponieren werden alle Tonhöhen gemeinsam verschoben.
 
 Das Regelwerk erlaubt zwei Harmonien in der Penultima, wenn die zweite auf Schlag 3 oder 4 beginnt. Die Option für zusätzliche Harmoniewechsel erlaubt auch in früheren Takten einen Akkordwechsel auf Schlag 3. Solche Wechsel erscheinen als Abweichungen von §57/§59 im Ergebnis. Unveränderliche Eingabeeigenschaften wie Binnenpausen und Chromatik erscheinen als Hinweise zur Vorgabe. Eine ungeeignete Harmonisierung diatonischer Töne zählt weiterhin zur Regelprüfung.
 
@@ -50,5 +54,5 @@ npm run bundle      # Aktualisiert standalone.html aus index.html + src/
 - `speciesFive.js` arbeitet floride Stimmen auf einem Achtelraster über dem Harmoniegerüst aus. Der Validator prüft dabei alle Stimmen gemeinsam.
 - `melodyHarmony.js` klassifiziert die Töne der Vorgabe über benachbarte Harmonien. `fixedMelody.js` sucht die Begleitung auf den echten Einsatz- und Pausenzeitpunkten und prüft Kandidaten mit demselben Validator.
 - `src/io/` – Parser (Text, ABC, MIDI, MusicXML) & Exporter (MusicXML SATB, MusicXML Klavierauszug mit Überbindungen, MIDI).
-- `src/ui/` & `src/worker/` – Web-Oberfläche, Cantus-Editor, Partitur, Web-Audio-Wiedergabe und Web Worker.
+- `src/ui/` & `src/worker/` – Web-Oberfläche, Melodieeditor, Partitur, Web-Audio-Wiedergabe und Web Worker.
 - `vendor/` – VexFlow 4.2.5 mit Bravura-Notenschrift und Lizenztexten. Der Standalone-Build bettet Bibliothek und Lizenzen ein.

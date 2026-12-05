@@ -158,7 +158,7 @@ const MELODY_DURATIONS = { W: 8, 'H.': 6, H: 4, 'Q.': 3, Q: 2, E: 1 };
 const MELODY_PITCH_CLASSES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11, H: 11 };
 
 /** Reads 4/4 bars of pitch:duration tokens. R is a rest, ~ ties to the next token. */
-export function parseTextMelody(rawText) {
+export function parseTextMelody(rawText, { draft = false } = {}) {
   const bars = (rawText ?? '').trim().replace(/^\||\|$/g, '').split('|');
   const spans = [];
   for (const [measure, bar] of bars.entries()) {
@@ -178,13 +178,14 @@ export function parseTextMelody(rawText) {
       const pitch = (Number(octave) + 1) * 12 + MELODY_PITCH_CLASSES[letter.toUpperCase()] + alter;
       spans.push({ pitch, startStep, durationSteps, tieStart: Boolean(tieStart) });
     }
-    if (offset !== 8) throw new Error(`Takt ${measure + 1}: Noten und Pausen müssen zusammen vier Viertel ergeben.`);
+    if (offset > 8 || (!draft && offset !== 8)) throw new Error(`Takt ${measure + 1}: Noten und Pausen müssen zusammen vier Viertel ergeben.`);
   }
-  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, notes: mergeMelodyTies(spans, true) });
+  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, notes: mergeMelodyTies(spans, true) },
+    draft ? { minMeasures: 1, allowEmpty: true } : undefined);
 }
 
 /** Imports the first monophonic part of a 4/4 MusicXML score at its original rhythm. */
-export function parseMusicXMLMelody(xmlString) {
+export function parseMusicXMLMelody(xmlString, { draft = false } = {}) {
   const clean = (xmlString ?? '').replace(/<!--[\s\S]*?-->/g, '');
   const part = clean.match(/<part(?:\s[^>]*)?>([\s\S]*?)<\/part>/)?.[1];
   if (!part) throw new Error('Kein MusicXML-Part für die Vorgabemelodie gefunden.');
@@ -225,7 +226,8 @@ export function parseMusicXMLMelody(xmlString) {
     const pickup = measure === 0 && offset > 0 ? 8 - offset : 0;
     for (const span of inBar) spans.push({ ...span, startStep: span.startStep + measure * 8 + pickup });
   }
-  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, notes: mergeMelodyTies(spans) });
+  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, notes: mergeMelodyTies(spans) },
+    draft ? { minMeasures: 1, allowEmpty: true } : undefined);
 }
 
 function mergeMelodyTies(spans, inferStops = false) {

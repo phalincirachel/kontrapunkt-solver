@@ -1,6 +1,7 @@
 import './test-theory.mjs';
 import './test-validator.mjs';
 import './test-fixed-melody.mjs';
+import './test-melody-draft.mjs';
 import assert from 'node:assert/strict';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { solveSpeciesFive } from '../src/solver/speciesFive.js';

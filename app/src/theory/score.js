@@ -136,12 +136,12 @@ export function fitCantusToVoiceRange(pitches, targetVoiceId, allowTranspose = t
 }
 
 /** Checks a monophonic melody before constructing any step-indexed tracks. Rests are gaps. */
-export function normalizeFixedMelody(melody) {
+export function normalizeFixedMelody(melody, { minMeasures = 3, allowEmpty = false } = {}) {
   const { measures, stepsPerQuarter, notes } = melody ?? {};
-  if (!Number.isSafeInteger(measures) || measures < 3 || ![1, 2].includes(stepsPerQuarter)) {
-    throw new RangeError('Die Vorgabemelodie benötigt mindestens drei 4/4-Takte im Viertel- oder Achtelraster.');
+  if (!Number.isSafeInteger(measures) || measures < minMeasures || ![1, 2].includes(stepsPerQuarter)) {
+    throw new RangeError(`Die Vorgabemelodie benötigt mindestens ${minMeasures} ${minMeasures === 1 ? '4/4-Takt' : '4/4-Takte'} im Viertel- oder Achtelraster.`);
   }
-  if (!Array.isArray(notes) || !notes.length) throw new RangeError('Die Vorgabemelodie enthält keine Noten.');
+  if (!Array.isArray(notes) || (!allowEmpty && !notes.length)) throw new RangeError('Die Vorgabemelodie enthält keine Noten.');
   const end = measures * STEPS_PER_MEASURE * stepsPerQuarter;
   const sorted = notes.map(note => {
     const { pitch, startStep, durationSteps } = note ?? {};

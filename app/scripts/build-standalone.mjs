@@ -32,7 +32,8 @@ const ALL_MODULES = [
   'src/worker/solver.worker.js',
   'src/ui/audioPlayer.js',
   'src/ui/notation.js',
-  'src/ui/cantusEditor.js',
+  'src/ui/melodyDraft.js',
+  'src/ui/melodyEditor.js',
   'src/ui/scoreRenderer.js',
   'src/ui/main.js',
 ];

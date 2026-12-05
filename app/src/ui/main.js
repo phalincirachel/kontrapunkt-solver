@@ -4,20 +4,16 @@
  */
 import { VOICE_NAMES_DE, VOCAL_RANGES } from '../theory/constants.js';
 import { pitchName, buildKeyContext } from '../theory/key.js';
-import { buildVoiceTrack } from '../theory/score.js';
 import {
   PRESET_CANTUS_FIRMI,
-  parseTextCantus,
   parseABCCantus,
-  parseMusicXMLCantus,
-  parseMusicXMLMelody,
   parseMidiBufferCantus,
-  parseTextMelody,
 } from '../io/parsers.js';
-import { exportMusicXML, exportMidiBytes, sliceVoiceIntoMeasures } from '../io/musicxml.js';
+import { exportMusicXML, exportMidiBytes } from '../io/musicxml.js';
 import { solveCounterpoint } from '../solver/solver.js';
 import { CounterpointAudioPlayer } from './audioPlayer.js';
-import { initCantusEditor } from './cantusEditor.js';
+import { initMelodyEditor } from './melodyEditor.js';
+import { draftFromPitches, EDITOR_BAR, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, parseMelodyDraft } from './melodyDraft.js';
 import { renderScore, SEVERITIES } from './scoreRenderer.js';
 
 export const ENSEMBLE_PRESETS = [
@@ -33,8 +29,13 @@ export const ENSEMBLE_PRESETS = [
 ];
 
 const VOICE_ROLES = {
-  cantus: 'Cantus Firmus', sp1: 'Spezies 1 · Ganze', sp2: 'Spezies 2 · Halbe',
+  cantus: 'Vorgabemelodie', sp1: 'Spezies 1 · Ganze', sp2: 'Spezies 2 · Halbe',
   sp3: 'Spezies 3 · Viertel', sp4: 'Spezies 4 · Vorhalte', sp5: 'Spezies 5 · Florid', off: 'Aus',
+};
+
+const FLORID_EXAMPLE = {
+  id: 'florid_study', name: 'Floride Studie in C', suggestedMode: 'major',
+  text: 'C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5:W | C5:W',
 };
 
 const player = new CounterpointAudioPlayer();
@@ -79,12 +80,15 @@ export function initApp() {
 
   const presetSelect = document.getElementById('cfPresetSelect');
   const ensembleSelect = document.getElementById('ensemblePresetSelect');
-  const noteInput = document.getElementById('cfTextInput');
-  const fileInput = document.getElementById('cfFileInput');
-  const inputKind = document.getElementById('inputKindSelect');
   const melodyInput = document.getElementById('melodyTextInput');
   const melodyFile = document.getElementById('melodyFileInput');
-  const melodyPreview = document.getElementById('melodyParsedInfo');
+  const melodySummary = document.getElementById('melodySummary');
+  const melodyPlay = document.getElementById('melodyPlay');
+  const importStatus = document.getElementById('melodyImportStatus');
+  const textPanel = document.getElementById('melodyTextPanel');
+  const textToggle = document.getElementById('melodyTextToggle');
+  const textStatus = document.getElementById('melodyTextStatus');
+  const halfBarHarmony = document.getElementById('halfBarHarmonyCheck');
   const modeSelect = document.getElementById('modeSelect');
   const tonicSelect = document.getElementById('tonicSelect');
   const effortSelect = document.getElementById('effortSelect');
@@ -96,26 +100,45 @@ export function initApp() {
   const bpmSlider = document.getElementById('bpmSlider');
   const bpmLabel = document.getElementById('bpmLabel');
 
-  for (const preset of PRESET_CANTUS_FIRMI) presetSelect.add(new Option(preset.name, preset.id));
+  const floridPresets = document.createElement('optgroup');
+  floridPresets.label = 'Floride Melodien';
+  floridPresets.append(new Option(FLORID_EXAMPLE.name, FLORID_EXAMPLE.id));
+  const cantusPresets = document.createElement('optgroup');
+  cantusPresets.label = 'Cantus firmi';
+  for (const preset of PRESET_CANTUS_FIRMI) cantusPresets.append(new Option(preset.name, preset.id));
+  presetSelect.append(floridPresets, cantusPresets);
   ensembleSelect.add(new Option('Individuell', ''));
   for (const preset of ENSEMBLE_PRESETS) ensembleSelect.add(new Option(preset.label, preset.id));
   ensembleSelect.value = ENSEMBLE_PRESETS[0].id;
 
-  const editor = initCantusEditor(text => {
-    noteInput.value = text;
+  let textDirty = false;
+  let melodyPlaying = false;
+  const editor = initMelodyEditor(draft => {
+    if (melodyPlaying) player.stop();
+    const cantus = isWholeNoteCantus(draft);
+    const rhythm = cantus ? 'Cantus firmus' : '4/4';
+    melodySummary.textContent = draft.measures
+      ? `${draft.measures} ${draft.measures === 1 ? 'Takt' : 'Takte'} · ${draft.notes.length} ${draft.notes.length === 1 ? 'Note' : 'Noten'} · ${rhythm}`
+      : 'Leere Partitur · 4/4';
+    document.getElementById('halfBarHarmonyOption').hidden = cantus || !draft.notes.length;
+    melodyPlay.disabled = !draft.notes.length;
     presetSelect.value = '';
-    updateParsedPreview();
+    if (!textDirty) {
+      melodyInput.value = formatMelodyDraft(draft);
+      textStatus.textContent = '';
+    }
+    importStatus.hidden = true;
   });
 
-  const applyCfPreset = (presetId) => {
-    const p = PRESET_CANTUS_FIRMI.find(x => x.id === presetId);
-    if (!p) return;
-    const dummyCtx = buildKeyContext(0, 'major');
-    noteInput.value = p.pitches.map(m => pitchName(m, dummyCtx)).join(' ');
-    if (p.suggestedMode) modeSelect.value = p.suggestedMode;
-    editor.loadText(noteInput.value);
-    updateParsedPreview();
-  };
+  function applyPreset(id) {
+    const preset = id === FLORID_EXAMPLE.id ? FLORID_EXAMPLE : PRESET_CANTUS_FIRMI.find(item => item.id === id);
+    if (!preset) return;
+    textDirty = false;
+    editor.load(preset.text ? parseMelodyDraft(preset.text) : draftFromPitches(preset.pitches));
+    modeSelect.value = preset.suggestedMode ?? 'auto';
+    tonicSelect.value = 'auto';
+    presetSelect.value = id;
+  }
 
   const voiceSetup = document.getElementById('voiceSetup');
   const voiceSelects = [0, 1, 2, 3].map(id => {
@@ -132,55 +155,6 @@ export function initApp() {
     return select;
   });
   let lastCantusVoice = 0;
-  let activeInputKind = inputKind.value;
-  const keySettings = new Map();
-
-  const updateMelodyPreview = () => {
-    try {
-      const { measures, notes } = parseTextMelody(melodyInput.value);
-      melodyPreview.textContent = `${measures} Takte · ${notes.length} Noten`;
-      melodyPreview.className = 'muted';
-    } catch (err) {
-      melodyPreview.textContent = err.message;
-      melodyPreview.className = 'status-error';
-    }
-  };
-  inputKind.addEventListener('change', () => {
-    keySettings.set(activeInputKind, { mode: modeSelect.value, tonic: tonicSelect.value });
-    activeInputKind = inputKind.value;
-    const settings = keySettings.get(activeInputKind);
-    modeSelect.value = settings?.mode ?? 'auto';
-    tonicSelect.value = settings?.tonic ?? 'auto';
-    const showMelody = inputKind.value === 'melody';
-    document.getElementById('melodyInputPanel').hidden = !showMelody;
-    document.getElementById('cantusInputPanel').hidden = showMelody;
-    document.getElementById('cantusPresets').hidden = showMelody;
-    voiceSelects.forEach(select => { select.querySelector('option[value="cantus"]').text = showMelody ? 'Vorgabemelodie' : 'Cantus Firmus'; });
-    updateVoiceRangeHints();
-    if (showMelody) updateMelodyPreview();
-  });
-  melodyInput.addEventListener('input', updateMelodyPreview);
-  melodyFile.addEventListener('change', async () => {
-    const file = melodyFile.files?.[0];
-    if (!file) return;
-    try {
-      const contents = await file.text();
-      if (melodyFile.files?.[0] !== file) return;
-      if (/\.(?:xml|musicxml)$/i.test(file.name)) {
-        melodyInput.value = formatMelodyText(parseMusicXMLMelody(contents));
-      } else {
-        parseTextMelody(contents);
-        melodyInput.value = contents;
-      }
-      modeSelect.value = 'auto';
-      tonicSelect.value = 'auto';
-      updateMelodyPreview();
-    } catch (err) {
-      setStatus(`Fehler beim Lesen der Datei: ${err.message}`, 'error');
-    } finally {
-      if (melodyFile.files?.[0] === file) melodyFile.value = '';
-    }
-  });
 
   // Smart mutual-exclusion when user assigns 'cantus' to any of Soprano / Alto / Tenor / Bass!
   voiceSelects.forEach((sel, vId) => {
@@ -214,46 +188,79 @@ export function initApp() {
     updateVoiceRangeHints();
   });
 
-  presetSelect.addEventListener('change', () => applyCfPreset(presetSelect.value));
-  noteInput.addEventListener('input', () => {
-    presetSelect.value = '';
-    editor.loadText(noteInput.value);
-    updateParsedPreview();
+  presetSelect.addEventListener('change', () => applyPreset(presetSelect.value));
+
+  function showText(open) {
+    textPanel.hidden = !open;
+    textToggle.setAttribute('aria-expanded', String(open));
+    if (open) melodyInput.focus();
+  }
+
+  function applyText() {
+    const draft = parseMelodyDraft(melodyInput.value);
+    textDirty = false;
+    editor.load(draft);
+    textStatus.className = 'muted';
+    textStatus.textContent = 'In die Partitur übernommen.';
+  }
+
+  textToggle.addEventListener('click', () => showText(textPanel.hidden));
+  melodyInput.addEventListener('input', () => {
+    textDirty = true;
+    textStatus.className = 'muted';
+    textStatus.textContent = 'Text geändert';
+  });
+  document.getElementById('melodyApplyText').addEventListener('click', () => {
+    try { applyText(); } catch (error) {
+      textStatus.className = 'status-error';
+      textStatus.textContent = error.message;
+    }
   });
 
-  // File upload (.xml, .musicxml, .mid, .midi, .abc, .txt)
-  fileInput.addEventListener('change', () => {
-    const file = fileInput.files?.[0];
+  document.getElementById('melodyImport').addEventListener('click', () => melodyFile.click());
+  melodyFile.addEventListener('change', async () => {
+    const file = melodyFile.files?.[0];
     if (!file) return;
-    const fname = file.name.toLowerCase();
-    const reader = new FileReader();
+    try {
+      const isMidi = /\.(?:mid|midi)$/i.test(file.name);
+      const isAbc = /\.abc$/i.test(file.name);
+      const contents = isMidi ? await file.arrayBuffer() : await file.text();
+      if (melodyFile.files?.[0] !== file) return;
+      const draft = isMidi ? draftFromPitches(parseMidiBufferCantus(contents))
+        : isAbc ? draftFromPitches(parseABCCantus(contents)) : parseMelodyDraft(contents);
+      textDirty = false;
+      editor.load(draft);
+      modeSelect.value = 'auto';
+      tonicSelect.value = 'auto';
+      importStatus.hidden = false;
+      importStatus.className = 'editor-help muted';
+      importStatus.textContent = isMidi || isAbc ? `${file.name} als Cantus firmus geladen.` : `${file.name} geladen.`;
+    } catch (error) {
+      importStatus.hidden = false;
+      importStatus.className = 'editor-help status-error';
+      importStatus.textContent = error.message;
+    } finally {
+      if (melodyFile.files?.[0] === file) melodyFile.value = '';
+    }
+  });
 
-    reader.onload = (ev) => {
-      try {
-        let pitches;
-        if (fname.endsWith('.mid') || fname.endsWith('.midi')) {
-          pitches = parseMidiBufferCantus(ev.target.result);
-        } else if (fname.endsWith('.abc')) {
-          pitches = parseABCCantus(ev.target.result);
-        } else if (fname.endsWith('.xml') || fname.endsWith('.musicxml')) {
-          pitches = parseMusicXMLCantus(ev.target.result);
-        } else {
-          pitches = parseTextCantus(ev.target.result);
+  melodyPlay.addEventListener('click', () => {
+    if (melodyPlaying) { player.stop(); return; }
+    const { measures, stepsPerQuarter, notes } = editor.draft;
+    player.play({ totalSteps: measures * EDITOR_BAR, stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
+      voices: { [lastCantusVoice]: { role: 'melody', notes } } }, Number(bpmSlider.value), {
+      onStepChange: step => {
+        editor.setPlayback(step);
+        if (step < 0) {
+          melodyPlaying = false;
+          melodyPlay.textContent = '▷ Melodie anhören';
         }
-        modeSelect.value = 'auto';
-        tonicSelect.value = 'auto';
-        const dummyCtx = buildKeyContext(0, 'major');
-        noteInput.value = pitches.map(m => pitchName(m, dummyCtx)).join(' ');
-        presetSelect.value = '';
-        editor.loadText(noteInput.value);
-        updateParsedPreview(`Datei „${file.name}“ geladen (${pitches.length} Takte).`);
-      } catch (err) {
-        setStatus(`Fehler beim Lesen der Datei: ${err.message}`, 'error');
-      }
-    };
-
-    if (fname.endsWith('.mid') || fname.endsWith('.midi')) reader.readAsArrayBuffer(file);
-    else reader.readAsText(file);
+      },
+    });
+    melodyPlaying = true;
+    melodyPlay.textContent = '■ Melodie stoppen';
+    playBtn.disabled = !lastResult;
+    stopAudioBtn.disabled = true;
   });
 
   bpmSlider.addEventListener('input', () => {
@@ -310,11 +317,14 @@ export function initApp() {
 
     let input;
     try {
-      input = inputKind.value === 'melody' ? {
-        fixedMelody: parseTextMelody(melodyInput.value),
-        harmonicRhythm: document.getElementById('halfBarHarmonyCheck').checked ? 'half-bars' : 'strict',
-      } : { cantusPitches: parseTextCantus(noteInput.value) };
+      if (textDirty) applyText();
+      input = makeMelodyInput(editor.draft, halfBarHarmony.checked);
     } catch (err) {
+      if (textDirty) {
+        showText(true);
+        textStatus.className = 'status-error';
+        textStatus.textContent = err.message;
+      }
       setStatus(err.message, 'error');
       return;
     }
@@ -323,7 +333,7 @@ export function initApp() {
     for (let v = 0; v < 4; v++) voiceRoles[v] = voiceSelects[v].value;
     const activeCount = Object.values(voiceRoles).filter(r => r !== 'off').length;
     if (activeCount < 2) {
-      setStatus('Bitte mindestens eine Begleitstimme zusätzlich zum Cantus Firmus aktivieren.', 'error');
+      setStatus('Aktiviere mindestens eine Begleitstimme.', 'error');
       return;
     }
 
@@ -355,8 +365,7 @@ export function initApp() {
       if (lastResult) renderViolationTable(lastResult.piece, lastResult.validation);
     });
   }
-  presetSelect.value = PRESET_CANTUS_FIRMI[0].id;
-  applyCfPreset(presetSelect.value);
+  applyPreset(FLORID_EXAMPLE.id);
   updateVoiceRangeHints();
   const scoreContainer = document.getElementById('scoreContainer');
   let scoreWidth;
@@ -368,39 +377,15 @@ export function initApp() {
 }
 
 function updateVoiceRangeHints() {
-  const melody = document.getElementById('inputKindSelect').value === 'melody';
+  const dummy = buildKeyContext(0, 'major');
   for (let v = 0; v < 4; v++) {
-    const sel = document.getElementById(`voiceRole_${v}`);
+    const selection = document.getElementById(`voiceRole_${v}`);
     const badge = document.getElementById(`voiceBadge_${v}`);
-    if (!sel || !badge) continue;
-    const r = VOCAL_RANGES[v];
-    const dummy = buildKeyContext(0, 'major');
-    const rangeStr = `${pitchName(r.min, dummy)}–${pitchName(r.max, dummy)}`;
-    badge.textContent = sel.value === 'cantus' ? `${melody ? 'Melodie' : 'C.F.'} (${rangeStr})` : rangeStr;
-    badge.className = sel.value === 'cantus' ? 'range-badge cf-active' : 'range-badge';
-  }
-}
-
-function formatMelodyText({ notes, measures, stepsPerQuarter }) {
-  const track = buildVoiceTrack(0, 'melody', notes, measures, stepsPerQuarter);
-  const names = { whole: 'W', half: 'H', quarter: 'Q', eighth: 'E' };
-  const key = buildKeyContext(0, 'major');
-  return sliceVoiceIntoMeasures(track, measures).map(events => events.map(event => {
-    const pitch = event.isRest ? 'R' : pitchName(event.pitch, key);
-    return `${pitch}:${names[event.type]}${event.dot ? '.' : ''}${event.tieStart ? '~' : ''}`;
-  }).join(' ')).join(' | ');
-}
-
-function updateParsedPreview(customMsg = null) {
-  const noteInput = document.getElementById('cfTextInput');
-  const preview = document.getElementById('cfParsedInfo');
-  try {
-    const count = noteInput.value.trim() ? parseTextCantus(noteInput.value, { minNotes: 1 }).length : 0;
-    preview.textContent = customMsg || `${count} ${count === 1 ? 'Note' : 'Noten'}`;
-    preview.className = 'muted';
-  } catch (err) {
-    preview.textContent = err.message;
-    preview.className = 'status-error';
+    const range = VOCAL_RANGES[v];
+    const fixed = selection.value === 'cantus';
+    selection.closest('.voice-row').dataset.fixed = String(fixed);
+    badge.textContent = `${pitchName(range.min, dummy)}–${pitchName(range.max, dummy)}`;
+    badge.className = fixed ? 'range-badge cf-active' : 'range-badge';
   }
 }
 
@@ -519,7 +504,7 @@ function finishSolvingUI() {
   clearSearchPreview();
   updatePreviewControl();
   const solveBtn = document.getElementById('solveBtn');
-  solveBtn.textContent = 'Kontrapunkt generieren';
+  solveBtn.textContent = 'Kontrapunkt berechnen';
   solveBtn.classList.remove('btn-cancel');
   document.getElementById('progressWrap').hidden = true;
 }

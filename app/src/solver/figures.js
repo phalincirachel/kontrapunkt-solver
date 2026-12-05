@@ -8,6 +8,20 @@
 import { mod12, analyzeInterval } from '../theory/key.js';
 import { getAllScalePitchesInRange, getPitchesInRangeForPcs, isLegalMelodicStepOrLeap, pitchRegisterCost } from './entryPlan.js';
 
+function addBeatMasks(figures, m, chord) {
+  const mStart = m * 4;
+  for (const figure of figures) {
+    figure.onsetMask = 0;
+    figure.ctMask = 0;
+    for (const span of figure.spans) figure.onsetMask |= 1 << (span.startStep - mStart);
+    for (let beat = 0; beat < 4; beat++) {
+      const pitch = figure.pitchesByBeat[beat];
+      if (pitch !== null && chord.pcsSet.has(mod12(pitch))) figure.ctMask |= 1 << beat;
+    }
+  }
+  return figures;
+}
+
 /**
  * Generates all locally legal NoteSpan figures inside measure `m` (`steps 4*m .. 4*m+4`)
  * for a single voice `vId` (`role = 'sp2' | 'sp3'`), given:
@@ -15,7 +29,11 @@ import { getAllScalePitchesInRange, getPitchesInRangeForPcs, isLegalMelodicStepO
  *  - `pNext`: target beat-1 pitch at `4*(m+1)` (chord tone of `nextChord`)
  *  - `entryStep`: voice's global first onset step
  */
-export function generateVoiceMeasureFigures({
+export function generateVoiceMeasureFigures(options) {
+  return addBeatMasks(generateMeasureFigures(options), options.m, options.chord);
+}
+
+function generateMeasureFigures({
   vId,
   role,
   m,
@@ -29,6 +47,7 @@ export function generateVoiceMeasureFigures({
   isLowestVoice = false,
   forbiddenBeat2Pcs = null,
   allowSoftLeaps = false,
+  allowLateSp3Entry = false,
 }) {
   const mStart = m * 4;
   const mEnd = mStart + 4;
@@ -62,9 +81,14 @@ export function generateVoiceMeasureFigures({
   }
 
   if (role === 'sp3') {
-    return generateSp3Figures({
+    const options = {
       vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, chordPitches, isCT, isLowestVoice, forbiddenBeat2Pcs, allowSoftLeaps,
-    });
+    };
+    const figures = generateSp3Figures(options);
+    if (m === 0 && entryStep === 1 && allowLateSp3Entry) {
+      figures.push(...generateSp3Figures({ ...options, entryStep: 3 }));
+    }
+    return figures;
   }
 
   return [];
@@ -636,6 +660,18 @@ function scoreQuarterContour(seq, ctFlags, vId) {
     }
   }
 
+  for (let i = 0; i + 2 < seq.length - 1; i++) {
+    const step = Math.abs(seq[i + 1] - seq[i]);
+    if (seq[i] === seq[i + 2] && step >= 1 && step <= 2) cost += 18;
+  }
+  if (seq.length === 5) {
+    const direction = Math.sign(seq[1] - seq[0]);
+    if (direction !== 0 && [1, 2, 3].every(i => {
+      const step = (seq[i] - seq[i - 1]) * direction;
+      return step >= 1 && step <= 2;
+    })) cost -= 14;
+  }
+
   if (leaps >= 3) cost += 48;
   // Reward genuine passing / cambiata / DNT melodic motion
   if (ctFlags.some(f => !f)) cost -= 6;
@@ -645,7 +681,11 @@ function scoreQuarterContour(seq, ctFlags, vId) {
 /**
  * Emergency fallback figure generator for Tier-2 best-effort mode (NEVER returns empty!).
  */
-export function generateEmergencyFallbackFigures({ vId, role, m, measures, chord, pStart, pNext, entryStep, keyCtx }) {
+export function generateEmergencyFallbackFigures(options) {
+  return addBeatMasks(generateFallbackFigures(options), options.m, options.chord);
+}
+
+function generateFallbackFigures({ vId, role, m, measures, chord, pStart, pNext, entryStep, keyCtx }) {
   const mStart = m * 4;
   if (m === measures - 1) {
     return [{ spans: [{ pitch: pStart, startStep: mStart, durationSteps: 4 }], pitchesByBeat: [pStart, pStart, pStart, pStart], approachDir: 0, localCost: 500 }];

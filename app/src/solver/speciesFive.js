@@ -5,7 +5,8 @@ import { buildPiece, fitCantusToVoiceRange } from '../theory/score.js';
 import { isChordTonePitch } from '../validator/nct.js';
 import { validatePiece } from '../validator/validator.js';
 import { computeEntrySteps, getAllScalePitchesInRange } from './entryPlan.js';
-import { computeMusicalityPenalty } from './musicality.js';
+import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
+import { createMelodyHarmonyEvaluator } from './melodyHarmony.js';
 
 const BAR = STEPS_PER_MEASURE * QUARTER;
 const HALF = 2 * QUARTER;
@@ -27,11 +28,11 @@ export async function solveSpeciesFive(options, solveFoundation) {
     : [['sp3', 'sp2', 'sp4'], ['sp2', 'sp4', 'sp3'], ['sp4', 'sp3', 'sp2'], ['sp2', 'sp2', 'sp2'], ['sp1', 'sp3', 'sp2']];
   const attempts = plans.map(roles => ({ roles, shift: null }));
   const bassId = activeIds.at(-1);
-  if (activeIds.length === 4 && voiceRoles[bassId] === 'sp4' && options.cantusPitches.length >= 4) {
+  if (!options.fixedMelody && activeIds.length === 4 && voiceRoles[bassId] === 'sp4' && options.cantusPitches.length >= 4) {
     // §18 permits the last of the moving parts to enter in the next bar.
     attempts.push({ roles: plans.at(-1), shift: null, delayedBass: true }, { roles: plans[0], shift: null, delayedBass: true });
   }
-  if (options.autoTransposeCf) {
+  if (options.autoTransposeCf && !options.fixedMelody) {
     for (const shift of alternateCantusShifts(options)) {
       attempts.push({ roles: plans[0], shift }, { roles: plans.at(-1), shift });
     }
@@ -62,7 +63,7 @@ export async function solveSpeciesFive(options, solveFoundation) {
 
     let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles));
     candidate = await searchRhythms(candidate, floridIds, {
-      passes: effort === 'thorough' ? 3 : 2, effort, report, onPreview, shouldCancel,
+      passes: effort === 'thorough' || effort === 'deep' ? 3 : 2, effort, report, onPreview, shouldCancel,
     });
     if (candidate.validation.redCount > 0) {
       candidate = repairAccompaniment(candidate);
@@ -101,18 +102,20 @@ function alternateCantusShifts({ cantusPitches, voiceRoles }) {
 
 function liftToEighthGrid(piece, voiceRoles) {
   const voices = {};
+  const scale = QUARTER / (piece.stepsPerQuarter ?? 1);
   for (const id of piece.activeVoiceIds) {
     voices[id] = {
-      role: voiceRoles[id],
+      role: piece.voices[id].role === 'melody' ? 'melody' : voiceRoles[id],
       notes: piece.voices[id].notes.map(({ pitch, startStep, durationSteps }) => ({
-        pitch, startStep: startStep * QUARTER, durationSteps: durationSteps * QUARTER,
+        pitch, startStep: startStep * scale, durationSteps: durationSteps * scale,
       })),
     };
   }
   const harmonies = piece.harmonies.map(harmony => ({
-    ...harmony, startStep: harmony.startStep * QUARTER, endStep: harmony.endStep * QUARTER,
+    ...harmony, startStep: harmony.startStep * scale, endStep: harmony.endStep * scale,
   }));
-  return buildPiece({ measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER });
+  return buildPiece({ measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER,
+    harmonicRhythm: piece.harmonicRhythm });
 }
 
 function evaluate(piece) {
@@ -148,8 +151,8 @@ function evaluate(piece) {
     floridReady &&= patterns.size >= Math.min(3, piece.measures - 2)
       && (piece.measures < 6 || contrast > 0);
   }
-  const rank = [validation.redCount, rhythmWarnings, protectedCost,
-    validation.yellowCost - rhythmicVariety, validation.greenCost * 24 + music];
+  const rank = [validation.redCount, validation.styleExceptions?.length ?? 0, rhythmWarnings, protectedCost,
+    validation.yellowCost - rhythmicVariety, validation.greenCost * GREEN_COST_WEIGHT + music];
   return { piece, validation, music, rank, floridReady, rhythmWarnings };
 }
 
@@ -163,6 +166,7 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
   let best = initial;
   const { measures } = initial.piece;
   const limit = effort === 'fast' ? 6 : 9;
+  const hasFixedMelody = initial.piece.activeVoiceIds.some(id => initial.piece.voices[id].role === 'melody');
   let lastPreview = 0;
   for (let pass = 0; pass < passes; pass++) {
     let changed = false;
@@ -178,7 +182,8 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
         if (measure < entryBar) continue;
         const isFinal = measure === measures - 1;
         if (isFinal && best.validation.redCount === 0) continue;
-        const rhythms = measure === entryBar && !isFinal
+        const openingWithRest = measure === entryBar && !isFinal && (!hasFixedMelody || track.firstOnsetStep % BAR !== 0);
+        const rhythms = openingWithRest
           ? FLORID_ENTRIES
           : floridRhythmsForMeasure(piece, voiceId, measure);
         const candidates = isFinal ? [FLORID_WHOLE, ...rhythms] : rhythms;
@@ -209,7 +214,8 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
 function rebuild(piece, voiceId, notes, harmonies = piece.harmonies) {
   const voices = { ...piece.voices };
   if (voiceId != null) voices[voiceId] = { role: piece.voices[voiceId].role, notes };
-  return buildPiece({ measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER });
+  return buildPiece({ measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER,
+    harmonicRhythm: piece.harmonicRhythm });
 }
 
 // A rejected foundation may have a bad pitch even before an SP5 voice sounds.
@@ -223,7 +229,7 @@ function repairAccompaniment(incumbent) {
       if (issue.severity !== 'red' || issue.step == null) continue;
       for (const id of issue.voices) {
         const voice = piece.voices[id];
-        if (voice.role === 'cantus' || voice.role === 'sp5') continue;
+        if (voice.role === 'cantus' || voice.role === 'melody' || voice.role === 'sp5') continue;
         const atIssue = voice.atStep[issue.step] ?? voice.atStep[issue.step - 1];
         if (!atIssue) continue;
         for (const offset of [0, -1, 1]) {
@@ -281,18 +287,24 @@ function searchPenultimateHarmony(incumbent) {
   const piece = best.piece;
   const idx = piece.harmonies.length - 2;
   const penultimate = piece.harmonies[idx];
-  const cantus = piece.voices[piece.activeVoiceIds.find(id => piece.voices[id].role === 'cantus')];
+  const cantus = piece.voices[piece.activeVoiceIds.find(id => ['cantus', 'melody'].includes(piece.voices[id].role))];
   if (!penultimate || !cantus || penultimate.endStep - penultimate.startStep !== BAR) return best;
-  const cantusPc = mod12(cantus.atStep[penultimate.startStep].pitch);
-  const firstChords = piece.keyCtx.chords.filter(chord => !chord.isSeventh && chord.pcsSet.has(cantusPc)
+  const supplied = cantus.role === 'melody';
+  const cantusPc = mod12(cantus.atStep[penultimate.startStep]?.pitch);
+  const evaluateHarmony = supplied && createMelodyHarmonyEvaluator(cantus, piece.measures, QUARTER, piece.keyCtx, piece.activeVoiceIds.at(-1));
+  const previous = supplied && { key: 'previous', harmonies: piece.harmonies.filter(h =>
+    h.startStep >= penultimate.startStep - BAR && h.endStep <= penultimate.startStep) };
+  const next = supplied && { key: 'final', harmonies: piece.harmonies.slice(idx + 1) };
+  const firstChords = piece.keyCtx.chords.filter(chord => !chord.isSeventh && (supplied || chord.pcsSet.has(cantusPc))
     && chord.label !== penultimate.chord.label);
   for (const offset of [HALF, 3 * QUARTER]) {
     const split = penultimate.startStep + offset;
     for (const chord of firstChords) {
+      const current = [{ startStep: penultimate.startStep, endStep: split, chord }, { ...penultimate, startStep: split }];
+      if (supplied && evaluateHarmony(piece.measures - 2, previous, { key: `${offset}:${chord.id}`, harmonies: current }, next).cost >= 10000) continue;
       const harmonies = [
         ...piece.harmonies.slice(0, idx),
-        { startStep: penultimate.startStep, endStep: split, chord },
-        { ...penultimate, startStep: split },
+        ...current,
         ...piece.harmonies.slice(idx + 1),
       ].map(harmony => ({ ...harmony }));
       const candidate = evaluate(rebuild(piece, null, null, harmonies));

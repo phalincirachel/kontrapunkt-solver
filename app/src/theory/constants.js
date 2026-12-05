@@ -131,3 +131,7 @@ export const IMPERFECT_CONSONANCES_MOD12 = new Set([3, 4, 8, 9]);
 
 export const STEPS_PER_MEASURE = 4; // Quarter-note steps in the original 4/4 search.
 export const FLORID_STEPS_PER_QUARTER = 2;
+
+export function isAdjacentUpperPair(upperId, lowerId) {
+  return (upperId === 0 || upperId === 1) && lowerId === upperId + 1;
+}

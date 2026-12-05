@@ -30,6 +30,10 @@ export function isChordTonePitch(pitch, harmony) {
   return false;
 }
 
+export function isFloridRole(role) {
+  return role === 'sp5' || role === 'melody';
+}
+
 /**
  * Infers a measure-by-measure harmony sequence for a piece if `piece.harmonies` is empty.
  * Used when validating raw/external scores without pre-attached harmonic labels.
@@ -108,7 +112,7 @@ export function ensurePieceHarmonies(piece) {
  *  - 'anticipation': Cadential anticipation before final tonic (§31, yellow)
  *  - 'invalid_nct': Unjustified non-chord tone (RED violation!)
  */
-export function classifyAllVoiceNotes(piece, harmonyAtStep) {
+export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPreparation = false } = {}) {
   const { voices, activeVoiceIds, keyCtx, measures } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
@@ -117,7 +121,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
 
   for (const vId of activeVoiceIds) {
     const track = voices[vId];
-    const florid = track.role === 'sp5';
+    const florid = isFloridRole(track.role);
     const notes = track.notes;
     const n = notes.length;
     const labels = new Array(n).fill(null);
@@ -131,7 +135,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
     // Pass 1: Identify chord tones AND ties that become suspensions on a new harmony (§61-64)
     for (let i = 0; i < n; i++) {
       if (florid) {
-        classifyFloridSuspension(piece, track, i, labels, harmonyAtStep, quarter, barSteps);
+        classifyFloridSuspension(piece, track, i, labels, harmonyAtStep, quarter, barSteps, allowPotentialPreparation);
         continue;
       }
       const sp = notes[i];
@@ -237,6 +241,8 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
       const n2 = notes[i + 2];
       const c2 = notes[i + 3];
 
+      if (track.role === 'melody' && (c1.endStep !== n1.startStep || n1.endStep !== n2.startStep || n2.endStep !== c2.startStep)) continue;
+
       if (labels[i]?.type !== 'chord') continue;
       if (labels[i + 3]?.type !== 'chord') continue;
 
@@ -294,11 +300,12 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
 
       // Find contiguous run of unlabeled notes [i .. j] surrounded by labeled chord/resolved notes at i-1 and j+1
       let j = i;
-      while (j + 1 < n && !labels[j + 1]) j++;
+      while (j + 1 < n && !labels[j + 1] && (track.role !== 'melody' || notes[j].endStep === notes[j + 1].startStep)) j++;
 
       const prevIdx = i - 1;
       const nextIdx = j + 1;
       const hasValidEnds = prevIdx >= 0 && nextIdx < n
+        && (track.role !== 'melody' || (notes[prevIdx].endStep === notes[i].startStep && notes[j].endStep === notes[nextIdx].startStep))
         && (labels[prevIdx]?.type === 'chord' || labels[prevIdx]?.type === 'suspension')
         && (labels[nextIdx]?.type === 'chord' || labels[nextIdx]?.type === 'suspension');
 
@@ -404,13 +411,14 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
   // §66 exceptions depend on the other voices' analyzed suspensions.
   for (const id of activeVoiceIds) {
     const track = voices[id];
-    if (track.role !== 'sp5') continue;
+    if (!isFloridRole(track.role)) continue;
     const labels = result.get(id);
     for (let i = 1; i < track.notes.length - 1; i++) {
       if (labels[i].type !== 'invalid_nct') continue;
       const current = track.notes[i];
       const previous = track.notes[i - 1];
       const next = track.notes[i + 1];
+      if (track.role === 'melody' && (previous.endStep !== current.startStep || current.endStep !== next.startStep)) continue;
       const harmony = harmonyAtStep[current.startStep];
       if (harmony?.startStep !== current.startStep || current.durationSteps > previous.durationSteps
         || !isChordToneAtStep(labels[i - 1], current.startStep - 1) || !isChordToneAtStep(labels[i + 1], next.startStep)) continue;
@@ -419,9 +427,10 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
       if (inward.genericInterval !== 2 || outward.genericInterval !== 2 || inward.isAugOrDim || outward.isAugOrDim) continue;
       const sameHarmony = harmonyAtStep[current.startStep - 1]?.chord.label === harmony.chord.label;
       const againstSuspension = activeVoiceIds.some(other => {
+        if (other === id) return false;
         const sounding = voices[other].atStep[current.startStep];
         const info = sounding && result.get(other)[sounding.noteIndex];
-        return other !== id && info?.isDissonantSuspension && info.susStep <= current.startStep;
+        return info?.isDissonantSuspension && info.susStep <= current.startStep;
       });
       if (sameHarmony && next.pitch === previous.pitch) {
         labels[i] = { type: 'neighbor', downbeatException: true };
@@ -434,7 +443,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep) {
   return result;
 }
 
-function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, quarter, barSteps) {
+function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, quarter, barSteps, allowPotentialPreparation) {
   if (labels[index]) return;
   const { notes, voiceId } = track;
   const { keyCtx, activeVoiceIds, voices } = piece;
@@ -461,11 +470,11 @@ function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, qu
   const susDur = span.endStep - susStep;
   const dissonanceInBar = susStep % barSteps !== 0;
   const allowedDuration = dissonanceInBar ? susDur <= quarter : (susDur === quarter || susDur === 2 * quarter);
-  const wholePreparation = prepDur === barSteps && activeVoiceIds.some(id => id !== voiceId && voices[id].notes.some(note => {
+  const wholePreparation = prepDur === barSteps && (allowPotentialPreparation || activeVoiceIds.some(id => id !== voiceId && voices[id].notes.some(note => {
     if (note.startStep <= preparationStart || note.startStep >= susStep) return false;
     const previous = voices[id].atStep[note.startStep - 1];
     return previous && previous.pitch !== note.pitch;
-  }));
+  })));
   if (!(prepDur === 2 * quarter || wholePreparation) || prepDur < susDur || !allowedDuration) return;
 
   const harmony = harmonyAtStep[susStep];
@@ -485,6 +494,8 @@ function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, qu
     const resSpanIndex = index + 1 + ornaments;
     const res = notes[resSpanIndex];
     if (!res || harmonyAtStep[res.startStep] !== releaseHarmony || !isChordTonePitch(res.pitch, releaseHarmony)) continue;
+    if (track.role === 'melody' && ornaments > 0 && (notes[resSpanIndex - 1].endStep !== res.startStep
+      || (ornaments === 2 && firstResolution.endStep !== notes[index + 2].startStep))) continue;
     const iv = analyzeInterval(span.pitch, res.pitch, keyCtx);
     if (iv.genericInterval !== 2 || iv.isAugOrDim) continue;
     const resolvesUp = iv.semiSigned > 0;

@@ -1,10 +1,30 @@
 /**
  * Built-in Web Audio Polyphonic Player for Immediate Browser Playback
- * Synthesizes warm, clear contrapuntal voices with subtle stereo panning (S/A/T/B)
- * and drives a real-time step cursor callback for score animation.
+ * Synthesizes four related timbres with soft envelopes and subtle vibrato.
+ * Drives a real-time step cursor callback for score animation.
  */
 
-const VOICE_PAN = { 0: -0.35, 1: -0.12, 2: 0.15, 3: 0.38 };
+const VOICE_PATCHES = [
+  { // Soprano
+    harmonics: [1, 0.29, 0.10, 0.045, 0.021, 0.007],
+    pan: -0.35, attack: 0.016, release: 0.045, vibratoHz: 5.2, vibratoCents: 3.5,
+  },
+  { // Alto
+    harmonics: [1, 0.22, 0.17, 0.044, 0.032, 0.009],
+    pan: -0.12, attack: 0.019, release: 0.048, vibratoHz: 4.8, vibratoCents: 2.8,
+  },
+  { // Tenor
+    harmonics: [1, 0.33, 0.13, 0.061, 0.019, 0.010],
+    pan: 0.15, attack: 0.018, release: 0.044, vibratoHz: 5.0, vibratoCents: 3.1,
+  },
+  { // Bass
+    harmonics: [1, 0.39, 0.15, 0.058, 0.024, 0.011],
+    pan: 0.38, attack: 0.021, release: 0.052, vibratoHz: 4.6, vibratoCents: 2.2,
+  },
+];
+
+const VIBRATO_DELAY = 0.13;
+const VIBRATO_FADE = 0.17;
 
 export class CounterpointAudioPlayer {
   constructor() {
@@ -54,58 +74,57 @@ export class CounterpointAudioPlayer {
     for (const vId of piece.activeVoiceIds) {
       if (mutedVoices.has(vId)) continue;
       const track = piece.voices[vId];
-      const isCf = track.role === 'cantus';
+      const patch = VOICE_PATCHES[vId];
+      const sineCoefficients = Float32Array.of(0, ...patch.harmonics);
+      const wave = this.ctx.createPeriodicWave(new Float32Array(sineCoefficients.length), sineCoefficients);
+      const peak = track.role === 'cantus' ? 0.37 : 0.33;
+      const sustain = peak * 0.84;
 
       const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
       if (panner) {
-        panner.pan.value = VOICE_PAN[vId] ?? 0;
+        panner.pan.value = patch.pan;
         panner.connect(master);
+        this.activeNodes.push(panner);
       }
       const targetNode = panner || master;
 
+      const vibrato = this.ctx.createOscillator();
+      vibrato.frequency.value = patch.vibratoHz;
+      vibrato.start(now);
+      vibrato.stop(now + this.totalSteps * this.secondsPerStep);
+      this.activeNodes.push(vibrato);
+
       for (const span of track.notes) {
         const tStart = now + span.startStep * this.secondsPerStep;
-        const durSec = Math.max(0.08, span.durationSteps * this.secondsPerStep - 0.025);
-        const tEnd = tStart + durSec;
-        const freq = this.midiToFreq(span.pitch);
-
-        // Blend triangle + soft sine overtone for warm organ/choir clarity
-        const osc1 = this.ctx.createOscillator();
-        const osc2 = this.ctx.createOscillator();
-        const filter = this.ctx.createBiquadFilter();
+        const duration = span.durationSteps * this.secondsPerStep;
+        const tEnd = tStart + duration;
+        const attack = Math.min(patch.attack, duration * 0.18);
+        const decay = Math.min(0.09, duration * 0.30);
+        const release = Math.min(patch.release, duration * 0.26);
+        const osc = this.ctx.createOscillator();
         const env = this.ctx.createGain();
 
-        osc1.type = isCf ? 'sawtooth' : 'triangle';
-        osc1.frequency.setValueAtTime(freq, tStart);
-        osc2.type = 'sine';
-        osc2.frequency.setValueAtTime(freq * 2, tStart);
+        osc.setPeriodicWave(wave);
+        osc.frequency.setValueAtTime(this.midiToFreq(span.pitch), tStart);
+        env.gain.setValueAtTime(0, tStart);
+        env.gain.linearRampToValueAtTime(peak, tStart + attack);
+        env.gain.linearRampToValueAtTime(sustain, tStart + attack + decay);
+        env.gain.setValueAtTime(sustain, tEnd - release);
+        env.gain.linearRampToValueAtTime(0, tEnd);
 
-        const mix2 = this.ctx.createGain();
-        mix2.gain.value = isCf ? 0.16 : 0.12;
+        if (duration >= VIBRATO_DELAY + VIBRATO_FADE) {
+          const depth = this.ctx.createGain();
+          depth.gain.value = 0;
+          depth.gain.setValueAtTime(0, tStart + VIBRATO_DELAY);
+          depth.gain.linearRampToValueAtTime(patch.vibratoCents, tStart + VIBRATO_DELAY + VIBRATO_FADE);
+          vibrato.connect(depth).connect(osc.detune);
+          this.activeNodes.push(depth);
+        }
 
-        filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(isCf ? 1500 : 1850, tStart);
-
-        const peak = isCf ? 0.42 : 0.34;
-        const sustain = isCf ? 0.32 : 0.24;
-        env.gain.setValueAtTime(0.0001, tStart);
-        env.gain.linearRampToValueAtTime(peak, tStart + 0.022);
-        env.gain.exponentialRampToValueAtTime(sustain, Math.min(tEnd - 0.02, tStart + 0.14));
-        env.gain.setValueAtTime(sustain, Math.max(tStart + 0.03, tEnd - 0.035));
-        env.gain.exponentialRampToValueAtTime(0.0001, tEnd);
-
-        osc1.connect(filter);
-        osc2.connect(mix2);
-        mix2.connect(filter);
-        filter.connect(env);
-        env.connect(targetNode);
-
-        osc1.start(tStart);
-        osc2.start(tStart);
-        osc1.stop(tEnd + 0.02);
-        osc2.stop(tEnd + 0.02);
-
-        this.activeNodes.push(osc1, osc2, env);
+        osc.connect(env).connect(targetNode);
+        osc.start(tStart);
+        osc.stop(tEnd);
+        this.activeNodes.push(osc, env);
       }
     }
 

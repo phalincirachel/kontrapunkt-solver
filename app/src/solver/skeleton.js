@@ -14,13 +14,15 @@
  *   - 'best_effort': NEVER fails — converts infeasible hard constraints to +10000 penalties so even
  *                    chromatic or non-standard user melodies always receive the best possible counterpoint!
  */
-import { STEPS_PER_MEASURE, getVoiceRegister } from '../theory/constants.js';
-import { mod12, analyzeInterval, spellPitch, expectedTritoneResolutionPcs } from '../theory/key.js';
+import { STEPS_PER_MEASURE, getVoiceRegister, isAdjacentUpperPair } from '../theory/constants.js';
+import { mod12, analyzeInterval, spellPitch, expectedTritoneResolutionPcs, modulatingProgression } from '../theory/key.js';
 import {
   getPitchesInRangeWithFallback,
   isLegalMelodicStepOrLeap,
   pitchRegisterCost,
   hasRegisterDisbalance,
+  canDelaySp3Opening,
+  openingHighNoteCost,
 } from './entryPlan.js';
 import { generateVoiceMeasureFigures } from './figures.js';
 
@@ -34,6 +36,7 @@ export function solveStructuralSkeletons({
   maxSkeletons = 16,
   beamWidth = 220,
   tier = 'strict', // 'strict' | 'expanded' | 'best_effort'
+  feedbackPenalty = null,
   previewDue = null,
   onPreview = null,
 }) {
@@ -105,6 +108,7 @@ export function solveStructuralSkeletons({
     entrySteps,
     chords0: chordsPerMeasure[0],
     isBestEffort,
+    feedbackPenalty,
   });
 
   if (beam.length === 0) return [];
@@ -165,6 +169,7 @@ export function solveStructuralSkeletons({
           topVoiceId,
           botVoiceId,
           harmCost,
+          feedbackPenalty,
           rawBridgeCache,
           tier,
           allowAdjCrossing,
@@ -182,8 +187,10 @@ export function solveStructuralSkeletons({
     }
 
     nextBeam.sort((a, b) => a.cost - b.cost);
-    const keepW = (isPenult || isLast) ? Math.round(beamWidth * 1.7) : beamWidth;
-    beam = pruneSkeletonBeam(nextBeam, keepW, activeVoiceIds, voiceRoles);
+    const keepW = isPenult ? Math.round(beamWidth * 1.7) : beamWidth;
+    // At the cadence, distinct progressions can share the same tonic voicing.
+    // Select them below by progression and prefix before applying the portfolio cap.
+    beam = isLast ? nextBeam : pruneSkeletonBeam(nextBeam, keepW, activeVoiceIds, voiceRoles);
     if (onPreview) previewBeam(m);
   }
 
@@ -224,7 +231,7 @@ export function solveStructuralSkeletons({
  * Rewards classical Renaissance/Baroque harmonic flow and strongly suppresses
  * robotic oscillation (`A -> B -> A`) and overused diminished / `iii6` chords.
  */
-function scoreHarmonyAndProgression(state, chord, m, measures, keyCtx, botIsFlorid = false) {
+export function scoreHarmonyAndProgression(state, chord, m, measures, keyCtx, botIsFlorid = false) {
   const prevChord = state.chord;
   const isLast = m === measures - 1;
   const isPenult = m === measures - 2;
@@ -300,14 +307,9 @@ function scoreHarmonyAndProgression(state, chord, m, measures, keyCtx, botIsFlor
     cost += 18;
   }
 
-  // 5. §57A Melodic minor root-pos IV major -> bVII major prohibited (yellow)
-  if (
-    keyCtx.isMinor &&
-    prevChord.rootDeg === 3 && prevChord.quality === 'major' && prevChord.inversion === 0 &&
-    chord.rootDeg === 6 && chord.quality === 'major' && chord.inversion === 0
-  ) {
-    cost += 420;
-  }
+  // §57: leave all three progressions in the search as soft alternatives.
+  const modulation = modulatingProgression(prevChord, chord, keyCtx);
+  if (modulation) cost += modulation === 'A' ? 420 : 380;
 
   // 6. §35A/B Melodic minor harmonic resolution & avoidance of trapped VI# / VII♮ chords!
   if (keyCtx.isMinor) {
@@ -333,6 +335,7 @@ function buildMeasureZeroStates({
   entrySteps,
   chords0,
   isBestEffort,
+  feedbackPenalty,
 }) {
   const states = [];
   const margin = isBestEffort ? 5 : 0;
@@ -400,10 +403,11 @@ function buildMeasureZeroStates({
           }
         }
 
-        let cost = penalty;
+        let cost = penalty + (feedbackPenalty?.(0, chord.id, combo) ?? 0);
         for (const vId of m0Voices) {
           const p = combo[vId];
           cost += pitchRegisterCost(vId, p, true);
+          if (voiceRoles[vId] !== 'cantus') cost += openingHighNoteCost(vId, p);
           if (voiceRoles[vId] !== 'cantus' && chord.rootDeg === 0) {
             const pc = mod12(p);
             const isIorV = pc === keyCtx.root || pc === chord.fifthPc;
@@ -480,6 +484,7 @@ function expandVoicesForMeasure({
   topVoiceId,
   botVoiceId,
   harmCost,
+  feedbackPenalty,
   rawBridgeCache,
   tier,
   allowAdjCrossing,
@@ -594,7 +599,12 @@ function expandVoicesForMeasure({
         const dist = Math.abs(p - prevEnd);
         if (dist > maxSpan) continue;
         let c = pitchRegisterCost(vId, p, false);
-        if (dist === 0 && !isLast) c += 22;
+        if (role === 'sp3') {
+          if (dist === 0) c += 28;
+          else if (dist <= 2) c += 6;
+          else if (dist <= 7) c -= 4;
+          else c += 16;
+        } else if (dist === 0 && !isLast) c += 22;
         else if (dist <= 3) c += 2;
         else if (dist <= 5) c += 10;
         else c += 26;
@@ -791,9 +801,15 @@ function expandVoicesForMeasure({
 
   const results = [];
   const chosen = { 0: null, 1: null, 2: null, 3: null };
+  const feedbackPitches = feedbackPenalty ? [] : null;
 
   const dfs = (idx, runningVoiceCost) => {
     if (idx === activeVoiceIds.length) {
+      let baseCost = state.cost + harmCost + runningVoiceCost;
+      if (feedbackPitches) {
+        for (const id of activeVoiceIds) feedbackPitches[id] = chosen[id].b1 ?? chosen[id].b3;
+        baseCost += feedbackPenalty(m, chord.id, feedbackPitches);
+      }
       const evaluated = evaluateMeasureCombination({
         m,
         measures,
@@ -813,7 +829,7 @@ function expandVoicesForMeasure({
         tier,
         allowAdjCrossing,
         isBestEffort,
-        baseCost: state.cost + harmCost + runningVoiceCost,
+        baseCost,
       });
       if (evaluated) results.push(evaluated);
       return;
@@ -1318,6 +1334,7 @@ function evaluateMeasureCombination({
         pStart: (m - 1 === 0) ? null : state.beat1Pitches[vId],
         pNext,
         entryStep: entrySteps[vId],
+        allowLateSp3Entry: m === 1 && role === 'sp3' && canDelaySp3Opening(entrySteps, vId),
         state,
         chosen,
         voiceRoles,
@@ -1477,6 +1494,7 @@ function choralSpacingCost(activeVoiceIds, pitchMap) {
       if (pU !== null && pL !== null && pU - pL <= 2 && pU >= pL) c += 36; // avoid cramming Tenor right on top of Bass
       continue;
     }
+    if (!isAdjacentUpperPair(u, l)) continue;
     const pU = pitchMap[u];
     const pL = pitchMap[l];
     if (pU === null || pL === null) continue;
@@ -1768,6 +1786,7 @@ function bestFloridBridgeCostInPrevMeasure({
   pStart,
   pNext,
   entryStep,
+  allowLateSp3Entry,
   state,
   chosen,
   voiceRoles,
@@ -1813,6 +1832,7 @@ function bestFloridBridgeCostInPrevMeasure({
       pStart,
       pNext,
       entryStep,
+      allowLateSp3Entry,
       keyCtx,
       isLowestVoice: vId === botVoiceId,
       forbiddenBeat2Pcs,

@@ -115,7 +115,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     const signature = preview && JSON.stringify([
       staffWidth, key.fifths, piece.measures,
       voiceIds.map(id => [id, piece.voices[id].role]),
-      line, line.map(measure => harmonies.get(measure.index * barSteps)),
+      line, line.map(measure => Array.from({ length: barSteps }, (_, step) => harmonies.get(measure.index * barSteps + step))),
     ]);
     const previous = preview?.systems[previewSystems.length];
     if (previous?.signature === signature) {
@@ -161,8 +161,9 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
         if (measure.index === piece.measures - 1) stave.setEndBarType(Barline.type.END);
         if (firstInSystem) {
           const isCantus = piece.voices[id].role === 'cantus';
-          addText(svg, 13, stave.getYForLine(2) - (isCantus ? 3 : 0), VOICE_NAMES_DE[id], 'score-voice');
-          if (isCantus) addText(svg, 13, stave.getYForLine(2) + 12, 'Cantus', 'score-cantus');
+          const fixedLabel = isCantus ? 'Cantus' : piece.voices[id].role === 'melody' ? 'Vorgabe' : '';
+          addText(svg, 13, stave.getYForLine(2) - (fixedLabel ? 3 : 0), VOICE_NAMES_DE[id], 'score-voice');
+          if (fixedLabel) addText(svg, 13, stave.getYForLine(2) + 12, fixedLabel, 'score-cantus');
         }
         return stave.setContext(context).draw();
       });
@@ -307,7 +308,10 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   let playbackLocation;
   let focusLocation;
   return {
-    setPlayback(step) { playbackLocation = updateCursor('playback', playbackLocation, step, false); },
+    setPlayback(step, follow = false) {
+      playbackLocation = updateCursor('playback', playbackLocation, step, false);
+      if (follow) playbackLocation?.playback.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    },
     showIssue(issue, follow = true) { focusLocation = updateCursor('focus', focusLocation, issue?.step, follow, issue?.severity); },
   };
 }

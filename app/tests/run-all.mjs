@@ -1,9 +1,37 @@
 import './test-theory.mjs';
 import './test-validator.mjs';
+import './test-fixed-melody.mjs';
 import assert from 'node:assert/strict';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { solveSpeciesFive } from '../src/solver/speciesFive.js';
+import { canDelaySp3Opening, computeEntrySteps } from '../src/solver/entryPlan.js';
+import { generateVoiceMeasureFigures } from '../src/solver/figures.js';
 import { PRESET_CANTUS_FIRMI } from '../src/io/parsers.js';
+import { buildKeyContext, mod12 } from '../src/theory/key.js';
+
+// Both §18 openings must reach the same next downbeat, with no collision
+// when another moving voice already has the late entry.
+{
+  const keyCtx = buildKeyContext(0, 'major');
+  const chord = keyCtx.chords.find(chord => chord.label === 'I');
+  const nextChord = keyCtx.chords.find(chord => chord.label === 'V');
+  const entrySteps = computeEntrySteps({ 0: 'sp3', 2: 'sp2', 3: 'cantus' });
+  const options = {
+    vId: 0, m: 0, measures: 4, role: 'sp3', chord, nextChord, pStart: null, pNext: 71,
+    keyCtx, entryStep: entrySteps[0],
+  };
+  const figures = generateVoiceMeasureFigures({ ...options, allowLateSp3Entry: canDelaySp3Opening(entrySteps, 0) });
+  assert.deepEqual([...new Set(figures.map(figure => figure.spans[0].startStep))].sort(), [1, 3]);
+  const withOtherSp3 = computeEntrySteps({ 0: 'sp3', 2: 'sp3', 3: 'cantus' });
+  assert.equal(canDelaySp3Opening(withOtherSp3, 0), false);
+  for (const figure of figures) {
+    for (let beat = 0; beat < 4; beat++) {
+      assert.equal(Boolean(figure.onsetMask & (1 << beat)), figure.spans.some(span => span.startStep === beat));
+      const pitch = figure.pitchesByBeat[beat];
+      assert.equal(Boolean(figure.ctMask & (1 << beat)), pitch !== null && chord.pcsSet.has(mod12(pitch)));
+    }
+  }
+}
 
 // Quick end-to-end integration test across S, A, T, B Cantus Firmus placements & Species 1-4
 const cf = PRESET_CANTUS_FIRMI[0].pitches;

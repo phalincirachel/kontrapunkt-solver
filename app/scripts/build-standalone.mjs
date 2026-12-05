@@ -25,6 +25,8 @@ const ALL_MODULES = [
   'src/solver/figures.js',
   'src/solver/musicality.js',
   'src/solver/skeleton.js',
+  'src/solver/melodyHarmony.js',
+  'src/solver/fixedMelody.js',
   'src/solver/speciesFive.js',
   'src/solver/solver.js',
   'src/worker/solver.worker.js',

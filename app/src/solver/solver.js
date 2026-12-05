@@ -11,15 +11,23 @@
  *  4. Stage 3: Multi-Pass Large Neighborhood Search (1-bar, 2-bar, coupled 2-voice, and full-piece Musicality Fine-Tuning)
  *              evaluated strictly by the FROZEN Artinfuser Validator (`validatePiece`) + `computeMusicalityPenalty`.
  */
-import { STEPS_PER_MEASURE, getVoiceRegister } from '../theory/constants.js';
+import { STEPS_PER_MEASURE, getVoiceRegister, isAdjacentUpperPair } from '../theory/constants.js';
 import { detectKey, mod12, analyzeInterval, spellPitch, expectedTritoneResolutionPcs } from '../theory/key.js';
-import { buildPiece, fitCantusToVoiceRange } from '../theory/score.js';
+import { buildPiece, fitCantusToVoiceRange, normalizeFixedMelody } from '../theory/score.js';
 import { validatePiece } from '../validator/validator.js';
-import { computeEntrySteps, getPitchesInRangeWithFallback } from './entryPlan.js';
+import { canDelaySp3Opening, computeEntrySteps, getPitchesInRangeWithFallback, openingHighNoteCost } from './entryPlan.js';
 import { solveStructuralSkeletons } from './skeleton.js';
 import { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } from './figures.js';
-import { computeMusicalityPenalty } from './musicality.js';
+import { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { solveSpeciesFive } from './speciesFive.js';
+import { solveFixedMelody } from './fixedMelody.js';
+
+const SEARCH_PROFILES = {
+  fast: { skeletons: 9, structureWidth: 175, floridWidth: 60, validateTopK: 25, probeWidth: 0, deepCount: 0 },
+  standard: { skeletons: 24, structureWidth: 260, floridWidth: 110, validateTopK: 45, probeWidth: 24, deepCount: 6 },
+  thorough: { skeletons: 32, structureWidth: 340, floridWidth: 120, validateTopK: 60, probeWidth: 28, deepCount: 8 },
+  deep: { skeletons: 40, structureWidth: 380, floridWidth: 140, validateTopK: 60, probeWidth: 28, deepCount: 8 },
+};
 
 /**
  * Strict lexicographic comparison of two complete candidates:
@@ -29,14 +37,54 @@ import { solveSpeciesFive } from './speciesFive.js';
  */
 export function isBetterResult(candVal, bestVal, candMusic = 0, bestMusic = 0) {
   if (!bestVal) return true;
-  if (candVal.redCount !== bestVal.redCount) return candVal.redCount < bestVal.redCount;
-  if (candVal.yellowCost !== bestVal.yellowCost) return candVal.yellowCost < bestVal.yellowCost;
-  return (candVal.greenCost * 24 + candMusic) < (bestVal.greenCost * 24 + bestMusic);
+  return compareResultScores(candVal, bestVal, candMusic, bestMusic) < 0;
+}
+
+function compareResultScores(a, b, musicA, musicB) {
+  return a.redCount - b.redCount || a.yellowCost - b.yellowCost
+    || (a.greenCost - b.greenCost) * GREEN_COST_WEIGHT + musicA - musicB;
+}
+
+function compareCandidates(a, b) {
+  return compareResultScores(a.validation, b.validation, a.music, b.music);
+}
+
+function makeFeedbackPenalty({ piece, validation }) {
+  if (validation.redCount === 0 && validation.yellowCount < 3) return null;
+  const problemMeasures = new Map();
+  for (const violation of validation.violations) {
+    if (violation.measure == null || (violation.severity !== 'red' && !/^Y(?:17|25|26|31|43|57|59|63)_/.test(violation.code))) continue;
+    const m = violation.measure - 1;
+    const harmony = piece.harmonies[m];
+    if (!harmony) continue;
+    let problem = problemMeasures.get(m);
+    if (!problem) {
+      problem = { chordId: harmony.chord.id, pitches: new Map() };
+      problemMeasures.set(m, problem);
+    }
+    for (const id of violation.voices) {
+      const voice = piece.voices[id];
+      if (voice.role === 'cantus') continue;
+      // The structural pitch can differ from the actual pitch on a weak beat.
+      const pitch = (voice.atStep[harmony.startStep] ?? voice.atStep[violation.step])?.pitch;
+      if (pitch != null) problem.pitches.set(id, pitch);
+    }
+  }
+  if (problemMeasures.size === 0) return null;
+  return (m, chordId, pitches) => {
+    const problem = problemMeasures.get(m);
+    if (!problem) return 0;
+    let cost = chordId === problem.chordId ? 320 : 0;
+    for (const [id, pitch] of problem.pitches) if (pitches[id] === pitch) cost += 180;
+    return cost;
+  };
 }
 
 export async function solveCounterpoint({
   cantusPitches,
+  fixedMelody,
   voiceRoles,
+  harmonicRhythm,
   mode = 'auto',
   tonic = 'auto',
   autoTransposeCf = true,
@@ -54,11 +102,23 @@ export async function solveCounterpoint({
   if (activeVoiceIds.length < 2) {
     throw new Error('Mindestens 2 aktive Stimmen erforderlich (Cantus Firmus + mindestens 1 Begleitstimme).');
   }
-  const cantusVoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'cantus');
+  const cantusVoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'cantus' || voiceRoles[v] === 'melody');
   if (cantusVoiceIds.length !== 1) {
     throw new Error('Genau eine Stimme muss als Cantus Firmus ausgewählt sein.');
   }
   const cantusVoiceId = cantusVoiceIds[0];
+
+  if (fixedMelody != null) {
+    fixedMelody = normalizeFixedMelody(fixedMelody);
+    if (harmonicRhythm != null && !['strict', 'half-bars'].includes(harmonicRhythm)) {
+      throw new RangeError('Unbekannter Harmonierhythmus für die Vorgabemelodie.');
+    }
+    const options = { fixedMelody, voiceRoles: { ...voiceRoles, [cantusVoiceId]: 'melody' }, harmonicRhythm, mode, tonic,
+      autoTransposeCf, effort, onProgress, onPreview, shouldCancel };
+    return activeVoiceIds.some(id => voiceRoles[id] === 'sp5')
+      ? solveSpeciesFive(options, solveCounterpoint) : solveFixedMelody({ ...options, melodyId: cantusVoiceId });
+  }
+  if (voiceRoles[cantusVoiceId] === 'melody') throw new Error('Die Vorgabemelodie fehlt.');
 
   if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
     return solveSpeciesFive({
@@ -118,18 +178,21 @@ export async function solveCounterpoint({
   const entrySteps = plannedEntries ?? computeEntrySteps(voiceRoles);
   const floridVoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'sp2' || voiceRoles[v] === 'sp3');
 
-  const maxSkeletons = effort === 'fast' ? 9 : (effort === 'thorough' ? 20 : 14);
-  const skelBeamWidth = effort === 'fast' ? 175 : (effort === 'thorough' ? 340 : 260);
-  const floridBeamWidth = effort === 'fast' ? 60 : (effort === 'thorough' ? 120 : 92);
+  const profile = Object.hasOwn(SEARCH_PROFILES, effort) ? SEARCH_PROFILES[effort] : SEARCH_PROFILES.standard;
+  const isFast = effort === 'fast';
+  const isThorough = effort === 'thorough' || effort === 'deep';
+  const screening = profile.probeWidth > 0 && floridVoiceIds.length > 0;
+  const maxSkeletons = screening || isFast ? profile.skeletons : isThorough ? 20 : 14;
+  const { structureWidth, floridWidth, validateTopK } = profile;
 
-  const runTier = async (tier, pctStart, pctSpan, allowOctaveSwitch = true) => {
-    const tierBeamSkel = tier === 'strict' ? skelBeamWidth : Math.round(skelBeamWidth * 1.45);
-    const tierMaxSkel = tier === 'best_effort'
-      ? Math.min(6, maxSkeletons)
-      : (tier === 'expanded' ? Math.min(22, Math.round(maxSkeletons * 1.4)) : maxSkeletons);
-    const tierBeamFlorid = tier === 'strict' ? floridBeamWidth : Math.round(floridBeamWidth * 1.35);
+  const runTier = async (tier, pctStart, pctSpan, allowOctaveSwitch = true, feedbackPenalty = null) => {
+    const tierBeamSkel = tier === 'strict' ? structureWidth : Math.round(structureWidth * 1.45);
+    const tierMaxSkel = feedbackPenalty ? 8 : tier === 'best_effort' ? 6
+      : tier === 'expanded' && !screening ? Math.min(22, Math.round(maxSkeletons * 1.4)) : maxSkeletons;
+    const tierBeamFlorid = tier === 'strict' ? floridWidth : Math.round(floridWidth * 1.35);
 
-    const tierLabel = tier === 'strict' ? 'Streng' : (tier === 'expanded' ? 'Erweitert (0 Rot)' : 'Best-Effort-Ausweichmodus');
+    const tierLabel = feedbackPenalty ? 'Rückmeldung aus der Prüfung'
+      : tier === 'strict' ? 'Streng' : (tier === 'expanded' ? 'Erweitert (0 Rot)' : 'Best-Effort-Ausweichmodus');
     report('skeleton', pctStart, `Stufe 1 (${tierLabel}): Harmonie- & Strukturgerüste in ${keyCtx.labelDe} …`);
     await yieldTick();
     if (shouldCancel?.()) throw new Error('Abgebrochen.');
@@ -144,6 +207,7 @@ export async function solveCounterpoint({
       maxSkeletons: tierMaxSkel,
       beamWidth: tierBeamSkel,
       tier: searchTier,
+      feedbackPenalty,
       previewDue: preview?.due,
       onPreview: preview && ((m, notes, harmonies, discarded) => {
         preview.publish('skeleton', discarded ? 'discarded' : 'searching', m, m, searchKey, harmonies, id => notes[id]);
@@ -174,7 +238,7 @@ export async function solveCounterpoint({
     }
 
     // If mode='auto' and strict failed, try alternative church/minor modes before escalating tier!
-    if (tier === 'strict' && skeletons.length === 0 && mode === 'auto') {
+    if (tier === 'strict' && skeletons.length === 0 && mode === 'auto' && !feedbackPenalty) {
       for (const altMode of ['dorian', 'aeolian', 'mixolydian', 'major', 'melodic_minor', 'phrygian']) {
         if (altMode === keyCtx.mode) continue;
         const altKey = detectKey(effectiveCf, altMode, 'auto');
@@ -189,21 +253,21 @@ export async function solveCounterpoint({
 
     if (skeletons.length === 0) return [];
 
-    // Stage 2: Solve florid voices across portfolio of skeletons & keep Top-3 distinct complete candidates
-    const candidates = [];
-    for (let sIdx = 0; sIdx < skeletons.length; sIdx++) {
+    const candidates = new Map();
+    const elaborate = async (skel, width, index, length, phase, start, span) => {
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
-      const skel = skeletons[sIdx];
-      const pct = pctStart + Math.round(((sIdx + 1) / skeletons.length) * pctSpan);
-      report('florid', pct, `Stufe 2 (${tierLabel}): Gegenstimmen-Ausarbeitung (${sIdx + 1}/${skeletons.length}) …`);
-      if (sIdx % 2 === 1) await yieldTick();
+      const pct = start + Math.round(((index + 1) / length) * span);
+      report('florid', pct, `Stufe 2 (${tierLabel}) · ${phase} (${index + 1}/${length}) …`);
+      if (index % 2 === 1) await yieldTick();
 
-      let candPiece = null;
+      let result;
       if (floridVoiceIds.length === 0) {
-        candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skel.harmonies, skel.fixedVoiceNotes);
-        if (preview?.due()) preview.piece('florid', 'searching', 0, measures - 1, candPiece);
+        const piece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skel.harmonies, skel.fixedVoiceNotes);
+        if (preview?.due()) preview.piece('florid', 'searching', 0, measures - 1, piece);
+        const validation = validatePiece(piece);
+        result = { piece, validation, music: computeMusicalityPenalty(piece, validation) };
       } else {
-        candPiece = solveFloridForSkeleton({
+        result = solveFloridForSkeleton({
           skeleton: skel,
           measures,
           keyCtx,
@@ -211,29 +275,57 @@ export async function solveCounterpoint({
           activeVoiceIds,
           floridVoiceIds,
           entrySteps,
-          beamWidth: tierBeamFlorid,
+          beamWidth: width,
+          validateTopK,
           allowSoftFallback: tier !== 'strict',
           isBestEffort: tier === 'best_effort',
           preview,
         });
       }
 
-      if (!candPiece) continue;
-      const val = validatePiece(candPiece);
-      const music = computeMusicalityPenalty(candPiece, val);
-      candidates.push({ piece: candPiece, validation: val, music, skeleton: skel, tier });
+      if (!result) return null;
+      const candidate = { ...result, skeleton: skel, tier };
+      const previous = candidates.get(skel);
+      if (!previous || compareCandidates(candidate, previous) < 0) candidates.set(skel, candidate);
+      return result;
+    };
 
-      // Fast early stop if we already found a crystal-clean, highly musical 0-red/0-yellow result!
-      if (effort === 'fast' && val.redCount === 0 && val.yellowCount === 0 && val.greenCost <= 30 && music <= -60 && candidates.length >= 2) {
-        break;
+    if ((screening || feedbackPenalty) && floridVoiceIds.length > 0 && tier !== 'best_effort') {
+      const probeWidth = profile.probeWidth || 24;
+      const probeSpan = Math.round(pctSpan * 0.55);
+      for (const [i, skel] of skeletons.entries()) {
+        await elaborate(skel, probeWidth, i, skeletons.length, 'Vorauswahl', pctStart, probeSpan);
       }
-      if (effort === 'fast' && tier === 'expanded' && candidates.filter(c => c.validation.redCount === 0).length >= 3) {
-        break;
+      const bestProbes = [...candidates.values()].sort(compareCandidates);
+      const finalists = new Set(bestProbes.map(candidate => candidate.skeleton));
+      for (const skel of skeletons) finalists.add(skel);
+      const deepCount = feedbackPenalty ? 3 : profile.deepCount;
+      const deep = [...finalists].slice(0, deepCount);
+      for (const [i, skel] of deep.entries()) {
+        await elaborate(skel, tierBeamFlorid, i, deep.length, 'Ausarbeitung', pctStart + probeSpan, pctSpan - probeSpan);
+      }
+      if (!feedbackPenalty && ![...candidates.values()].some(candidate => candidate.validation.redCount === 0)) {
+        // A narrow beam can exhaust a good route. Retry the other skeletons
+        // at full width before deciding the tier could not solve the score.
+        const remaining = [...finalists].slice(deep.length);
+        for (const [i, skel] of remaining.entries()) {
+          const result = await elaborate(skel, tierBeamFlorid, i, remaining.length, 'Weitere Ausarbeitung', pctStart + pctSpan, 0);
+          if (result?.validation.redCount === 0) break;
+        }
+      }
+    } else {
+      let cleanCount = 0;
+      for (const [i, skel] of skeletons.entries()) {
+        const result = await elaborate(skel, tierBeamFlorid, i, skeletons.length, 'Ausarbeitung', pctStart, pctSpan);
+        if (!isFast || result?.validation.redCount !== 0) continue;
+        cleanCount++;
+        const { validation, music } = result;
+        if (validation.yellowCount === 0 && validation.greenCost <= 30 && music <= -60 && candidates.size >= 2) break;
+        if (tier === 'expanded' && cleanCount >= 3) break;
       }
     }
 
-    candidates.sort((a, b) => (isBetterResult(a.validation, b.validation, a.music, b.music) ? -1 : 1));
-    return candidates;
+    return [...candidates.values()].sort(compareCandidates);
   };
 
   // === EXECUTE 3-TIER NEVER-FAIL CASCADE ===
@@ -244,7 +336,7 @@ export async function solveCounterpoint({
   // Pre-polish Top-1 strict candidate briefly (1 pass) before escalating on yellows so easily-fixed strict pieces don't waste time in Tier 1!
   const sp1VoiceIdsEarly = activeVoiceIds.filter(v => voiceRoles[v] === 'sp1');
   const sp4VoiceIdsEarly = activeVoiceIds.filter(v => voiceRoles[v] === 'sp4');
-  const yellowEscalateThreshold = effort === 'fast' ? 4 : 3;
+  const yellowEscalateThreshold = isFast ? 4 : 3;
   if (allCandidates.length > 0 && allCandidates[0].validation.redCount === 0 && allCandidates[0].validation.yellowCount >= yellowEscalateThreshold && (floridVoiceIds.length > 0 || sp1VoiceIdsEarly.length > 0 || sp4VoiceIdsEarly.length > 0)) {
     const quickPol = await polishWithLNS({
       piece: allCandidates[0].piece,
@@ -275,8 +367,7 @@ export async function solveCounterpoint({
     const expCands = await runTier('expanded', 45, 28);
     if (expCands.length > 0) {
       const prevBest = allCandidates[0] || null;
-      allCandidates = [...expCands, ...allCandidates];
-      allCandidates.sort((a, b) => (isBetterResult(a.validation, b.validation, a.music, b.music) ? -1 : 1));
+      allCandidates = [...allCandidates, ...expCands].sort(compareCandidates);
       if (!prevBest || allCandidates[0] !== prevBest) usedTier = 'expanded';
     }
   }
@@ -298,7 +389,7 @@ export async function solveCounterpoint({
       if (altCands.length === 0 || altCands[0].validation.redCount > 0) {
         const altExp = await runTier('expanded', 56, 12, false);
         if (altExp.length > 0) {
-          altCands = [...altExp, ...altCands].sort((a, b) => (isBetterResult(a.validation, b.validation, a.music, b.music) ? -1 : 1));
+          altCands = [...altCands, ...altExp].sort(compareCandidates);
           altTier = altCands[0].tier || 'expanded';
         }
       }
@@ -332,15 +423,25 @@ export async function solveCounterpoint({
     usedTier = 'best_effort';
   }
 
+  const feedbackPenalty = makeFeedbackPenalty(allCandidates[0]);
+  if (feedbackPenalty) {
+    const seed = allCandidates[0].piece;
+    keyCtx = seed.keyCtx;
+    effectiveCf = seed.voices[cantusVoiceId].notes.map(note => note.pitch);
+    effectiveShift = effectiveCf[0] - cantusPitches[0];
+    const feedback = await runTier('expanded', 72, 6, false, feedbackPenalty);
+    allCandidates = [...allCandidates, ...feedback].sort(compareCandidates);
+  }
+
   // === STAGE 3: MULTI-PASS LNS GLOBAL POLISHING ON TOP CANDIDATES ===
   let best = allCandidates[0];
   const sp1VoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'sp1');
   const sp4VoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'sp4');
 
   if (floridVoiceIds.length > 0 || sp1VoiceIds.length > 0 || sp4VoiceIds.length > 0) {
-    const polishCount = effort === 'fast' ? 1 : (effort === 'thorough' ? Math.min(3, allCandidates.length) : Math.min(2, allCandidates.length));
-    const lnsPasses = effort === 'fast' ? 2 : (effort === 'thorough' ? 4 : 3);
-    const totalBudgetMs = effort === 'fast' ? 850 : (effort === 'thorough' ? 4200 : 2100);
+    const polishCount = Math.min(allCandidates.length, isFast ? 1 : isThorough ? 3 : 2);
+    const lnsPasses = isFast ? 2 : isThorough ? 4 : 3;
+    const totalBudgetMs = isFast ? 850 : isThorough ? 4200 : 2100;
     const lnsDeadline = Date.now() + totalBudgetMs;
 
     for (let cIdx = 0; cIdx < polishCount; cIdx++) {
@@ -364,7 +465,7 @@ export async function solveCounterpoint({
         music: cand.music,
         skeleton: cand.skeleton,
         measures,
-        keyCtx,
+        keyCtx: cand.piece.keyCtx,
         voiceRoles,
         activeVoiceIds,
         floridVoiceIds,
@@ -372,8 +473,8 @@ export async function solveCounterpoint({
         sp4VoiceIds,
         entrySteps,
         maxPasses: lnsPasses,
-        enableCoupledPass: effort !== 'fast' && floridVoiceIds.length >= 2,
-        isThorough: effort === 'thorough',
+        enableCoupledPass: !isFast && floridVoiceIds.length >= 2,
+        isThorough,
         deadlineMs: Math.min(lnsDeadline, candDeadline),
         shouldCancel,
         preview,
@@ -393,7 +494,7 @@ export async function solveCounterpoint({
     validation: best.validation,
     musicalityPenalty: best.music,
     fallbackTier: best.tier || usedTier,
-    keyCtx,
+    keyCtx: best.piece.keyCtx,
     cantusTranspositionSemitones: effectiveShift,
     elapsedMs,
   };
@@ -408,6 +509,24 @@ function assemblePieceFromVoices(measures, keyCtx, voiceRoles, harmonies, notesB
   return buildPiece({ measures, keyCtx, voices, harmonies });
 }
 
+const intervalLookups = new WeakMap();
+
+function getIntervalLookup(keyCtx) {
+  let lookup = intervalLookups.get(keyCtx);
+  if (!lookup) {
+    const cache = new Array(128 * 128);
+    lookup = (a, b) => {
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || a >= 128 || b < 0 || b >= 128) {
+        return analyzeInterval(a, b, keyCtx);
+      }
+      const offset = a * 128 + b;
+      return cache[offset] ?? (cache[offset] = analyzeInterval(a, b, keyCtx));
+    };
+    intervalLookups.set(keyCtx, lookup);
+  }
+  return lookup;
+}
+
 /**
  * STAGE 2b: Solves all `floridVoiceIds` (`sp2` / `sp3`) over a given `StructuralSkeleton`.
  */
@@ -420,6 +539,7 @@ function solveFloridForSkeleton({
   floridVoiceIds,
   entrySteps,
   beamWidth = 85,
+  validateTopK = 45,
   allowSoftFallback = false,
   isBestEffort = false,
   preview = null,
@@ -429,6 +549,15 @@ function solveFloridForSkeleton({
   const botVoiceId = activeVoiceIds[activeVoiceIds.length - 1];
   const numVoices = activeVoiceIds.length;
   const rangeMargin = isBestEffort ? 5 : 0;
+  const intervalBetween = getIntervalLookup(keyCtx);
+  // Own the scratch buffers for this search. Only snapshots enter the beam.
+  const scratch = {
+    pitchAt: Array.from({ length: 5 }, () => [null, null, null, null]),
+    onsetAt: Array.from({ length: 5 }, () => [false, false, false, false]),
+    chordToneAt: Array.from({ length: 5 }, () => [true, true, true, true]),
+    sounding: [],
+    perfUpdates: {},
+  };
 
   const fixedPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skeleton.harmonies, skeleton.fixedVoiceNotes);
 
@@ -499,6 +628,16 @@ function solveFloridForSkeleton({
     const isFirstBar = m === 0;
     const isNextLast = (m + 1) === (measures - 1);
 
+    for (let k = 0; k < 5; k++) {
+      const hChord = k < 4 ? chord : nextChord;
+      for (const id of fixedVoiceIds) {
+        const step = fixedPiece.voices[id].atStep[mStart + k];
+        scratch.pitchAt[k][id] = step?.pitch ?? null;
+        scratch.onsetAt[k][id] = step?.isOnset ?? false;
+        scratch.chordToneAt[k][id] = step ? hChord.pcsSet.has(mod12(step.pitch)) : true;
+      }
+    }
+
     const figCache = new Map();
     const getForbiddenBeat2Pcs = (vId) => {
       if (voiceRoles[vId] !== 'sp3' || m === 0) return null;
@@ -528,6 +667,7 @@ function solveFloridForSkeleton({
         pStart,
         pNext,
         entryStep: entrySteps[vId],
+        allowLateSp3Entry: m === 0 && voiceRoles[vId] === 'sp3' && canDelaySp3Opening(entrySteps, vId),
         keyCtx,
         isLowestVoice: vId === botVoiceId,
         forbiddenBeat2Pcs: getForbiddenBeat2Pcs(vId),
@@ -637,6 +777,14 @@ function solveFloridForSkeleton({
         } else {
           perVoiceChoices[vId] = choices.slice(0, cap);
         }
+        if (m === 0 && voiceRoles[vId] === 'sp3' && canDelaySp3Opening(entrySteps, vId)) {
+          const shortlist = perVoiceChoices[vId];
+          const firstStep = shortlist[0].fig.spans[0]?.startStep;
+          if (shortlist.every(choice => choice.fig.spans[0]?.startStep === firstStep)) {
+            const alternate = choices.find(choice => choice.fig.spans[0]?.startStep !== firstStep);
+            if (alternate) shortlist[shortlist.length - 1] = alternate;
+          }
+        }
       }
 
       if (deadEnd) continue;
@@ -655,7 +803,6 @@ function solveFloridForSkeleton({
             state: st,
             picked,
             floridVoiceIds,
-            fixedVoiceIds,
             fixedPiece,
             activeVoiceIds,
             voiceRoles,
@@ -663,6 +810,8 @@ function solveFloridForSkeleton({
             botVoiceId,
             numVoices,
             keyCtx,
+            intervalBetween,
+            scratch,
             allowSoftFallback,
             isBestEffort,
           });
@@ -737,7 +886,7 @@ function solveFloridForSkeleton({
   let bestMusic = Infinity;
   const lastBarStart = (measures - 1) * 4;
 
-  for (const st of beam.slice(0, 10)) {
+  for (const st of beam.slice(0, validateTopK)) {
     const notesByVoice = { ...skeleton.fixedVoiceNotes };
     for (const vId of floridVoiceIds) {
       notesByVoice[vId] = st.spansByVoice[vId].concat([
@@ -754,7 +903,7 @@ function solveFloridForSkeleton({
     }
   }
 
-  return bestPiece;
+  return bestPiece && { piece: bestPiece, validation: bestVal, music: bestMusic };
 }
 
 function checkFigureAgainstFixedVoices({
@@ -783,8 +932,8 @@ function checkFigureAgainstFixedVoices({
     const p = fig.pitchesByBeat[b];
     if (p === null) continue;
 
-    const isFigOnset = fig.spans.some(sp => sp.startStep === s);
-    const pIsChordTone = chord.pcsSet.has(mod12(p));
+    const isFigOnset = (fig.onsetMask & (1 << b)) !== 0;
+    const pIsChordTone = (fig.ctMask & (1 << b)) !== 0;
 
     let isLowestHere = true;
     for (const fId of fixedVoiceIds) {
@@ -979,7 +1128,6 @@ function checkAndScoreCrossBarHistory(
   allowSoftFallback,
   isBestEffort = false
 ) {
-  void vId;
   const addedPitches = newSpans.map(sp => sp.pitch);
   if (addedPitches.length === 0) {
     return { ok: true, cost: 0, newHist: prevHist, maxPitch: prevMaxPitch, maxCount: prevMaxCount };
@@ -987,6 +1135,7 @@ function checkAndScoreCrossBarHistory(
 
   const fullCheck = [...prevHist, ...addedPitches, ...(pNext !== null ? [pNext] : [])];
   let cost = 0;
+  if (m === 0) cost += openingHighNoteCost(vId, Math.max(...addedPitches));
 
   // 1. §32Da Hard reject 5 consecutive notes within <= 2 semitones
   for (let i = Math.max(0, prevHist.length - 4); i + 5 <= fullCheck.length; i++) {
@@ -1210,6 +1359,24 @@ function checkAndScoreCrossBarHistory(
     }
   }
 
+  if (role === 'sp3') {
+    const boundary = prevHist.length;
+    // Include the incoming boundary once its two new notes are known, or the
+    // outgoing boundary when the next downbeat completes the pattern.
+    for (let i = Math.max(0, boundary - 1); i + 2 < fullCheck.length; i++) {
+      if (i !== boundary - 1 && i + 2 !== boundary + addedPitches.length) continue;
+      const step = Math.abs(fullCheck[i + 1] - fullCheck[i]);
+      if (fullCheck[i] === fullCheck[i + 2] && step >= 1 && step <= 2) cost += 24;
+    }
+    for (let i = Math.max(0, boundary - 3); i + 4 < fullCheck.length; i++) {
+      const d1 = Math.sign(fullCheck[i + 1] - fullCheck[i]);
+      const d2 = Math.sign(fullCheck[i + 2] - fullCheck[i + 1]);
+      const d3 = Math.sign(fullCheck[i + 3] - fullCheck[i + 2]);
+      const d4 = Math.sign(fullCheck[i + 4] - fullCheck[i + 3]);
+      if (d1 !== 0 && d2 === -d1 && d3 === -d2 && d4 === -d3) cost += 36;
+    }
+  }
+
   // Anti-cloning: penalize repeating an identical florid measure from ANY earlier measure in the piece!
   if (addedPitches.length >= 2 && prevSpans && prevSpans.length >= addedPitches.length) {
     for (let pm = 0; pm < m; pm++) {
@@ -1372,7 +1539,6 @@ function checkAndScoreMeasureCoupling({
   state,
   picked,
   floridVoiceIds,
-  fixedVoiceIds,
   fixedPiece,
   activeVoiceIds,
   voiceRoles,
@@ -1380,6 +1546,8 @@ function checkAndScoreMeasureCoupling({
   botVoiceId,
   numVoices,
   keyCtx,
+  intervalBetween,
+  scratch,
   allowSoftFallback,
   isBestEffort = false,
 }) {
@@ -1389,45 +1557,27 @@ function checkAndScoreMeasureCoupling({
     cost += pts;
     return false;
   };
-  const nextLastPerf = { ...state.lastPerf };
   let disbalRun = state.disbalRun || 0;
 
-  const pitchAt = Array.from({ length: 5 }, () => ({ 0: null, 1: null, 2: null, 3: null }));
-  const onsetAt = Array.from({ length: 5 }, () => ({ 0: false, 1: false, 2: false, 3: false }));
-  const chordToneAt = Array.from({ length: 5 }, () => ({ 0: true, 1: true, 2: true, 3: true }));
-
-  for (let k = 0; k < 5; k++) {
-    const s = mStart + k;
-    const hChord = k < 4 ? chord : nextChord;
-
-    for (const fId of fixedVoiceIds) {
-      const fSt = fixedPiece.voices[fId].atStep[s];
-      if (fSt) {
-        pitchAt[k][fId] = fSt.pitch;
-        onsetAt[k][fId] = fSt.isOnset;
-        chordToneAt[k][fId] = hChord.pcsSet.has(mod12(fSt.pitch));
-      }
+  const { pitchAt, onsetAt, chordToneAt, sounding, perfUpdates } = scratch;
+  for (const vId of floridVoiceIds) {
+    const { fig, pNext } = picked[vId];
+    for (let k = 0; k < 4; k++) {
+      pitchAt[k][vId] = fig.pitchesByBeat[k];
+      onsetAt[k][vId] = (fig.onsetMask & (1 << k)) !== 0;
+      chordToneAt[k][vId] = (fig.ctMask & (1 << k)) !== 0;
     }
-    for (const vId of floridVoiceIds) {
-      const ch = picked[vId];
-      if (k < 4) {
-        const p = ch.fig.pitchesByBeat[k];
-        pitchAt[k][vId] = p;
-        onsetAt[k][vId] = ch.fig.spans.some(sp => sp.startStep === s);
-        chordToneAt[k][vId] = p !== null && hChord.pcsSet.has(mod12(p));
-      } else {
-        pitchAt[k][vId] = ch.pNext;
-        onsetAt[k][vId] = ch.pNext !== null;
-        chordToneAt[k][vId] = ch.pNext !== null && hChord.pcsSet.has(mod12(ch.pNext));
-      }
-    }
+    pitchAt[4][vId] = pNext;
+    onsetAt[4][vId] = pNext !== null;
+    chordToneAt[4][vId] = pNext !== null && nextChord.pcsSet.has(mod12(pNext));
   }
 
   for (let k = 0; k < 5; k++) {
     const s = mStart + k;
     const isBeat1 = k === 0 || k === 4;
     const hChord = k < 4 ? chord : nextChord;
-    const sounding = activeVoiceIds.filter(v => pitchAt[k][v] !== null);
+    sounding.length = 0;
+    for (const id of activeVoiceIds) if (pitchAt[k][id] !== null) sounding.push(id);
     if (sounding.length < 2) continue;
 
     let lowestV = sounding[0];
@@ -1461,7 +1611,7 @@ function checkAndScoreMeasureCoupling({
       // Choral spacing check on beat 1 of `m+1`
       for (let idx = 0; idx < activeVoiceIds.length - 1; idx++) {
         const u = activeVoiceIds[idx], l = activeVoiceIds[idx + 1];
-        if (l === 3 && activeVoiceIds.length >= 3) continue;
+        if (!isAdjacentUpperPair(u, l)) continue;
         if (pitchAt[4][u] != null && pitchAt[4][l] != null) {
           const gap = pitchAt[4][u] - pitchAt[4][l];
           if (gap > 12) cost += 54 + (gap - 12) * 14;
@@ -1474,7 +1624,7 @@ function checkAndScoreMeasureCoupling({
     if (k < 4) {
       for (let idx = 0; idx < activeVoiceIds.length - 1; idx++) {
         const u = activeVoiceIds[idx], l = activeVoiceIds[idx + 1];
-        if (l === 3 && activeVoiceIds.length >= 3) continue;
+        if (!isAdjacentUpperPair(u, l)) continue;
         if (pitchAt[k][u] != null && pitchAt[k][l] != null) {
           const gap = pitchAt[k][u] - pitchAt[k][l];
           if (gap > 12) cost += 22 + (gap - 12) * 6;
@@ -1561,6 +1711,7 @@ function checkAndScoreMeasureCoupling({
     }
 
     if (k === 3 && m === measures - 2 && keyCtx.hasLeadingTone) {
+      cost += cadenceLeadingToneCost(keyCtx, activeVoiceIds, botVoiceId, pitchAt[3], pitchAt[4]);
       let hasAnyLTInBar = false;
       for (let b = 0; b < 4; b++) {
         for (const v of activeVoiceIds) {
@@ -1726,7 +1877,7 @@ function checkAndScoreMeasureCoupling({
 
       const pairKey = `${uId}-${lId}`;
       const isOuter = uId === topVoiceId && lId === botVoiceId;
-      const prevPerf = nextLastPerf[pairKey];
+      const prevPerf = state.lastPerf[pairKey];
       let perfInfo = prevPerf
         ? {
           recentP5: prevPerf.recentP5 ? [...prevPerf.recentP5] : [],
@@ -1782,12 +1933,12 @@ function checkAndScoreMeasureCoupling({
 
             const prevP8 = prevMod === 0;
             const currP8 = currMod === 0;
-            const prevP5 = prevMod === 7 && analyzeInterval(Math.min(prevU, prevL), Math.max(prevU, prevL), keyCtx).simpleGeneric === 5;
-            const currP5 = currMod === 7 && analyzeInterval(Math.min(currU, currL), Math.max(currU, currL), keyCtx).simpleGeneric === 5;
-            const prevD5 = prevMod === 6 && analyzeInterval(Math.min(prevU, prevL), Math.max(prevU, prevL), keyCtx).simpleGeneric === 5;
+            const prevP5 = prevMod === 7 && intervalBetween(Math.min(prevU, prevL), Math.max(prevU, prevL)).simpleGeneric === 5;
+            const currP5 = currMod === 7 && intervalBetween(Math.min(currU, currL), Math.max(currU, currL)).simpleGeneric === 5;
+            const prevD5 = prevMod === 6 && intervalBetween(Math.min(prevU, prevL), Math.max(prevU, prevL)).simpleGeneric === 5;
 
             if (((prevP8 && currP8) || (prevP5 && currP5) || (prevD5 && currP5)) && rejectOrPen(10000)) return null;
-            if (numVoices === 2 && prevP5 && currMod === 6 && analyzeInterval(Math.min(currU, currL), Math.max(currU, currL), keyCtx).simpleGeneric === 5 && rejectOrPen(10000)) return null;
+            if (numVoices === 2 && prevP5 && currMod === 6 && intervalBetween(Math.min(currU, currL), Math.max(currU, currL)).simpleGeneric === 5 && rejectOrPen(10000)) return null;
 
             if ((prevDiff === 1 || prevDiff === 2) && (currDiff === 1 || currDiff === 2)) {
               if (currDiff === 1 && rejectOrPen(10000)) return null;
@@ -1830,10 +1981,10 @@ function checkAndScoreMeasureCoupling({
 
             // §43 Separated 5ths/8ves: check ALL recent P5/P8 intervals ending within < 4 quarters (matching validator §43A-C & double-oblique!)
             const uPassCurr = floridVoiceIds.includes(uId)
-              ? isFloridUpbeatPassingCT(picked[uId].fig.spans, picked[uId].pNext, s, keyCtx)
+              ? isFloridUpbeatPassingCT(picked[uId].fig.spans, picked[uId].pNext, s, intervalBetween)
               : false;
             const lPassCurr = floridVoiceIds.includes(lId)
-              ? isFloridUpbeatPassingCT(picked[lId].fig.spans, picked[lId].pNext, s, keyCtx)
+              ? isFloridUpbeatPassingCT(picked[lId].fig.spans, picked[lId].pNext, s, intervalBetween)
               : false;
             const checkSeparatedPerf = (recentList) => {
               for (const e of recentList) {
@@ -1874,13 +2025,13 @@ function checkAndScoreMeasureCoupling({
         if (k < 4 && (prevU === null || prevL === null || pitchPairChanged)) {
           const diffMod = mod12(Math.abs(currU - currL));
           perfInfo.curIsP8 = (diffMod === 0);
-          perfInfo.curIsP5 = (diffMod === 7 && analyzeInterval(Math.min(currU, currL), Math.max(currU, currL), keyCtx).simpleGeneric === 5);
+          perfInfo.curIsP5 = (diffMod === 7 && intervalBetween(Math.min(currU, currL), Math.max(currU, currL)).simpleGeneric === 5);
           perfInfo.curStart = s;
           perfInfo.curU = currU;
           perfInfo.curL = currL;
           perfInfo.curHasNct = !chordToneAt[k][uId] || !chordToneAt[k][lId];
-          perfInfo.curHasPassCT = (floridVoiceIds.includes(uId) && isFloridUpbeatPassingCT(picked[uId].fig.spans, picked[uId].pNext, s, keyCtx))
-            || (floridVoiceIds.includes(lId) && isFloridUpbeatPassingCT(picked[lId].fig.spans, picked[lId].pNext, s, keyCtx));
+          perfInfo.curHasPassCT = (floridVoiceIds.includes(uId) && isFloridUpbeatPassingCT(picked[uId].fig.spans, picked[uId].pNext, s, intervalBetween))
+            || (floridVoiceIds.includes(lId) && isFloridUpbeatPassingCT(picked[lId].fig.spans, picked[lId].pNext, s, intervalBetween));
           perfInfo.curUOnset = onsetAt[k][uId];
           perfInfo.curLOnset = onsetAt[k][lId];
         }
@@ -1888,7 +2039,7 @@ function checkAndScoreMeasureCoupling({
 
       perfInfo.recentP5 = perfInfo.recentP5.filter(e => ((mStart + 4) - e.end) < 4);
       perfInfo.recentP8 = perfInfo.recentP8.filter(e => ((mStart + 4) - e.end) < 4);
-      nextLastPerf[pairKey] = perfInfo;
+      perfUpdates[pairKey] = perfInfo;
     }
   }
 
@@ -1910,7 +2061,12 @@ function checkAndScoreMeasureCoupling({
   }
 
   void allowSoftFallback;
-  return { cost, nextLastPerf, endStepPitches: pitchAt[3], nextDisbalRun: disbalRun };
+  return {
+    cost,
+    nextLastPerf: { ...state.lastPerf, ...perfUpdates },
+    endStepPitches: pitchAt[3].slice(),
+    nextDisbalRun: disbalRun,
+  };
 }
 
 function pruneFloridBeam(sortedBeam, maxKeep, floridVoiceIds) {
@@ -1982,6 +2138,14 @@ async function polishWithLNS({
   let bestMusic = music;
   let curHarmonies = [...skeleton.harmonies];
   const botVoiceId = activeVoiceIds[activeVoiceIds.length - 1];
+  const getFigures = options => {
+    const figures = generateVoiceMeasureFigures({
+      ...options,
+      allowLateSp3Entry: options.m === 0 && options.role === 'sp3' && canDelaySp3Opening(entrySteps, options.vId),
+    });
+    if (options.m === 0 && options.role === 'sp3') figures.sort((a, b) => a.localCost - b.localCost);
+    return figures;
+  };
 
   if (measures < 3) return { piece: bestPiece, validation: bestVal, music: bestMusic };
 
@@ -2145,7 +2309,7 @@ async function polishWithLNS({
         const finPool = getPitchesInRangeWithFallback(vId, chFin.pcsSet, 0)
           .filter(p => (vId !== botVoiceId || mod12(p) === chFin.bassPc) && Math.abs(p - pStartPen) <= 10);
         for (const altFin of finPool) {
-          const figsPen = generateVoiceMeasureFigures({
+          const figsPen = getFigures({
             vId, role, m: mPen, measures, chord: chPen, nextChord: chFin,
             pStart: pStartPen, pNext: altFin, entryStep: entrySteps[vId], keyCtx,
             isLowestVoice: vId === botVoiceId,
@@ -2175,11 +2339,11 @@ async function polishWithLNS({
             for (const altFin of tonicFinals) {
               for (const altPen of penPool) {
                 if (Math.abs(altFin - altPen) > 9) continue;
-                const fAnteList = generateVoiceMeasureFigures({
+                const fAnteList = getFigures({
                   vId, role, m: mAnte, measures, chord: chAnte, nextChord: chPen,
                   pStart: pStartAnte, pNext: altPen, entryStep: entrySteps[vId], keyCtx, isLowestVoice: vId === botVoiceId,
                 }).slice(0, 4);
-                const fPenList = generateVoiceMeasureFigures({
+                const fPenList = getFigures({
                   vId, role, m: mPen, measures, chord: chPen, nextChord: chFin,
                   pStart: altPen, pNext: altFin, entryStep: entrySteps[vId], keyCtx, isLowestVoice: vId === botVoiceId,
                 }).slice(0, 4);
@@ -2243,7 +2407,7 @@ async function polishWithLNS({
             return fSet.size > 0 ? fSet : null;
           };
           if (mA === mB) {
-            const figs = generateVoiceMeasureFigures({
+            const figs = getFigures({
               vId, role, m: mA, measures, chord: chordA, nextChord: chordAfter,
               pStart: pStartA, pNext: pEndAfter, entryStep: entrySteps[vId], keyCtx,
               isLowestVoice: vId === botVoiceId,
@@ -2252,33 +2416,37 @@ async function polishWithLNS({
             candidateSpanLists = figs.slice(0, isHot ? 20 : 12).map(f => f.spans);
           } else {
             const chordB = curHarmonies[mB].chord;
+            const midpoint = ((pStartA ?? pEndAfter) + pEndAfter) / 2;
             const midTargets = getPitchesInRangeWithFallback(vId, chordB.pcsSet, 0)
-              .filter(p => vId !== botVoiceId || mod12(p) === chordB.bassPc);
+              .filter(p => vId !== botVoiceId || mod12(p) === chordB.bassPc)
+              .sort((a, b) => Math.abs(a - midpoint) - Math.abs(b - midpoint));
 
             for (const pMid of midTargets) {
               if (pStartA !== null && Math.abs(pMid - pStartA) > 9) continue;
               if (Math.abs(pEndAfter - pMid) > 9) continue;
-              const figsA = generateVoiceMeasureFigures({
+              const figsA = getFigures({
                 vId, role, m: mA, measures, chord: chordA, nextChord: chordB,
                 pStart: pStartA, pNext: pMid, entryStep: entrySteps[vId], keyCtx,
                 isLowestVoice: vId === botVoiceId,
                 forbiddenBeat2Pcs: getLnsForb(mA),
-              }).slice(0, 5);
+              }).slice(0, 3);
               if (figsA.length === 0) continue;
-              const figsB = generateVoiceMeasureFigures({
+              const figsB = getFigures({
                 vId, role, m: mB, measures, chord: chordB, nextChord: chordAfter,
                 pStart: pMid, pNext: pEndAfter, entryStep: entrySteps[vId], keyCtx,
                 isLowestVoice: vId === botVoiceId,
                 forbiddenBeat2Pcs: getLnsForb(mB),
-              }).slice(0, 5);
+              }).slice(0, 3);
+              const combinations = [];
               for (const fA of figsA) {
                 for (const fB of figsB) {
-                  candidateSpanLists.push([...fA.spans, ...fB.spans]);
-                  if (candidateSpanLists.length >= 24) break;
+                  combinations.push({ spans: [...fA.spans, ...fB.spans], cost: fA.localCost + fB.localCost });
                 }
-                if (candidateSpanLists.length >= 24) break;
               }
-              if (candidateSpanLists.length >= 24) break;
+              combinations.sort((a, b) => a.cost - b.cost);
+              const remaining = Math.min(6, 48 - candidateSpanLists.length);
+              candidateSpanLists.push(...combinations.slice(0, remaining).map(candidate => candidate.spans));
+              if (candidateSpanLists.length >= 48) break;
             }
           }
 
@@ -2392,12 +2560,12 @@ async function polishWithLNS({
                 const p0 = (m - 1 === 0) ? null : (bestPiece.voices[vId].atStep[win0]?.pitch ?? null);
                 const p2 = bestPiece.voices[vId].atStep[win2]?.pitch ?? null;
                 if (p2 === null) { bridgeOk = false; break; }
-                const fPrev = generateVoiceMeasureFigures({
+                const fPrev = getFigures({
                   vId, role: r, m: m - 1, measures, chord: prevCh, nextChord: altCh,
                   pStart: p0, pNext: tup[vId], entryStep: entrySteps[vId], keyCtx, isLowestVoice: vId === botVoiceId,
                 }).slice(0, maxFigsPerVoice);
                 if (fPrev.length === 0) { bridgeOk = false; break; }
-                const fCurr = generateVoiceMeasureFigures({
+                const fCurr = getFigures({
                   vId, role: r, m, measures, chord: altCh, nextChord: nextCh,
                   pStart: tup[vId], pNext: p2, entryStep: entrySteps[vId], keyCtx, isLowestVoice: vId === botVoiceId,
                 }).slice(0, maxFigsPerVoice);
@@ -2456,8 +2624,8 @@ async function polishWithLNS({
         const pEndB = bestPiece.voices[vB].atStep[winEnd]?.pitch ?? null;
         if (pEndA === null || pEndB === null) continue;
 
-        const figsA = generateVoiceMeasureFigures({ vId: vA, role: voiceRoles[vA], m, measures, chord: chordM, nextChord: nextCh, pStart: pStartA, pNext: pEndA, entryStep: entrySteps[vA], keyCtx, isLowestVoice: vA === botVoiceId }).slice(0, 6);
-        const figsB = generateVoiceMeasureFigures({ vId: vB, role: voiceRoles[vB], m, measures, chord: chordM, nextChord: nextCh, pStart: pStartB, pNext: pEndB, entryStep: entrySteps[vB], keyCtx, isLowestVoice: vB === botVoiceId }).slice(0, 6);
+        const figsA = getFigures({ vId: vA, role: voiceRoles[vA], m, measures, chord: chordM, nextChord: nextCh, pStart: pStartA, pNext: pEndA, entryStep: entrySteps[vA], keyCtx, isLowestVoice: vA === botVoiceId }).slice(0, 6);
+        const figsB = getFigures({ vId: vB, role: voiceRoles[vB], m, measures, chord: chordM, nextChord: nextCh, pStart: pStartB, pNext: pEndB, entryStep: entrySteps[vB], keyCtx, isLowestVoice: vB === botVoiceId }).slice(0, 6);
 
         const prefA = bestPiece.voices[vA].notes.filter(sp => sp.endStep <= winStart);
         const suffA = bestPiece.voices[vA].notes.filter(sp => sp.startStep >= winEnd);
@@ -2541,7 +2709,7 @@ function isSpanSurroundedBySteps(spans, pNext, step) {
  * Exact Stage 2 mirror of validator's `isUpbeatPassingChordTone` for §43B:
  * quarter-note onset on upbeat, not tied across barline, surrounded by unidirectional steps.
  */
-function isFloridUpbeatPassingCT(spans, pNext, step, keyCtx) {
+function isFloridUpbeatPassingCT(spans, pNext, step, intervalBetween) {
   if (!spans || spans.length === 0) return false;
   const idx = spans.findIndex(sp => sp.startStep === step);
   if (idx <= 0) return false;
@@ -2550,8 +2718,8 @@ function isFloridUpbeatPassingCT(spans, pNext, step, keyCtx) {
   const prevP = spans[idx - 1].pitch;
   const nextP = (idx + 1 < spans.length) ? spans[idx + 1].pitch : pNext;
   if (prevP === null || nextP === null) return false;
-  const iv1 = analyzeInterval(prevP, sp.pitch, keyCtx);
-  const iv2 = analyzeInterval(sp.pitch, nextP, keyCtx);
+  const iv1 = intervalBetween(prevP, sp.pitch);
+  const iv2 = intervalBetween(sp.pitch, nextP);
   return iv1.genericInterval === 2 && iv2.genericInterval === 2
     && !iv1.isAugOrDim && !iv2.isAugOrDim
     && Math.sign(iv1.semiSigned) === Math.sign(iv2.semiSigned);

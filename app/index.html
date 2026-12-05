@@ -38,15 +38,14 @@
     h2 { font-size: 1.7rem; margin: 0; letter-spacing: -0.028em; }
     h3 { font-size: 1.4rem; margin: 0; }
     p { margin: 0; }
-    .subtitle, .muted, .field-label, .range-badge, .status-banner { color: var(--muted); }
-    .subtitle { font-size: 0.97rem; }
+    .muted, .field-label, .range-badge, .status-banner { color: var(--muted); }
     .workspace { display: grid; grid-template-columns: minmax(270px, 320px) minmax(0, 1fr); gap: 20px; align-items: start; }
     .card { min-width: 0; background: var(--paper); border: 1px solid var(--border); border-radius: 12px; padding: 22px; }
     .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 17px; }
     .settings h2 { margin-bottom: 17px; }
     .field-label { display: block; margin-bottom: 5px; font-size: 0.81rem; font-weight: 650; }
-    button, select, input { font: inherit; }
-    select, input[type="text"] {
+    button, select, input, textarea { font: inherit; }
+    select, input[type="text"], textarea {
       display: block;
       color: var(--ink);
       width: 100%;
@@ -114,6 +113,8 @@
     .input-options .row-split { align-items: end; }
     #cfParsedInfo { margin-top: 5px; font-size: 0.77rem; }
     #cfFileInput { max-width: 100%; font-size: 0.78rem; }
+    #melodyFileInput { max-width: 100%; font-size: 0.78rem; }
+    #melodyTextInput { resize: vertical; }
     .run-row { justify-content: space-between; align-items: end; border-top: 1px solid var(--border); margin-top: 14px; padding-top: 15px; }
     .effort-field { width: min(100%, 200px); }
     .preview-option { margin: 0 0 10px; }
@@ -189,7 +190,6 @@
   <main class="wrap">
     <header class="page-header">
       <h1>Kontrapunkt</h1>
-      <p class="subtitle">Spezies 1–5 für zwei bis vier Stimmen · Artinfuser-Regelwerk</p>
     </header>
     <div class="workspace">
       <section class="card settings" aria-labelledby="settingsTitle">
@@ -230,18 +230,26 @@
         </div>
         <label class="check-row">
           <input type="checkbox" id="autoTransposeCheck" checked>
-          <span>Cantus automatisch in die Stimmlage transponieren</span>
+          <span>Vorgabe automatisch in die Stimmlage transponieren</span>
         </label>
       </section>
 
       <section class="card" aria-labelledby="cantusTitle">
         <div class="section-heading">
-          <h2 id="cantusTitle">Cantus Firmus</h2>
+          <h2 id="cantusTitle">Melodie eingeben</h2>
           <div class="preset-field">
+            <label class="field-label" for="inputKindSelect">Vorgabe</label>
+            <select id="inputKindSelect">
+              <option value="cantus">Cantus Firmus</option>
+              <option value="melody">Floride Melodie</option>
+            </select>
+          </div>
+          <div class="preset-field" id="cantusPresets">
             <label class="field-label" for="cfPresetSelect">Beispielmelodie</label>
             <select id="cfPresetSelect"><option value="" disabled>Eigener Cantus</option></select>
           </div>
         </div>
+        <div id="cantusInputPanel">
         <div class="editor-toolbar">
           <div class="accidentals" role="group" aria-label="Vorzeichen für die Noteneingabe">
             <button type="button" class="btn-sm" data-accidental="-1" aria-label="Erniedrigen" aria-pressed="false" title="Erniedrigen">♭</button>
@@ -255,13 +263,12 @@
             <button type="button" class="btn-sm" id="cantusClear">Leeren</button>
           </div>
         </div>
-        <div class="notation-paper" id="cantusStaff" tabindex="0" role="group" aria-label="Cantus-Notensystem" aria-describedby="cantusHelp cantusKeys"></div>
+        <div class="notation-paper" id="cantusStaff" tabindex="0" role="group" aria-label="Cantus-Notensystem"></div>
         <div class="editor-footer">
-          <p class="muted" id="cantusHelp">Klicke ins Notensystem. Am Ende ist ein freier Takt für die nächste Note.</p>
           <output class="editor-status" id="cantusSelection" aria-live="polite"></output>
         </div>
         <details class="input-options">
-          <summary>Texteingabe, Dateiimport und Tastatur</summary>
+          <summary>Texteingabe und Dateiimport</summary>
           <div class="row-split">
             <div>
               <label class="field-label" for="cfTextInput">Noten als Text</label>
@@ -273,8 +280,21 @@
             </div>
           </div>
           <p class="muted" id="cfParsedInfo"></p>
-          <p class="muted" id="cantusKeys">Im Notensystem wählen ← und → den Takt, ↑ und ↓ die Tonhöhe. Enter setzt die Note. Entf löscht sie.</p>
         </details>
+        </div>
+        <div id="melodyInputPanel" hidden>
+          <label class="field-label" for="melodyTextInput">Noten und Rhythmus</label>
+          <textarea id="melodyTextInput" rows="3" spellcheck="false" aria-describedby="melodySyntax melodyParsedInfo">C5:Q. D5:E E5:H | F5:H. E5:E D5:E | C5:W | D5:W | C5:W</textarea>
+          <p class="muted" id="melodySyntax">Takte mit | trennen. W, H, Q und E stehen für Ganze, Halbe, Viertel und Achtel. Ein Punkt verlängert die Note, R setzt eine Pause, ~ bindet zum nächsten Ton.</p>
+          <div class="row-split">
+            <div>
+              <label class="field-label" for="melodyFileInput">Einstimmiges MusicXML oder Text</label>
+              <input type="file" id="melodyFileInput" accept=".xml,.musicxml,.txt">
+            </div>
+            <label class="check-row"><input type="checkbox" id="halfBarHarmonyCheck"> Auch außerhalb der Penultima zwei Harmonien pro Takt zulassen</label>
+          </div>
+          <p class="muted" id="melodyParsedInfo" aria-live="polite"></p>
+        </div>
         <div class="run-row">
           <div class="effort-field">
             <label class="field-label" for="effortSelect">Optimierungstiefe</label>
@@ -282,6 +302,7 @@
               <option value="fast">Schnell</option>
               <option value="standard" selected>Standard</option>
               <option value="thorough">Gründlich</option>
+              <option value="deep">Gründlich+</option>
             </select>
           </div>
           <label class="check-row preview-option" id="livePreviewOption">
@@ -317,6 +338,7 @@
         <div class="btn-group">
           <button type="button" class="btn-sm btn-play" id="playBtn">▶ Anhören</button>
           <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stopp</button>
+          <button type="button" class="btn-sm" id="followPlaybackBtn" aria-pressed="false">Wiedergabe folgen</button>
           <input type="range" id="bpmSlider" min="56" max="152" value="96" aria-label="Tempo">
           <span class="muted" id="bpmLabel">96 BPM</span>
         </div>
@@ -329,6 +351,10 @@
       <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Stimmen bei der Wiedergabe"></div>
       <div class="notation-paper" id="scoreContainer"></div>
       <h3 class="rule-heading">Regelprüfung</h3>
+      <details class="input-options" id="melodyWarnings" hidden>
+        <summary id="melodyWarningSummary"></summary>
+        <ul id="melodyWarningList"></ul>
+      </details>
       <div class="rule-pills" role="group" aria-label="Regelhinweise filtern">
         <button type="button" class="rule-pill rule-pill-btn severity-red" id="badgeRed" data-sev="red" aria-pressed="true"></button>
         <button type="button" class="rule-pill rule-pill-btn severity-yellow" id="badgeYellow" data-sev="yellow" aria-pressed="true"></button>

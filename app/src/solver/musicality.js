@@ -8,14 +8,31 @@
  *
  * Lower penalty = more musical, vocal, idiomatic Palestrina/Fux counterpoint.
  */
-import { STEPS_PER_MEASURE } from '../theory/constants.js';
+import { STEPS_PER_MEASURE, isAdjacentUpperPair } from '../theory/constants.js';
 import { mod12 } from '../theory/key.js';
+import { isChordToneAtStep } from '../validator/nct.js';
 import { pitchRegisterCost } from './entryPlan.js';
+
+export const GREEN_COST_WEIGHT = 14;
+
+export function cadenceLeadingToneCost(keyCtx, activeVoiceIds, botId, penultimatePitches, finalPitches) {
+  if (!keyCtx.hasLeadingTone) return 0;
+  let cost = 120;
+  for (const id of activeVoiceIds) {
+    const pitch = penultimatePitches[id];
+    if (pitch != null && mod12(pitch) === keyCtx.leadingTonePc && finalPitches[id] === pitch + 1) {
+      if (id !== botId) return -30;
+      cost = 0;
+    }
+  }
+  return cost;
+}
 
 export function computeMusicalityPenalty(piece, validation) {
   const { measures, activeVoiceIds, voices, harmonies, keyCtx } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
   const barSteps = STEPS_PER_MEASURE * quarter;
+  const totalSteps = measures * barSteps;
   let pen = 0;
 
   // 1. Harmonic progression & chord-color quality
@@ -48,9 +65,10 @@ export function computeMusicalityPenalty(piece, validation) {
   }
 
   // 2. Melodic singing quality per non-CF voice
+  const climaxesByMeasure = new Map();
   for (const vId of activeVoiceIds) {
     const track = voices[vId];
-    if (track.role === 'cantus') continue;
+    if (track.role === 'cantus' || track.role === 'melody') continue;
     const notes = track.notes;
     if (notes.length < 3) continue;
 
@@ -157,9 +175,19 @@ export function computeMusicalityPenalty(piece, validation) {
 
     // Reward single clear climax in every voice (matching G32_CLIMAX / Y32_MELODY)
     const hi = Math.max(...pitches);
-    const hiCount = pitches.filter(p => p === hi).length;
-    if (hiCount === 1) pen -= 16;
-    else pen += (hiCount - 1) * 28;
+    const climaxNotes = notes.filter(n => n.pitch === hi);
+    if (climaxNotes.length === 1) {
+      const step = climaxNotes[0].startStep;
+      const measure = Math.floor(step / barSteps);
+      const pos = step / totalSteps;
+      if ((measure <= 1 && pos < 0.22) || measure === measures - 1) pen += 55;
+      else pen -= pos >= 0.35 && pos <= 0.85 ? 28 : 16;
+      const previousClimaxes = climaxesByMeasure.get(measure) || 0;
+      pen += previousClimaxes * 28;
+      climaxesByMeasure.set(measure, previousClimaxes + 1);
+    } else {
+      pen += (climaxNotes.length - 1) * 28;
+    }
 
     // Discourage pitch hammering (single pitch dominating > 20% of a florid line)
     if ((track.role === 'sp2' || track.role === 'sp3' || track.role === 'sp5') && pitches.length >= 8) {
@@ -208,7 +236,6 @@ export function computeMusicalityPenalty(piece, validation) {
   // 3. Step-by-step choral voice spacing, vertical dissonance purity, beat-3 clarity & outer contrary motion
   const topId = activeVoiceIds[0];
   const botId = activeVoiceIds[activeVoiceIds.length - 1];
-  const totalSteps = measures * barSteps;
 
   for (let s = 0; s < totalSteps; s++) {
     const beat = (s % barSteps) / quarter;
@@ -224,7 +251,7 @@ export function computeMusicalityPenalty(piece, validation) {
       if (!uSt || !lSt) continue;
       if (lSt.pitch > uSt.pitch) {
         pen += ((l === botId) ? 240 : 48) / quarter; // Strongly avoid Tenor crossing below Bass!
-      } else if (!(l === 3 && activeVoiceIds.length >= 3)) {
+      } else if (isAdjacentUpperPair(u, l)) {
         const gap = uSt.pitch - lSt.pitch;
         if (gap > 12) pen += ((beat === 0 ? 34 : 16) + (gap - 12) * (beat === 0 ? 8 : 4)) / quarter;
       }
@@ -235,9 +262,9 @@ export function computeMusicalityPenalty(piece, validation) {
       let beat3Ncts = 0;
       for (const vId of activeVoiceIds) {
         const st = voices[vId].atStep[s];
-        if (!st || voices[vId].role === 'cantus') continue;
+        if (!st || voices[vId].role === 'cantus' || voices[vId].role === 'melody') continue;
         const info = validation?.nctMap?.get(vId)?.[st.noteIndex];
-        if (info && info.type !== 'chord') beat3Ncts++;
+        if (info && !isChordToneAtStep(info, s)) beat3Ncts++;
       }
       if (beat3Ncts >= 2) pen += 210;
     }
@@ -262,8 +289,8 @@ export function computeMusicalityPenalty(piece, validation) {
           const hi = Math.max(a.st.pitch, b.st.pitch);
           const rawDist = hi - lo;
           const semiMod = mod12(rawDist);
-          const aIsNct = a.info && a.info.type !== 'chord';
-          const bIsNct = b.info && b.info.type !== 'chord';
+          const aIsNct = a.info && !isChordToneAtStep(a.info, s);
+          const bIsNct = b.info && !isChordToneAtStep(b.info, s);
           const involvesBass = lo === lowest.st.pitch;
 
           // Unnecessary upbeat unisons (especially with Bass)
@@ -275,15 +302,15 @@ export function computeMusicalityPenalty(piece, validation) {
             pen += involvesBass ? (beat === 0 ? 360 : (beat === 2 ? 240 : 160)) : (beat === 2 ? 200 : 120);
           }
           // Two simultaneous non-chord tones grinding in a dissonance (2nd, 7th, 9th, tritone)
-          if (aIsNct && bIsNct && a.info.type !== 'suspension' && b.info.type !== 'suspension') {
+          const suspension = (aIsNct && a.info.type === 'suspension') || (bIsNct && b.info.type === 'suspension');
+          if (aIsNct && bIsNct && !suspension) {
             if (semiMod === 1 || semiMod === 2 || semiMod === 6 || semiMod === 10 || semiMod === 11) {
               pen += rawDist <= 2 ? 280 : 165;
             }
           }
           // Strong Beat-3 dissonance against Bass (4th/2nd/7th/9th)
           if (beat === 2 && involvesBass && (semiMod === 5 || semiMod === 1 || semiMod === 2 || semiMod === 10 || semiMod === 11)) {
-            const susPair = a.info?.type === 'suspension' || b.info?.type === 'suspension';
-            if (!susPair) pen += (voices[lowest.vId].role === 'sp4' ? 135 : 85);
+            if (!suspension) pen += (voices[lowest.vId].role === 'sp4' ? 135 : 85);
           }
         }
       }
@@ -306,6 +333,15 @@ export function computeMusicalityPenalty(piece, validation) {
 
   // 4. Bonus for clean tonic root in outer voices at end & full triads
   const lastStep = (measures - 1) * barSteps;
+  const cadentialPitches = [];
+  const finalPitches = [];
+  for (const id of activeVoiceIds) {
+    const atStep = voices[id].atStep;
+    cadentialPitches[id] = atStep[lastStep - quarter]?.pitch ?? null;
+    if (cadentialPitches[id] !== atStep[lastStep - 1]?.pitch) cadentialPitches[id] = null;
+    finalPitches[id] = atStep[lastStep]?.pitch ?? null;
+  }
+  pen += cadenceLeadingToneCost(keyCtx, activeVoiceIds, botId, cadentialPitches, finalPitches);
   if (voices[topId].atStep[lastStep] && mod12(voices[topId].atStep[lastStep].pitch) === keyCtx.root) pen -= 8;
   if (voices[botId].atStep[lastStep] && mod12(voices[botId].atStep[lastStep].pitch) === keyCtx.root) pen -= 8;
 

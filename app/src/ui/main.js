@@ -4,14 +4,17 @@
  */
 import { VOICE_NAMES_DE, VOCAL_RANGES } from '../theory/constants.js';
 import { pitchName, buildKeyContext } from '../theory/key.js';
+import { buildVoiceTrack } from '../theory/score.js';
 import {
   PRESET_CANTUS_FIRMI,
   parseTextCantus,
   parseABCCantus,
   parseMusicXMLCantus,
+  parseMusicXMLMelody,
   parseMidiBufferCantus,
+  parseTextMelody,
 } from '../io/parsers.js';
-import { exportMusicXML, exportMidiBytes } from '../io/musicxml.js';
+import { exportMusicXML, exportMidiBytes, sliceVoiceIntoMeasures } from '../io/musicxml.js';
 import { solveCounterpoint } from '../solver/solver.js';
 import { CounterpointAudioPlayer } from './audioPlayer.js';
 import { initCantusEditor } from './cantusEditor.js';
@@ -42,6 +45,7 @@ let cancelMainThread = false;
 let lastResult = null;
 let scoreView;
 let lastPlaybackStep = -1;
+let followPlayback = false;
 let focusedIssue = null;
 let pendingPreview = null;
 let previewAnimation = 0;
@@ -77,6 +81,10 @@ export function initApp() {
   const ensembleSelect = document.getElementById('ensemblePresetSelect');
   const noteInput = document.getElementById('cfTextInput');
   const fileInput = document.getElementById('cfFileInput');
+  const inputKind = document.getElementById('inputKindSelect');
+  const melodyInput = document.getElementById('melodyTextInput');
+  const melodyFile = document.getElementById('melodyFileInput');
+  const melodyPreview = document.getElementById('melodyParsedInfo');
   const modeSelect = document.getElementById('modeSelect');
   const tonicSelect = document.getElementById('tonicSelect');
   const effortSelect = document.getElementById('effortSelect');
@@ -84,6 +92,7 @@ export function initApp() {
   const solveBtn = document.getElementById('solveBtn');
   const playBtn = document.getElementById('playBtn');
   const stopAudioBtn = document.getElementById('stopAudioBtn');
+  const followPlaybackBtn = document.getElementById('followPlaybackBtn');
   const bpmSlider = document.getElementById('bpmSlider');
   const bpmLabel = document.getElementById('bpmLabel');
 
@@ -123,6 +132,55 @@ export function initApp() {
     return select;
   });
   let lastCantusVoice = 0;
+  let activeInputKind = inputKind.value;
+  const keySettings = new Map();
+
+  const updateMelodyPreview = () => {
+    try {
+      const { measures, notes } = parseTextMelody(melodyInput.value);
+      melodyPreview.textContent = `${measures} Takte · ${notes.length} Noten`;
+      melodyPreview.className = 'muted';
+    } catch (err) {
+      melodyPreview.textContent = err.message;
+      melodyPreview.className = 'status-error';
+    }
+  };
+  inputKind.addEventListener('change', () => {
+    keySettings.set(activeInputKind, { mode: modeSelect.value, tonic: tonicSelect.value });
+    activeInputKind = inputKind.value;
+    const settings = keySettings.get(activeInputKind);
+    modeSelect.value = settings?.mode ?? 'auto';
+    tonicSelect.value = settings?.tonic ?? 'auto';
+    const showMelody = inputKind.value === 'melody';
+    document.getElementById('melodyInputPanel').hidden = !showMelody;
+    document.getElementById('cantusInputPanel').hidden = showMelody;
+    document.getElementById('cantusPresets').hidden = showMelody;
+    voiceSelects.forEach(select => { select.querySelector('option[value="cantus"]').text = showMelody ? 'Vorgabemelodie' : 'Cantus Firmus'; });
+    updateVoiceRangeHints();
+    if (showMelody) updateMelodyPreview();
+  });
+  melodyInput.addEventListener('input', updateMelodyPreview);
+  melodyFile.addEventListener('change', async () => {
+    const file = melodyFile.files?.[0];
+    if (!file) return;
+    try {
+      const contents = await file.text();
+      if (melodyFile.files?.[0] !== file) return;
+      if (/\.(?:xml|musicxml)$/i.test(file.name)) {
+        melodyInput.value = formatMelodyText(parseMusicXMLMelody(contents));
+      } else {
+        parseTextMelody(contents);
+        melodyInput.value = contents;
+      }
+      modeSelect.value = 'auto';
+      tonicSelect.value = 'auto';
+      updateMelodyPreview();
+    } catch (err) {
+      setStatus(`Fehler beim Lesen der Datei: ${err.message}`, 'error');
+    } finally {
+      if (melodyFile.files?.[0] === file) melodyFile.value = '';
+    }
+  });
 
   // Smart mutual-exclusion when user assigns 'cantus' to any of Soprano / Alto / Tenor / Bass!
   voiceSelects.forEach((sel, vId) => {
@@ -210,7 +268,7 @@ export function initApp() {
       mutedVoices,
       onStepChange: (step) => {
         lastPlaybackStep = step;
-        scoreView?.setPlayback(step);
+        scoreView?.setPlayback(step, followPlayback);
       },
       onEnded: () => {
         playBtn.disabled = false;
@@ -223,6 +281,12 @@ export function initApp() {
     player.stop();
     playBtn.disabled = false;
     stopAudioBtn.disabled = true;
+  });
+
+  followPlaybackBtn.addEventListener('click', () => {
+    followPlayback = !followPlayback;
+    followPlaybackBtn.setAttribute('aria-pressed', String(followPlayback));
+    if (followPlayback) scoreView?.setPlayback(lastPlaybackStep, true);
   });
 
   document.getElementById('dlSatbBtn').addEventListener('click', () => {
@@ -244,9 +308,12 @@ export function initApp() {
       return;
     }
 
-    let cantusPitches;
+    let input;
     try {
-      cantusPitches = parseTextCantus(noteInput.value);
+      input = inputKind.value === 'melody' ? {
+        fixedMelody: parseTextMelody(melodyInput.value),
+        harmonicRhythm: document.getElementById('halfBarHarmonyCheck').checked ? 'half-bars' : 'strict',
+      } : { cantusPitches: parseTextCantus(noteInput.value) };
     } catch (err) {
       setStatus(err.message, 'error');
       return;
@@ -264,7 +331,7 @@ export function initApp() {
     playBtn.disabled = !lastResult;
     stopAudioBtn.disabled = true;
     const payload = {
-      cantusPitches,
+      ...input,
       voiceRoles,
       mode: modeSelect.value,
       tonic: tonicSelect.value === 'auto' ? 'auto' : parseInt(tonicSelect.value, 10),
@@ -301,6 +368,7 @@ export function initApp() {
 }
 
 function updateVoiceRangeHints() {
+  const melody = document.getElementById('inputKindSelect').value === 'melody';
   for (let v = 0; v < 4; v++) {
     const sel = document.getElementById(`voiceRole_${v}`);
     const badge = document.getElementById(`voiceBadge_${v}`);
@@ -308,9 +376,19 @@ function updateVoiceRangeHints() {
     const r = VOCAL_RANGES[v];
     const dummy = buildKeyContext(0, 'major');
     const rangeStr = `${pitchName(r.min, dummy)}–${pitchName(r.max, dummy)}`;
-    badge.textContent = sel.value === 'cantus' ? `C.F. (${rangeStr})` : rangeStr;
+    badge.textContent = sel.value === 'cantus' ? `${melody ? 'Melodie' : 'C.F.'} (${rangeStr})` : rangeStr;
     badge.className = sel.value === 'cantus' ? 'range-badge cf-active' : 'range-badge';
   }
+}
+
+function formatMelodyText({ notes, measures, stepsPerQuarter }) {
+  const track = buildVoiceTrack(0, 'melody', notes, measures, stepsPerQuarter);
+  const names = { whole: 'W', half: 'H', quarter: 'Q', eighth: 'E' };
+  const key = buildKeyContext(0, 'major');
+  return sliceVoiceIntoMeasures(track, measures).map(events => events.map(event => {
+    const pitch = event.isRest ? 'R' : pitchName(event.pitch, key);
+    return `${pitch}:${names[event.type]}${event.dot ? '.' : ''}${event.tieStart ? '~' : ''}`;
+  }).join(' ')).join(' | ');
 }
 
 function updateParsedPreview(customMsg = null) {
@@ -342,8 +420,7 @@ function startSolve(payload) {
   if (payload.livePreview) {
     document.getElementById('searchPreview').hidden = false;
     document.getElementById('searchPreviewCaption').textContent = 'Warte auf den ersten Zwischenstand …';
-    document.getElementById('resultSection').hidden = true;
-    setScoreLink('#searchPreview', 'Zur laufenden Suche');
+    setResultVisible(false);
   }
 
   if (worker) {
@@ -452,12 +529,9 @@ function updatePreviewControl() {
   document.getElementById('livePreviewOption').title = worker ? '' : 'Die Vorschau benötigt einen Browser-Worker.';
 }
 
-function setScoreLink(target, label) {
-  const link = document.getElementById('resultJump');
-  link.hidden = !target;
-  if (!target) return;
-  link.href = target;
-  link.textContent = label;
+function setResultVisible(visible) {
+  document.getElementById('resultSection').hidden = !visible;
+  document.getElementById('resultJump').hidden = !visible;
 }
 
 function clearSearchPreview() {
@@ -471,8 +545,7 @@ function clearSearchPreview() {
   const score = document.getElementById('searchPreviewScore');
   score.hidden = true;
   score.replaceChildren();
-  document.getElementById('resultSection').hidden = !lastResult;
-  setScoreLink(lastResult ? '#resultSection' : null, 'Zur Partitur');
+  setResultVisible(Boolean(lastResult));
 }
 
 function queueSearchPreview(frame) {
@@ -525,7 +598,7 @@ function selectIssue(issue, scrollTable = false) {
 function updateScore() {
   const { piece, validation } = lastResult;
   scoreView = renderScore(document.getElementById('scoreContainer'), piece, validation, issue => selectIssue(issue, true));
-  scoreView.setPlayback(lastPlaybackStep);
+  scoreView.setPlayback(lastPlaybackStep, followPlayback);
   scoreView.showIssue(focusedIssue, false);
 }
 
@@ -538,8 +611,9 @@ function presentResult(data) {
 
   const { piece, validation, cantusTranspositionSemitones, elapsedMs, fallbackTier } = data;
   const florid = piece.activeVoiceIds.some(id => piece.voices[id].role === 'sp5');
+  const melody = piece.activeVoiceIds.some(id => piece.voices[id].role === 'melody');
   const shiftTxt = cantusTranspositionSemitones !== 0
-    ? ` · Cantus ${cantusTranspositionSemitones > 0 ? '+' : '−'}${Math.abs(cantusTranspositionSemitones)} Halbtöne`
+    ? ` · ${melody ? 'Melodie' : 'Cantus'} ${cantusTranspositionSemitones > 0 ? '+' : '−'}${Math.abs(cantusTranspositionSemitones)} Halbtöne`
     : '';
 
   let summary;
@@ -568,10 +642,18 @@ function presentResult(data) {
       : 'Makelloses Ergebnis: 0 Rot, 0 Gelb, 0 Grün';
     bannerKind = 'success';
   }
+  const exceptions = validation.styleExceptions ?? [];
+  const inputWarnings = validation.inputWarnings ?? [];
+  if (exceptions.length) {
+    summary = `Freier Harmonierhythmus · ${exceptions.length} ${exceptions.length === 1 ? 'zusätzlicher Harmoniewechsel' : 'zusätzliche Harmoniewechsel'} · Rot ${validation.redCount} · Gelb ${validation.yellowCount}`;
+    bannerKind = 'warn';
+  } else if (inputWarnings.length && !validation.redCount) {
+    summary = `Begleitung · Rot 0 · Gelb ${validation.yellowCount} · ${inputWarnings.length} ${inputWarnings.length === 1 ? 'Hinweis' : 'Hinweise'} zur Vorgabe`;
+    bannerKind = 'warn';
+  }
   setStatus(`${summary} · ${(elapsedMs / 1000).toFixed(2)} s`, bannerKind);
 
-  document.getElementById('resultSection').hidden = false;
-  setScoreLink('#resultSection', 'Zur Partitur');
+  setResultVisible(true);
   document.getElementById('resultKey').textContent = `${piece.keyCtx.labelDe}${shiftTxt}`;
   document.getElementById('playBtn').disabled = false;
   document.getElementById('stopAudioBtn').disabled = true;
@@ -583,7 +665,7 @@ function presentResult(data) {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'btn-sm voice-chip';
-    chip.textContent = `${VOICE_NAMES_DE[vId]} · ${role === 'cantus' ? 'Cantus' : `Spezies ${role.slice(2)}`}`;
+    chip.textContent = `${VOICE_NAMES_DE[vId]} · ${role === 'cantus' ? 'Cantus' : role === 'melody' ? 'Vorgabe' : `Spezies ${role.slice(2)}`}`;
     chip.setAttribute('aria-pressed', 'true');
     chip.addEventListener('click', () => {
       if (mutedVoices.has(vId)) {
@@ -612,6 +694,18 @@ function presentResult(data) {
     document.getElementById(id)?.setAttribute('aria-pressed', 'true');
   }
   renderViolationTable(piece, validation);
+  renderMelodyWarnings(validation);
+}
+
+function renderMelodyWarnings({ inputWarnings = [], styleExceptions = [] }) {
+  const warnings = [...inputWarnings, ...styleExceptions];
+  document.getElementById('melodyWarnings').hidden = warnings.length === 0;
+  document.getElementById('melodyWarningSummary').textContent = `${warnings.length} ${warnings.length === 1 ? 'Hinweis' : 'Hinweise'} zur Vorgabe oder Harmonisierung`;
+  document.getElementById('melodyWarningList').replaceChildren(...warnings.map(warning => {
+    const item = document.createElement('li');
+    item.textContent = `${warning.location} · ${warning.detail}`;
+    return item;
+  }));
 }
 
 function formatViolationVoices(voices = []) {

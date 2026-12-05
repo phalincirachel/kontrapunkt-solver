@@ -87,7 +87,7 @@ export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures, stepsPer
  * @param {Array}  params.harmonies - Array of HarmonySpan { startStep, endStep, chord } on the same grid as notes
  * @param {number} params.stepsPerQuarter - 1 for the quarter grid, 2 for the eighth grid
  */
-export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQuarter = 1 }) {
+export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm }) {
   const totalSteps = measures * STEPS_PER_MEASURE * stepsPerQuarter;
   const voiceTracks = {};
   const activeVoiceIds = [];
@@ -116,6 +116,7 @@ export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQ
     measures,
     totalSteps,
     ...(stepsPerQuarter !== 1 ? { stepsPerQuarter } : {}),
+    ...(harmonicRhythm ? { harmonicRhythm } : {}),
     keyCtx,
     voices: voiceTracks,
     activeVoiceIds, // sorted top-to-bottom e.g. [0, 1, 2, 3] or [0, 2, 3]
@@ -131,6 +132,38 @@ export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQ
  * or optionally transposes diatonically when requested.
  */
 export function fitCantusToVoiceRange(pitches, targetVoiceId, allowTranspose = true, voiceRoles = null) {
+  return fitPitchesToVoiceRange(pitches, targetVoiceId, allowTranspose, voiceRoles);
+}
+
+/** Checks a monophonic melody before constructing any step-indexed tracks. Rests are gaps. */
+export function normalizeFixedMelody(melody) {
+  const { measures, stepsPerQuarter, notes } = melody ?? {};
+  if (!Number.isSafeInteger(measures) || measures < 3 || ![1, 2].includes(stepsPerQuarter)) {
+    throw new RangeError('Die Vorgabemelodie benötigt mindestens drei 4/4-Takte im Viertel- oder Achtelraster.');
+  }
+  if (!Array.isArray(notes) || !notes.length) throw new RangeError('Die Vorgabemelodie enthält keine Noten.');
+  const end = measures * STEPS_PER_MEASURE * stepsPerQuarter;
+  const sorted = notes.map(note => {
+    const { pitch, startStep, durationSteps } = note ?? {};
+    if (!Number.isInteger(pitch) || pitch < 0 || pitch > 127 || !Number.isSafeInteger(startStep) || startStep < 0
+      || !Number.isSafeInteger(durationSteps) || durationSteps < 1 || startStep + durationSteps > end) {
+      throw new RangeError('Ein Ton der Vorgabemelodie liegt außerhalb des Tonhöhen- oder Zeitrasters.');
+    }
+    return { pitch, startStep, durationSteps };
+  }).sort((a, b) => a.startStep - b.startStep);
+  if (sorted.some((note, i) => i > 0 && sorted[i - 1].startStep + sorted[i - 1].durationSteps > note.startStep)) {
+    throw new RangeError('Die Töne der Vorgabemelodie dürfen sich nicht überlappen.');
+  }
+  return { measures, stepsPerQuarter, notes: sorted };
+}
+
+export function fitMelodyToVoiceRange(notes, targetVoiceId, allowTranspose = true, voiceRoles = null) {
+  const { shiftSemitones, fitsStrictly } = fitPitchesToVoiceRange(notes.map(note => note.pitch), targetVoiceId,
+    allowTranspose, voiceRoles, notes.map(note => note.durationSteps));
+  return { notes: notes.map(note => ({ ...note, pitch: note.pitch + shiftSemitones })), shiftSemitones, fitsStrictly };
+}
+
+function fitPitchesToVoiceRange(pitches, targetVoiceId, allowTranspose, voiceRoles, durations = null) {
   const range = VOCAL_RANGES[targetVoiceId];
   if (!range || !pitches || pitches.length === 0) {
     return { pitches: [...(pitches || [])], shiftSemitones: 0, fitsStrictly: false };
@@ -160,10 +193,12 @@ export function fitCantusToVoiceRange(pitches, targetVoiceId, allowTranspose = t
   let bestShift = 0;
   let bestScore = Infinity;
   let bestFits = false;
+  const totalDuration = durations ? durations.reduce((sum, duration) => sum + duration, 0) : pitches.length;
 
   for (const shift of [-36, -24, -12, 0, 12, 24, 36]) {
     const lo = minP + shift;
     const hi = maxP + shift;
+    if (durations && (lo < 0 || hi > 127)) continue;
     const fits = lo >= range.min && hi <= range.max;
     const outPenalty = (lo < range.min ? (range.min - lo) * 100 : 0) + (hi > range.max ? (hi - range.max) * 100 : 0);
     // Avoid slamming CF onto the top/bottom 2 boundary semitones (§11 G11_EXTREME) or locking outer voices into
@@ -171,13 +206,14 @@ export function fitCantusToVoiceRange(pitches, targetVoiceId, allowTranspose = t
     let extremePen = (lo <= range.min + 1 ? 6 : 0) + (hi >= range.max - 1 ? 6 : 0);
     let highCount = 0;
     let lowCount = 0;
-    for (const p of pitches) {
-      const sp = p + shift;
-      if (sp > range.midMax) highCount++;
-      else if (sp <= range.lowMax) lowCount++;
+    for (const [i, pitch] of pitches.entries()) {
+      const sp = pitch + shift;
+      const duration = durations?.[i] ?? 1;
+      if (sp > range.midMax) highCount += duration;
+      else if (sp <= range.lowMax) lowCount += duration;
     }
-    const highShare = highCount / pitches.length;
-    const lowShare = lowCount / pitches.length;
+    const highShare = highCount / totalDuration;
+    const lowShare = lowCount / totalDuration;
     if (targetVoiceId === 0 && highShare > 0.4) extremePen += (highShare - 0.4) * 24;
     if (targetVoiceId === 3 && lowShare > 0.4) extremePen += (lowShare - 0.4) * 24;
     const centerDist = Math.abs((lo + hi) / 2 - targetCenter);

@@ -399,14 +399,45 @@ export function detectKey(pitches, forcedMode = 'auto', forcedRoot = null) {
     return buildKeyContext(0, 'major');
   }
 
-  if (forcedMode !== 'auto' && forcedRoot !== null && forcedRoot !== 'auto') {
-    return buildKeyContext(Number(forcedRoot), forcedMode);
-  }
-
-  const pcs = [...new Set(pitches.map(p => mod12(p)))];
   const startPc = mod12(pitches[0]);
   const endPc = mod12(pitches[pitches.length - 1]);
   const penultPc = pitches.length >= 2 ? mod12(pitches[pitches.length - 2]) : endPc;
+  return chooseKey(pitches.map(pitch => mod12(pitch)), null, startPc, penultPc, endPc, forcedMode, forcedRoot);
+}
+
+/** Sounding duration and metric position determine the evidence for a key. */
+export function detectKeyFromMelody(notes, measures, stepsPerQuarter, forcedMode = 'auto', forcedRoot = null) {
+  if (!notes.length) return detectKey([], forcedMode, forcedRoot);
+  const barSteps = 4 * stepsPerQuarter;
+  const pitchClasses = notes.map(note => mod12(note.pitch));
+  const weights = notes.map(note => note.durationSteps / stepsPerQuarter * (note.startStep % barSteps === 0 ? 1.5 : 1));
+  const endOf = note => note.startStep + note.durationSteps;
+  const structuralNote = (measure, preferBeatOne = false) => {
+    const start = measure * barSteps;
+    const end = start + barSteps;
+    let best;
+    let weight = 0;
+    for (const note of notes) {
+      const overlap = Math.min(end, endOf(note)) - Math.max(start, note.startStep);
+      if (overlap <= 0) continue;
+      const salience = overlap * (preferBeatOne && note.startStep <= start ? 1.5 : 1);
+      if (salience >= weight) { best = note; weight = salience; }
+    }
+    return best;
+  };
+  // An entry in the second half of bar one is treated as a pickup when bar two sounds.
+  const initialBar = notes[0].startStep >= barSteps / 2 && notes[0].startStep < barSteps ? 1 : 0;
+  const opening = structuralNote(initialBar, true) ?? notes[0];
+  const ending = structuralNote(measures - 1) ?? notes.at(-1);
+  const penultimate = structuralNote(measures - 2, true) ?? ending;
+  return chooseKey(pitchClasses, weights, mod12(opening.pitch), mod12(penultimate.pitch), mod12(ending.pitch), forcedMode, forcedRoot);
+}
+
+function chooseKey(pitchClasses, weights, startPc, penultPc, endPc, forcedMode, forcedRoot) {
+  if (forcedMode !== 'auto' && forcedRoot !== null && forcedRoot !== 'auto') {
+    return buildKeyContext(Number(forcedRoot), forcedMode);
+  }
+  const pcs = [...new Set(pitchClasses)];
 
   const candidateModes = forcedMode !== 'auto'
     ? [forcedMode]
@@ -424,14 +455,14 @@ export function detectKey(pitches, forcedMode = 'auto', forcedRoot = null) {
       const ctx = buildKeyContext(root, modeName);
       let score = 0;
 
-      for (const p of pitches) {
-        const pc = mod12(p);
+      for (const [i, pc] of pitchClasses.entries()) {
+        const weight = weights?.[i] ?? 1;
         if (ctx.baseScalePcs.includes(pc)) {
-          score += 10;
+          score += 10 * weight;
         } else if (modeName === 'melodic_minor' && (pc === ctx.raised6Pc || pc === ctx.raised7Pc)) {
-          score += 8;
+          score += 8 * weight;
         } else {
-          score -= 40;
+          score -= 40 * weight;
         }
       }
 
@@ -471,6 +502,16 @@ export function detectKey(pitches, forcedMode = 'auto', forcedRoot = null) {
   }
 
   return best || buildKeyContext(endPc, 'major');
+}
+
+/** Modulating sequences A–C listed under §57. */
+export function modulatingProgression(previous, next, keyCtx) {
+  if (next.quality !== 'major' || next.inversion !== 0) return null;
+  const rootPositionMajor = previous.quality === 'major' && previous.inversion === 0;
+  if (keyCtx.isMinor && rootPositionMajor && previous.rootDeg === 3 && next.rootDeg === 6) return 'A';
+  if (keyCtx.isMinor && rootPositionMajor && previous.rootDeg === 6 && next.rootDeg === 2) return 'B';
+  if ((keyCtx.isMinor || keyCtx.mode === 'aeolian') && previous.rootDeg === 1 && previous.quality === 'dim' && next.rootDeg === 2) return 'C';
+  return null;
 }
 
 /**

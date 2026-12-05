@@ -30,7 +30,7 @@ export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voic
       const dur = segEnd - segStart;
       const tieStop = span.startStep < mStart;
       const tieStart = span.endStep > mEnd;
-      emitNoteSegments(perMeasure[m], span, dur, tieStop, tieStart, quarter);
+      emitNoteSegments(perMeasure[m], span, segStart - mStart, dur, tieStop, tieStart, quarter);
       cursor = segEnd;
     }
 
@@ -43,18 +43,25 @@ export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voic
 }
 
 // Decompose durations (like 3 quarters) into clean MusicXML note values (dotted half, half, quarter)
-function decomposeDuration(durSteps, quarter) {
+function decomposeDuration(durSteps, quarter, startStepInMeasure = null) {
   const values = [
     { dur: 4 * quarter, type: 'whole', dot: false },
     { dur: 3 * quarter, type: 'half', dot: true },
     { dur: 2 * quarter, type: 'half', dot: false },
+    ...(startStepInMeasure != null && Number.isInteger(1.5 * quarter)
+      ? [{ dur: 1.5 * quarter, type: 'quarter', dot: true }] : []),
     { dur: quarter, type: 'quarter', dot: false },
     { dur: quarter / 2, type: 'eighth', dot: false },
   ];
   const out = [];
   let rem = durSteps;
   while (rem > 0) {
-    const value = values.find(candidate => candidate.dur <= rem);
+    const position = startStepInMeasure + durSteps - rem;
+    // Keep the 4/4 midpoint visible when a dotted quarter crosses it.
+    const midpoint = 2 * quarter;
+    const crossesMidpoint = rem === 1.5 * quarter && position < midpoint && position + rem > midpoint;
+    const maxLength = startStepInMeasure != null && crossesMidpoint ? midpoint - position : rem;
+    const value = values.find(candidate => candidate.dur <= maxLength);
     if (!value) throw new RangeError(`Notendauer ${durSteps} liegt außerhalb des Zeitrasters.`);
     out.push(value);
     rem -= value.dur;
@@ -79,8 +86,8 @@ function emitRestSegments(target, startStepInMeasure, durSteps, quarter, barStep
   }
 }
 
-function emitNoteSegments(target, span, durSteps, tieStop, tieStart, quarter) {
-  const parts = decomposeDuration(durSteps, quarter);
+function emitNoteSegments(target, span, startStepInMeasure, durSteps, tieStop, tieStart, quarter) {
+  const parts = decomposeDuration(durSteps, quarter, startStepInMeasure);
   parts.forEach((seg, i) => {
     const stopHere = (i === 0 && tieStop) || i > 0;
     const startHere = (i === parts.length - 1 && tieStart) || i < parts.length - 1;
@@ -183,7 +190,8 @@ function exportSATBXML(piece) {
 
   for (const vId of activeVoiceIds) {
     const pId = `P${vId + 1}`;
-    const roleSuffix = voices[vId].role === 'cantus' ? ' (C.F.)' : ` (${voices[vId].role.toUpperCase()})`;
+    const role = voices[vId].role;
+    const roleSuffix = role === 'cantus' ? ' (C.F.)' : role === 'melody' ? ' (Melodie)' : ` (${role.toUpperCase()})`;
     xml += `    <score-part id="${pId}"><part-name>${VOICE_NAMES[vId]}${roleSuffix}</part-name></score-part>\n`;
   }
   xml += '  </part-list>\n';

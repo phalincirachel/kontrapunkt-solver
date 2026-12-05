@@ -39,6 +39,32 @@ export function computeEntrySteps(voiceRoles) {
   return entryStep;
 }
 
+export function canDelaySp3Opening(entrySteps, voiceId) {
+  return entrySteps[voiceId] === 1 && !Object.values(entrySteps).includes(3);
+}
+
+export function computeMelodyEntrySteps(voiceRoles, melodyId, firstOnsetStep, quarter, needsOpeningAttack = false) {
+  const entries = computeEntrySteps(voiceRoles);
+  entries[melodyId] = firstOnsetStep / quarter;
+  if ((firstOnsetStep > 0 || needsOpeningAttack) && !companionAlreadyStarts(entries, melodyId)) {
+    const firstCompanion = [3, 0, 2, 1].filter(id => id !== melodyId && entries[id] != null)
+      .sort((a, b) => entries[a] - entries[b])[0];
+    entries[firstCompanion] = 0;
+  }
+  for (const id of Object.keys(entries)) {
+    if (entries[id] != null) entries[id] *= quarter;
+  }
+  return entries;
+}
+
+function companionAlreadyStarts(entries, melodyId) {
+  return Object.entries(entries).some(([id, step]) => Number(id) !== melodyId && step === 0);
+}
+
+export function openingHighNoteCost(voiceId, pitch) {
+  return pitch >= VOCAL_RANGES[voiceId].max - 1 ? 18 : 0;
+}
+
 /**
  * Returns all MIDI pitches inside `voiceId`'s strict vocal range belonging to `allowedPcSet`.
  */

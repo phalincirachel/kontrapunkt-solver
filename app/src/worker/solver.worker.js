@@ -48,6 +48,7 @@ self.onmessage = async (event) => {
             measures: result.piece.measures,
             totalSteps: result.piece.totalSteps,
             stepsPerQuarter: result.piece.stepsPerQuarter,
+            harmonicRhythm: result.piece.harmonicRhythm,
             activeVoiceIds: result.piece.activeVoiceIds,
             voices: result.piece.voices,
             harmonies: result.piece.harmonies.map(h => ({
@@ -79,6 +80,10 @@ self.onmessage = async (event) => {
             greenCost: result.validation.greenCost,
             totalCost: result.validation.totalCost,
             violations: result.validation.violations,
+            inputWarnings: result.validation.inputWarnings,
+            styleExceptions: result.validation.styleExceptions,
+            solverRedCount: result.validation.solverRedCount,
+            solverYellowCost: result.validation.solverYellowCost,
             nctByVoice,
           },
           cantusTranspositionSemitones: result.cantusTranspositionSemitones,

@@ -938,4 +938,33 @@ function findChord(keyCtx, label) {
   assert.ok(rPrep4th.violations.some(v => v.code === 'R54_FOURTH' && v.step === 2), 'Must catch harmonic 4th with bass during SP4 suspension preparation (§54)');
 }
 
+// §57 prohibits IV–VII in melodic minor and advises against the other
+// modulating progressions. The inversions in the exception must stay usable.
+for (const [mode, first, second, expected] of [
+  ['melodic_minor', 'IV', 'VII', ['Y57_MOD_CAD', 'yellow']],
+  ['melodic_minor', 'VII', 'III', ['G57_MOD_SEQ', 'green']],
+  ['melodic_minor', 'ii°6', 'III', ['G57_MOD_SEQ', 'green']],
+  ['aeolian', 'ii°6', 'III', ['G57_MOD_SEQ', 'green']],
+  ['melodic_minor', 'VII6', 'III', null],
+  ['aeolian', 'VII', 'III', null],
+]) {
+  const keyCtx = buildKeyContext(9, mode);
+  const labels = ['i', first, second, mode === 'aeolian' ? 'v' : 'V', 'i'];
+  const chords = labels.map(label => findChord(keyCtx, label));
+  const harmonies = chords.map((chord, m) => ({ chord, startStep: m * 4, endStep: (m + 1) * 4 }));
+  const notes = (octave, pc) => chords.map((chord, m) => ({
+    pitch: octave + chord[pc], startStep: m * 4, durationSteps: 4,
+  }));
+  const piece = buildPiece({
+    measures: chords.length, keyCtx, harmonies,
+    voices: {
+      0: { role: 'sp1', notes: notes(60, 'thirdPc') },
+      3: { role: 'cantus', notes: notes(48, 'bassPc') },
+    },
+  });
+  const issues = validatePiece(piece).violations.filter(issue => issue.step === 8
+    && ['Y57_MOD_CAD', 'G57_MOD_SEQ'].includes(issue.code));
+  assert.deepEqual(issues.map(({ code, severity }) => [code, severity]), expected ? [expected] : [], labels.join(' '));
+}
+
 console.log('PASS: test-validator.mjs (all positive & negative Artinfuser rule tests passed)');

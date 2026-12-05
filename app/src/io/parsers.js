@@ -2,6 +2,7 @@
  * Input Parsers (Text, ABC, MusicXML, Standard MIDI File) & Built-in Classic Cantus Firmi
  * Zero external runtime dependencies — works identically in Browser, Web Worker, and Node.js.
  */
+import { normalizeFixedMelody } from '../theory/score.js';
 
 export const PRESET_CANTUS_FIRMI = Object.freeze([
   {
@@ -51,6 +52,48 @@ export const PRESET_CANTUS_FIRMI = Object.freeze([
     name: 'Fux – G Mixolydisch (12 Takte)',
     pitches: [55, 60, 59, 55, 60, 64, 62, 67, 64, 60, 57, 55],
     suggestedMode: 'mixolydian',
+  },
+  {
+    id: 'xmas_morgen_weihnachtsmann',
+    name: 'Weihnachten – Morgen kommt der Weihnachtsmann (C-Dur, Ganze)',
+    pitches: [60, 60, 67, 67, 69, 69, 67, 65, 65, 64, 64, 62, 62, 60], // C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4
+    suggestedMode: 'major',
+  },
+  {
+    id: 'xmas_stille_nacht',
+    name: 'Weihnachten – Stille Nacht (C-Dur, Ganze)',
+    pitches: [67, 69, 67, 64, 74, 71, 72, 67, 69, 72, 71, 69, 67, 65, 62, 60], // G4 A4 G4 E4 D5 B4 C5 G4 A4 C5 B4 A4 G4 F4 D4 C4
+    suggestedMode: 'major',
+  },
+  {
+    id: 'xmas_ihr_kinderlein',
+    name: 'Weihnachten – Ihr Kinderlein kommet (C-Dur, Ganze)',
+    pitches: [67, 64, 67, 65, 62, 65, 64, 62, 65, 64, 67, 65, 64, 62, 60], // G4 E4 G4 F4 D4 F4 E4 D4 F4 E4 G4 F4 E4 D4 C4
+    suggestedMode: 'major',
+  },
+  {
+    id: 'xmas_o_du_froehliche',
+    name: 'Weihnachten – O du fröhliche (C-Dur, Ganze)',
+    pitches: [67, 69, 67, 65, 64, 65, 67, 69, 71, 72, 69, 67, 65, 64, 62, 60], // G4 A4 G4 F4 E4 F4 G4 A4 B4 C5 A4 G4 F4 E4 D4 C4
+    suggestedMode: 'major',
+  },
+  {
+    id: 'xmas_o_tannenbaum',
+    name: 'Weihnachten – O Tannenbaum (C-Dur, Ganze)',
+    pitches: [67, 72, 72, 74, 76, 76, 74, 76, 77, 71, 74, 72], // G4 C5 C5 D5 E5 E5 D5 E5 F5 B4 D5 C5
+    suggestedMode: 'major',
+  },
+  {
+    id: 'xmas_es_ist_ein_ros',
+    name: 'Weihnachten – Es ist ein Ros entsprungen (C-Dur, Ganze)',
+    pitches: [67, 67, 69, 67, 67, 64, 65, 62, 64, 62, 60, 59, 60], // G4 G4 A4 G4 G4 E4 F4 D4 E4 D4 C4 B3 C4
+    suggestedMode: 'major',
+  },
+  {
+    id: 'xmas_vom_himmel_hoch',
+    name: 'Weihnachten – Vom Himmel hoch (C-Dur, Ganze)',
+    pitches: [72, 71, 69, 71, 67, 69, 71, 72, 71, 69, 67, 69, 65, 64, 62, 60], // C5 B4 A4 B4 G4 A4 B4 C5 B4 A4 G4 A4 F4 E4 D4 C4
+    suggestedMode: 'major',
   },
 ]);
 
@@ -109,6 +152,99 @@ export function parseMusicXMLCantus(xmlString) {
     throw new Error('Zu wenige Noten in MusicXML gefunden (mindestens 3 Takte für Cantus Firmus erforderlich).');
   }
   return pitches;
+}
+
+const MELODY_DURATIONS = { W: 8, 'H.': 6, H: 4, 'Q.': 3, Q: 2, E: 1 };
+const MELODY_PITCH_CLASSES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11, H: 11 };
+
+/** Reads 4/4 bars of pitch:duration tokens. R is a rest, ~ ties to the next token. */
+export function parseTextMelody(rawText) {
+  const bars = (rawText ?? '').trim().replace(/^\||\|$/g, '').split('|');
+  const spans = [];
+  for (const [measure, bar] of bars.entries()) {
+    let offset = 0;
+    for (const token of bar.trim().split(/\s+/)) {
+      const match = /^(R|([A-H])(##|bb|#|b)?(-?\d+)):(W|H\.|H|Q\.|Q|E)(~)?$/i.exec(token);
+      if (!match) throw new Error(`Takt ${measure + 1}: „${token}“ ist ungültig. Beispiel: C4:Q. D4:E E4:H.`);
+      const [, name, letter, accidental = '', octave, rhythm, tieStart] = match;
+      const durationSteps = MELODY_DURATIONS[rhythm.toUpperCase()];
+      const startStep = measure * 8 + offset;
+      offset += durationSteps;
+      if (name.toUpperCase() === 'R') {
+        if (tieStart) throw new Error('Eine Pause kann nicht übergebunden werden.');
+        continue;
+      }
+      const alter = accidental.startsWith('#') ? accidental.length : -accidental.length;
+      const pitch = (Number(octave) + 1) * 12 + MELODY_PITCH_CLASSES[letter.toUpperCase()] + alter;
+      spans.push({ pitch, startStep, durationSteps, tieStart: Boolean(tieStart) });
+    }
+    if (offset !== 8) throw new Error(`Takt ${measure + 1}: Noten und Pausen müssen zusammen vier Viertel ergeben.`);
+  }
+  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, notes: mergeMelodyTies(spans, true) });
+}
+
+/** Imports the first monophonic part of a 4/4 MusicXML score at its original rhythm. */
+export function parseMusicXMLMelody(xmlString) {
+  const clean = (xmlString ?? '').replace(/<!--[\s\S]*?-->/g, '');
+  const part = clean.match(/<part(?:\s[^>]*)?>([\s\S]*?)<\/part>/)?.[1];
+  if (!part) throw new Error('Kein MusicXML-Part für die Vorgabemelodie gefunden.');
+  const bars = [...part.matchAll(/<measure\b[^>]*>([\s\S]*?)<\/measure>/g)];
+  const spans = [];
+  let divisions = 1;
+  for (const [measure, [, bar]] of bars.entries()) {
+    const time = bar.match(/<time\b[^>]*>([\s\S]*?)<\/time>/)?.[1];
+    if (time && (!/<beats>\s*4\s*<\/beats>/.test(time) || !/<beat-type>\s*4\s*<\/beat-type>/.test(time))) {
+      throw new Error('Die Vorgabemelodie muss im 4/4-Takt stehen.');
+    }
+    if (/<(?:backup|chord|grace)\b/.test(bar)) {
+      throw new Error('Der erste MusicXML-Part muss einstimmig sein und darf keine Vorschlagsnoten enthalten.');
+    }
+    let offset = 0;
+    const inBar = [];
+    for (const [, kind, contents] of bar.matchAll(/<(divisions|note|forward)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/g)) {
+      if (kind === 'divisions') {
+        divisions = Number(contents);
+        if (!Number.isSafeInteger(divisions) || divisions < 1) throw new Error('Ungültige MusicXML-Auflösung.');
+        continue;
+      }
+      const durationSteps = 2 * Number(contents.match(/<duration>\s*(\d+)\s*<\/duration>/)?.[1]) / divisions;
+      if (!Number.isInteger(durationSteps) || durationSteps < 1 || offset + durationSteps > 8) {
+        throw new Error(`Takt ${measure + 1}: Das Zeitraster der Vorgabemelodie reicht bis zu Achteln im 4/4-Takt.`);
+      }
+      if (kind === 'note' && !/<rest\b/.test(contents)) {
+        const letter = contents.match(/<step>\s*([A-G])\s*<\/step>/)?.[1];
+        const octave = Number(contents.match(/<octave>\s*(-?\d+)\s*<\/octave>/)?.[1]);
+        const alter = Number(contents.match(/<alter>\s*([^<]+)\s*<\/alter>/)?.[1] ?? 0);
+        const pitch = (octave + 1) * 12 + MELODY_PITCH_CLASSES[letter] + alter;
+        inBar.push({ pitch, startStep: offset, durationSteps,
+          tieStart: /<(?:tie|tied)\b[^>]*\btype=["']start["']/.test(contents),
+          tieStop: /<(?:tie|tied)\b[^>]*\btype=["']stop["']/.test(contents) });
+      }
+      offset += durationSteps;
+    }
+    const pickup = measure === 0 && offset > 0 ? 8 - offset : 0;
+    for (const span of inBar) spans.push({ ...span, startStep: span.startStep + measure * 8 + pickup });
+  }
+  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, notes: mergeMelodyTies(spans) });
+}
+
+function mergeMelodyTies(spans, inferStops = false) {
+  const notes = [];
+  let held = false;
+  for (const { pitch, startStep, durationSteps, tieStart, tieStop } of spans) {
+    if (held || tieStop) {
+      const prior = notes.at(-1);
+      if (!held || (!inferStops && !tieStop) || prior.pitch !== pitch || prior.startStep + prior.durationSteps !== startStep) {
+        throw new Error('Eine Überbindung benötigt direkt anschließende Töne gleicher Höhe.');
+      }
+      prior.durationSteps += durationSteps;
+    } else {
+      notes.push({ pitch, startStep, durationSteps });
+    }
+    held = tieStart;
+  }
+  if (held) throw new Error('Am Ende der Vorgabemelodie ist eine Überbindung offen.');
+  return notes;
 }
 
 export function parseTextCantus(rawText, { minNotes = 3 } = {}) {

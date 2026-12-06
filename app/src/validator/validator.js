@@ -10,8 +10,9 @@
  *  - 'yellow' = Not recommended / Medium Priority (Artinfuser Yellow) -> Minimized heavily
  *  - 'green'  = Style & Polyphonic Quality (Artinfuser Green) -> Aesthetic optimization
  */
-import { STEPS_PER_MEASURE, VOCAL_RANGES, getVoiceRegister, VOICE_NAMES_DE } from '../theory/constants.js';
-import { FLORID_ENTRIES, FLORID_WHOLE, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
+import { VOCAL_RANGES, getVoiceRegister, VOICE_NAMES_DE } from '../theory/constants.js';
+import { resolveMeter } from '../theory/meter.js';
+import { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
 import { mod12, analyzeInterval, spellPitch, pitchName, expectedTritoneResolutionPcs, modulatingProgression } from '../theory/key.js';
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } from './nct.js';
 
@@ -108,7 +109,11 @@ function formatLoc(step, quarter, barSteps) {
 export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
-  const barSteps = STEPS_PER_MEASURE * quarter;
+  const meterObj = resolveMeter(piece.meter);
+  const qPerBar = meterObj.quartersPerBar;
+  const barSteps = qPerBar * quarter;
+  const isThreeFour = meterObj.id === '3/4';
+  const vocalRanges = piece.vocalRanges || VOCAL_RANGES;
   const violations = [];
   const styleExceptions = [];
   const addV = (code, step, detail, voiceIds = []) => {
@@ -151,7 +156,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
     const role = track.role;
     const notes = track.notes;
     const vName = VOICE_NAMES_DE[vId];
-    const range = VOCAL_RANGES[vId];
+    const range = vocalRanges[vId];
 
     if (role === 'melody') continue;
     if (notes.length === 0) {
@@ -169,10 +174,15 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       addV('R17_RHYTHM', notes[notes.length - 1].endStep, `${vName}: endet vor Stückende.`, [vId]);
     }
 
-    // §19 Last measure must be a single whole note
+    // §19 Last measure must be a single whole note (or match fixedMelody final-bar cadential split)
     const lastBarStart = (measures - 1) * barSteps;
+    const lastHarmony = harmonies[harmonies.length - 1];
+    const songFinalSplitStep = (fixedMelody && lastHarmony && lastHarmony.startStep > lastBarStart && lastHarmony.startStep < totalSteps)
+      ? lastHarmony.startStep
+      : null;
     const lastNote = notes[notes.length - 1];
-    if (complete && (lastNote.startStep !== lastBarStart || lastNote.durationSteps !== barSteps)) {
+    const validSongFinal = songFinalSplitStep != null && lastNote.startStep === songFinalSplitStep && lastNote.endStep === totalSteps;
+    if (complete && !validSongFinal && (lastNote.startStep !== lastBarStart || lastNote.durationSteps !== barSteps)) {
       if (role === 'sp5') {
         addV('Y19_SP5_END', lastBarStart, `${vName}: eine Ganze im Schlusstakt wird bevorzugt (§19).`, [vId]);
       } else {
@@ -193,21 +203,44 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       }
     } else if (role === 'sp2') {
       nonWholeEntries.push({ vId, role, startStep: first.startStep });
-      if (!fixedMelody && (first.startStep % barSteps) !== half) {
-        addV('R17_RHYTHM', first.startStep, `${vName} (SP2): muss nach einer halben Pause auf Schlag 3 einsetzen (§18).`, [vId]);
-      }
-      for (let i = 0; i < notes.length - 1; i++) {
-        const sp = notes[i];
-        const penultBarStart = (measures - 2) * barSteps;
-        const isPenultLeadingTie = sp.crossesBarline
-          && sp.startStep === penultBarStart - half
-          && sp.durationSteps === barSteps
-          && keyCtx.hasLeadingTone
-          && notes[i + 1]
-          && mod12(notes[i + 1].pitch) === keyCtx.leadingTonePc;
-        if (isPenultLeadingTie) continue;
-        if (sp.durationSteps !== half || (sp.startStep % half) !== 0) {
-          addV('R17_RHYTHM', sp.startStep, `${vName} (SP2): nur Halbe Noten erlaubt (§17).`, [vId]);
+      if (isThreeFour) {
+        const entryBeat = first.startStep % barSteps;
+        if (!fixedMelody && entryBeat !== quarter && entryBeat !== 2 * quarter) {
+          addV('R17_RHYTHM', first.startStep, `${vName} (SP2): muss in 3/4 auf Schlag 2 oder 3 einsetzen (§18).`, [vId]);
+        }
+        for (let i = 0; i < notes.length - 1; i++) {
+          const sp = notes[i];
+          if (songFinalSplitStep != null && sp.startStep === lastBarStart && sp.endStep === songFinalSplitStep) continue;
+          const penultBarStart = (measures - 2) * barSteps;
+          const isPenultLeadingTie = sp.crossesBarline
+            && sp.startStep === penultBarStart - quarter
+            && sp.durationSteps === 2 * quarter
+            && keyCtx.hasLeadingTone
+            && notes[i + 1]
+            && mod12(notes[i + 1].pitch) === keyCtx.leadingTonePc;
+          if (isPenultLeadingTie) continue;
+          if (sp.durationSteps !== quarter || (sp.startStep % quarter) !== 0) {
+            addV('R17_RHYTHM', sp.startStep, `${vName} (SP2): in 3/4 sind nur Viertelnoten erlaubt (§17).`, [vId]);
+          }
+        }
+      } else {
+        if (!fixedMelody && (first.startStep % barSteps) !== half) {
+          addV('R17_RHYTHM', first.startStep, `${vName} (SP2): muss nach einer halben Pause auf Schlag 3 einsetzen (§18).`, [vId]);
+        }
+        for (let i = 0; i < notes.length - 1; i++) {
+          const sp = notes[i];
+          if (songFinalSplitStep != null && sp.startStep === lastBarStart && sp.endStep === songFinalSplitStep) continue;
+          const penultBarStart = (measures - 2) * barSteps;
+          const isPenultLeadingTie = sp.crossesBarline
+            && sp.startStep === penultBarStart - half
+            && sp.durationSteps === barSteps
+            && keyCtx.hasLeadingTone
+            && notes[i + 1]
+            && mod12(notes[i + 1].pitch) === keyCtx.leadingTonePc;
+          if (isPenultLeadingTie) continue;
+          if (sp.durationSteps !== half || (sp.startStep % half) !== 0) {
+            addV('R17_RHYTHM', sp.startStep, `${vName} (SP2): nur Halbe Noten erlaubt (§17).`, [vId]);
+          }
         }
       }
     } else if (role === 'sp3') {
@@ -215,18 +248,22 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       const entryBeat = first.startStep % barSteps;
       if (!fixedMelody && entryBeat === 0) {
         addV('R17_RHYTHM', first.startStep, `${vName} (SP3): muss mit Pause beginnen (§18).`, [vId]);
-      } else if (!fixedMelody && entryBeat === half) {
+      } else if (!fixedMelody && !isThreeFour && entryBeat === half) {
         addV('Y18_SIM_START', first.startStep, `${vName} (SP3): Beginn nach halber Pause auf Schlag 3 nicht empfohlen (§18*).`, [vId]);
       }
       for (let i = 0; i < notes.length - 1; i++) {
+        if (songFinalSplitStep != null && notes[i].startStep === lastBarStart && notes[i].endStep === songFinalSplitStep) continue;
         if (notes[i].durationSteps !== quarter || notes[i].startStep % quarter !== 0) {
           addV('R17_RHYTHM', notes[i].startStep, `${vName} (SP3): nur Viertelnoten bis vor dem Schlusstakt erlaubt (§17).`, [vId]);
         }
       }
     } else if (role === 'sp4') {
       nonWholeEntries.push({ vId, role, startStep: first.startStep });
-      if (!fixedMelody && (first.startStep % barSteps) !== half) {
-        addV('R17_RHYTHM', first.startStep, `${vName} (SP4): muss nach halber Pause auf Schlag 3 einsetzen (§17/§18).`, [vId]);
+      const entryOffset = first.startStep % barSteps;
+      if (!fixedMelody && (isThreeFour ? (entryOffset !== quarter && entryOffset !== 2 * quarter) : entryOffset !== half)) {
+        addV('R17_RHYTHM', first.startStep, isThreeFour
+          ? `${vName} (SP4): muss in 3/4 mit Pause auf Schlag 2 oder 3 einsetzen (§17/§18).`
+          : `${vName} (SP4): muss nach halber Pause auf Schlag 3 einsetzen (§17/§18).`, [vId]);
       }
       // Check syncopations in interior measures (bars 1 .. measures-2)
       const brokenBars = [];
@@ -238,9 +275,17 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
         }
       }
       for (const sp of notes.slice(0, -1)) {
-        const okSync = (sp.startStep % barSteps === half && sp.durationSteps === barSteps);
-        const okHalf = (sp.startStep % half === 0 && sp.durationSteps === half);
-        if (!okSync && !okHalf) {
+        if (songFinalSplitStep != null && sp.startStep === lastBarStart && sp.endStep === songFinalSplitStep) continue;
+        const inBar = sp.startStep % barSteps;
+        const measIdx = Math.floor(sp.startStep / barSteps);
+        const okSync = isThreeFour
+          ? (inBar === 2 * quarter && (sp.durationSteps === 2 * quarter || sp.durationSteps === 3 * quarter))
+          : (inBar === half && sp.durationSteps === barSteps);
+        const okNonSync = isThreeFour
+          ? (sp.startStep % quarter === 0 && (sp.durationSteps === quarter
+            || (measIdx === measures - 2 && inBar === quarter && sp.durationSteps === 2 * quarter)))
+          : (sp.startStep % half === 0 && sp.durationSteps === half);
+        if (!okSync && !okNonSync) {
           addV('R17_RHYTHM', sp.startStep, `${vName} (SP4): unzulässige Notendauer in Synkopen-Spezies (§17).`, [vId]);
         }
       }
@@ -311,7 +356,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
     for (const vId of activeVoiceIds) {
       const st = voices[vId].atStep[s];
       if (!st) continue;
-      const reg = getVoiceRegister(vId, st.pitch);
+      const reg = getVoiceRegister(vId, st.pitch, vocalRanges);
       if (reg === 0) lowVs.push(vId);
       if (reg === 2) highVs.push(vId);
     }
@@ -330,12 +375,16 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
   // =========================================================================
   // 2. HARMONY, OBLIGATORY CHORDS, COMPLETENESS & HARMONIC RHYTHM (§8, §56-§60)
   // =========================================================================
+  const lastMeasureStart = (measures - 1) * barSteps;
+  const finalBarSplit = Boolean(fixedMelody && harmonies.length >= 2 && harmonies.at(-1)?.startStep > lastMeasureStart && harmonies.at(-1)?.endStep === totalSteps);
+  const allowedPenultSplits = meterObj.penultSplitQuarters.map(q => q * quarter);
+
   for (let hIdx = 0; hIdx < harmonies.length; hIdx++) {
     const h = harmonies[hIdx];
     const chord = h.chord;
     const isFirst = hIdx === 0;
     const isLast = fixedMelody ? h.endStep === totalSteps : hIdx === harmonies.length - 1;
-    const isPenult = fixedMelody ? h.endStep === totalSteps - barSteps : hIdx === harmonies.length - 2;
+    const isPenult = fixedMelody ? (finalBarSplit ? hIdx === harmonies.length - 2 : h.endStep === lastMeasureStart) : hIdx === harmonies.length - 2;
 
     if (!chord) {
       addV('R08_CHORD', h.startStep, 'Keine gültige Harmonie zugeordnet.');
@@ -361,26 +410,28 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
     if (hasFloridVoice && harmonyOffset !== 0) {
       const previous = harmonies[hIdx - 1];
       const firstInBar = previous?.startStep === hStartMeas * barSteps && previous.endStep === h.startStep;
-      const penultimateSplit = hStartMeas === measures - 2 && (harmonyOffset === half || harmonyOffset === 3 * quarter);
+      const penultimateSplit = hStartMeas === measures - 2 && allowedPenultSplits.includes(harmonyOffset);
+      const songFinalSplit = finalBarSplit && hStartMeas === measures - 1 && firstInBar && allowedPenultSplits.includes(harmonyOffset);
       const suspensionSplit = activeVoiceIds.some(id => {
         const held = voices[id].atStep[h.startStep - 1];
         const analysis = held && nctMap.get(id)[held.noteIndex];
         return analysis?.consonantHarmonyChange && voices[id].notes[analysis.resSpanIndex]?.startStep === h.startStep;
       });
-      if (!firstInBar || (!penultimateSplit && !suspensionSplit) || hEndMeas !== hStartMeas) {
-        if (fixedMelody && piece.harmonicRhythm === 'half-bars' && firstInBar && harmonyOffset === half && hEndMeas === hStartMeas
+      if (!firstInBar || (!penultimateSplit && !songFinalSplit && !suspensionSplit) || hEndMeas !== hStartMeas) {
+        if (fixedMelody && piece.harmonicRhythm === 'half-bars' && firstInBar && hEndMeas === hStartMeas
+          && (harmonyOffset === half || (isThreeFour && allowedPenultSplits.includes(harmonyOffset)))
           && hStartMeas !== measures - 1) {
           styleExceptions.push({ code: 'R57_CADENCE', step: h.startStep, location: formatLoc(h.startStep, quarter, barSteps),
-            detail: 'Zweite Harmonie auf Schlag 3 außerhalb der Penultima (§57/§59).'});
+            detail: `Zweite Harmonie auf Schlag ${harmonyOffset / quarter + 1} außerhalb der Penultima (§57/§59).` });
         } else {
-          addV('R57_CADENCE', h.startStep, 'Eine zweite Harmonie setzt im vorletzten Takt auf Schlag 3 oder 4 ein (§57).');
+          addV('R57_CADENCE', h.startStep, `Eine zweite Harmonie setzt im vorletzten Takt in ${meterObj.id} erst ab Schlag ${meterObj.penultSplitQuarters[0] + 1} ein (§57).`);
         }
       }
     } else if (!hasFloridVoice && hStartMeas === hEndMeas && (h.endStep - h.startStep) < barSteps) {
       if (hStartMeas !== measures - 2) {
         addV('Y59_HARM_RHYTHM', h.startStep, `Mehr als eine Harmonie in Takt ${hStartMeas + 1} (nur im vorletzten Takt erlaubt, §57/§59).`);
-      } else if (harmonyOffset === quarter) {
-        addV('R57_CADENCE', h.startStep, 'Zweiter Akkord im vorletzten Takt darf in 4/4 erst auf Schlag 3 oder 4 beginnen (§57).');
+      } else if (!allowedPenultSplits.includes(harmonyOffset)) {
+        addV('R57_CADENCE', h.startStep, `Zweiter Akkord im vorletzten Takt darf in ${meterObj.id} erst ab Schlag ${meterObj.penultSplitQuarters[0] + 1} beginnen (§57).`);
       }
     }
 
@@ -2123,7 +2174,7 @@ function collectMelodyWarnings(piece, track, quarter, barSteps) {
   const warnings = [];
   const { keyCtx, totalSteps } = piece;
   const { notes, voiceId } = track;
-  const range = VOCAL_RANGES[voiceId];
+  const range = (piece.vocalRanges || VOCAL_RANGES)[voiceId];
   const warn = (code, step, detail) => warnings.push({ code, step, detail, location: formatLoc(step, quarter, barSteps) });
   for (const [i, note] of notes.entries()) {
     if (note.pitch < range.min || note.pitch > range.max) {
@@ -2154,26 +2205,28 @@ function checkFloridRhythm(piece, track, quarter, barSteps, addV, throughStep) {
   const voice = VOICE_NAMES_DE[voiceId];
   const firstBar = Math.floor(notes[0].startStep / barSteps);
   const hasCantus = piece.activeVoiceIds.some(id => piece.voices[id].role === 'cantus');
-  const whole = rhythmKey(FLORID_WHOLE);
+  const meterId = piece.meter || '4/4';
+  const whole = rhythmKey(floridWholeForMeter(meterId));
+  const entries = floridEntriesForMeter(meterId);
   let previousRhythm;
 
   for (let measure = firstBar; measure < piece.measures && measure * barSteps < throughStep; measure++) {
     const start = measure * barSteps;
     const end = start + barSteps;
-    const observed = measureRhythm(track, measure, quarter);
+    const observed = measureRhythm(track, measure, quarter, meterId);
     const signature = rhythmKey(observed);
     const opening = measure === firstBar && hasCantus;
     if (opening) {
-      const entry = FLORID_ENTRIES.find(pattern => rhythmKey(pattern) === signature);
+      const entry = entries.find(pattern => rhythmKey(pattern) === signature);
       if (!entry || entry.discouraged) {
         addV('Y18_SP5_ENTRY', notes[0].startStep, `${voice}: unüblicher Einsatzrhythmus in Spezies 5 (§18/§22).`, [voiceId]);
       }
     } else if (signature === whole && measure < piece.measures - 1) {
-      const allWhole = piece.activeVoiceIds.every(id => rhythmKey(measureRhythm(piece.voices[id], measure, quarter)) === whole);
+      const allWhole = piece.activeVoiceIds.every(id => rhythmKey(measureRhythm(piece.voices[id], measure, quarter, meterId)) === whole);
       const code = allWhole ? 'Y21_SP5_RHYTHM' : 'Y21_SP5_WHOLE';
       addV(code, start, `${voice}: Ganze im Binnentakt${allWhole ? ' gleichzeitig mit ganzen Noten in allen Stimmen' : ' als Ausnahme'} (§21).`, [voiceId]);
     } else if (signature !== whole
-      && !(measure === firstBar && !hasCantus && FLORID_ENTRIES.some(pattern => rhythmKey(pattern) === signature))
+      && !(measure === firstBar && !hasCantus && entries.some(pattern => rhythmKey(pattern) === signature))
       && !floridRhythmsForMeasure(piece, voiceId, measure).some(pattern => rhythmKey(pattern) === signature)) {
       addV('Y21_SP5_RHYTHM', start, `${voice}: Taktform außerhalb der vorgesehenen Rhythmen (§21).`, [voiceId]);
     }

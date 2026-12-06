@@ -48,6 +48,8 @@ self.onmessage = async (event) => {
             measures: result.piece.measures,
             totalSteps: result.piece.totalSteps,
             stepsPerQuarter: result.piece.stepsPerQuarter,
+            ...(result.piece.meter ? { meter: result.piece.meter } : {}),
+            ...(result.piece.vocalRanges ? { vocalRanges: result.piece.vocalRanges } : {}),
             harmonicRhythm: result.piece.harmonicRhythm,
             activeVoiceIds: result.piece.activeVoiceIds,
             voices: result.piece.voices,

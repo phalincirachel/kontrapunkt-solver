@@ -8,12 +8,20 @@
  *
  * Lower penalty = more musical, vocal, idiomatic Palestrina/Fux counterpoint.
  */
-import { STEPS_PER_MEASURE, isAdjacentUpperPair } from '../theory/constants.js';
-import { mod12 } from '../theory/key.js';
+import { VOCAL_RANGES, isAdjacentUpperPair } from '../theory/constants.js';
+import { barStepsFor } from '../theory/meter.js';
+import { analyzeInterval, mod12 } from '../theory/key.js';
 import { isChordToneAtStep } from '../validator/nct.js';
 import { pitchRegisterCost } from './entryPlan.js';
 
 export const GREEN_COST_WEIGHT = 14;
+
+function diminishingIdiomReward(count) {
+  const curve = [0, 14, 22, 25];
+  const bonus = curve[Math.min(count, 3)];
+  const saturationPenalty = count > 3 ? (count - 3) * 12 : 0;
+  return { bonus, saturationPenalty };
+}
 
 export function cadenceLeadingToneCost(keyCtx, activeVoiceIds, botId, penultimatePitches, finalPitches) {
   if (!keyCtx.hasLeadingTone) return 0;
@@ -31,9 +39,11 @@ export function cadenceLeadingToneCost(keyCtx, activeVoiceIds, botId, penultimat
 export function computeMusicalityPenalty(piece, validation) {
   const { measures, activeVoiceIds, voices, harmonies, keyCtx } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
-  const barSteps = STEPS_PER_MEASURE * quarter;
+  const barSteps = barStepsFor(piece.meter, quarter);
+  const ranges = piece.vocalRanges || VOCAL_RANGES;
   const totalSteps = measures * barSteps;
   let pen = 0;
+  let totalIdiomBonus = 0;
 
   // 1. Harmonic progression & chord-color quality
   for (let i = 0; i < harmonies.length; i++) {
@@ -79,33 +89,48 @@ export function computeMusicalityPenalty(piece, validation) {
     let scalarRun = 0;
     let scalarDir = 0;
     let prevMove = 0;
+    let cambiataCount = 0;
+    let dntCount = 0;
+    let ornamentedSusCount = 0;
+    let fiveSixCount = 0;
 
     for (let i = 0; i < notes.length; i++) {
       // Soft tessitura comfort (lighter weight for inner voices so choral spacing to Soprano dominates!)
-      const regWeight = (vId === 1 || vId === 2) ? 0.18 : 0.4;
-      pen += pitchRegisterCost(vId, notes[i].pitch, i === 0) * regWeight;
+      const regWeight = (vId === 1 || vId === 2 || vId === 4) ? 0.18 : 0.4;
+      pen += pitchRegisterCost(vId, notes[i].pitch, i === 0, ranges) * regWeight;
 
-      // Reward authentic downward dissonant suspensions in SP4!
-      if ((track.role === 'sp4' || track.role === 'sp5') && ncts[i]?.type === 'suspension' && ncts[i].isDissonantSuspension) {
-        pen += ncts[i].resolvesUp ? -12 : -44;
+      const info = ncts[i];
+      if (info?.type === 'cambiata' && info.role === 'n1') cambiataCount++;
+      if (info?.type === 'dnt' && info.role === 'n1') dntCount++;
+
+      // Reward authentic downward dissonant suspensions in SP4/SP5 (and ornamented SP5 §64 suspensions)!
+      if ((track.role === 'sp4' || track.role === 'sp5') && info?.type === 'suspension' && info.isDissonantSuspension) {
+        pen += info.resolvesUp ? -12 : -44;
+        if (track.role === 'sp5' && i + 1 < notes.length && notes[i + 1].durationSteps < quarter) {
+          ornamentedSusCount++;
+        }
       }
 
       if (i === 0) continue;
       const move = notes[i].pitch - notes[i - 1].pitch;
       const dist = Math.abs(move);
+      const inIdiomFigure = info?.type === 'cambiata' || info?.type === 'dnt'
+        || ncts[i - 1]?.type === 'cambiata' || ncts[i - 1]?.type === 'dnt';
       totalMoves++;
-      if (dist >= 3) leapCount++;
+      if (dist >= 3 && !inIdiomFigure) leapCount++;
 
-      // Discourage jagged 5th, 6th & 8ve leaps in singing lines (especially SP3 quarters!)
+      // Discourage jagged 5th, 6th & 8ve leaps in singing lines (exempting authentic Cambiata/DNT figures!)
       const isSp3 = track.role === 'sp3';
-      if (dist >= 12) pen += (vId === 3 ? 75 : 135);
-      else if (dist >= 8) pen += (isSp3 ? 115 : 68);
-      else if (dist === 7) pen += (isSp3 ? 44 : (vId === 3 ? 10 : 20));
-      else if (dist === 5) pen += (isSp3 ? 18 : 10);
-      else if (dist <= 2 && dist > 0) pen -= 4; // stepwise vocal beauty
+      if (!inIdiomFigure) {
+        if (dist >= 12) pen += (vId === 3 ? 75 : 135);
+        else if (dist >= 8) pen += (isSp3 ? 115 : 68);
+        else if (dist === 7) pen += (isSp3 ? 44 : (vId === 3 ? 10 : 20));
+        else if (dist === 5) pen += (isSp3 ? 18 : 10);
+      }
+      if (dist <= 2 && dist > 0) pen -= 4; // stepwise vocal beauty
 
       // §25 Check immediate opposite stepwise compensation after 5th/6th/8ve leap
-      if (dist >= 7 && i + 1 < notes.length) {
+      if (dist >= 7 && i + 1 < notes.length && !inIdiomFigure) {
         const nextMove = notes[i + 1].pitch - notes[i].pitch;
         if (Math.sign(nextMove) !== -Math.sign(move) || Math.abs(nextMove) > 2) {
           pen += isSp3 ? 55 : 28;
@@ -115,7 +140,7 @@ export function computeMusicalityPenalty(piece, validation) {
       // Direction reversal & scalar-arch reward
       if (prevMove !== 0 && move !== 0) {
         if (Math.sign(move) !== Math.sign(prevMove)) {
-          reversals++;
+          if (!inIdiomFigure) reversals++;
           // Reward immediate opposite stepwise compensation after a leap!
           if (Math.abs(prevMove) >= 5 && dist <= 2) pen -= 14;
         }
@@ -135,26 +160,66 @@ export function computeMusicalityPenalty(piece, validation) {
         scalarDir = 0;
       }
 
-      // Immediate sawtooth / wiggle `A -> B -> A -> B`
+      // Immediate sawtooth / wiggle `A -> B -> A -> B` (exempt DNT/Cambiata idioms)
       if (i >= 3) {
+        const hasIdiom = [i - 3, i - 2, i - 1, i].some(idx => ncts[idx]?.type === 'dnt' || ncts[idx]?.type === 'cambiata');
         const p0 = notes[i - 3].pitch, p1 = notes[i - 2].pitch, p2 = notes[i - 1].pitch, p3 = notes[i].pitch;
-        if (p0 === p2 && p1 === p3 && p0 !== p1) {
+        if (!hasIdiom && p0 === p2 && p1 === p3 && p0 !== p1) {
           pen += 82;
         }
       }
 
-      // Local 3-reversal zigzag (`up-down-up-down` across 5 notes)
+      // Local 3-reversal zigzag (`up-down-up-down` across 5 notes, exempt DNT/Cambiata idioms)
       if (i >= 4) {
+        const hasIdiom = [i - 4, i - 3, i - 2, i - 1, i].some(idx => ncts[idx]?.type === 'dnt' || ncts[idx]?.type === 'cambiata');
         const d1 = Math.sign(notes[i - 3].pitch - notes[i - 4].pitch);
         const d2 = Math.sign(notes[i - 2].pitch - notes[i - 3].pitch);
         const d3 = Math.sign(notes[i - 1].pitch - notes[i - 2].pitch);
         const d4 = Math.sign(notes[i].pitch - notes[i - 1].pitch);
-        if (d1 !== 0 && d2 === -d1 && d3 === -d2 && d4 === -d3) {
+        if (!hasIdiom && d1 !== 0 && d2 === -d1 && d3 === -d2 && d4 === -d3) {
           pen += 42;
         }
       }
 
       prevMove = move;
+    }
+
+    // 5-6 exchange check above Bass between consecutive chord-tone steps
+    const botIdForVoice = activeVoiceIds[activeVoiceIds.length - 1];
+    if (vId !== botIdForVoice) {
+      const botTrack = voices[botIdForVoice];
+      for (let i = 1; i < notes.length; i++) {
+        const prevNote = notes[i - 1];
+        const currNote = notes[i];
+        if (currNote.pitch - prevNote.pitch < 1 || currNote.pitch - prevNote.pitch > 2) continue;
+        const bPrev = botTrack.atStep[prevNote.startStep];
+        const bCurr = botTrack.atStep[currNote.startStep];
+        if (!bPrev || !bCurr || currNote.pitch <= bCurr.pitch || prevNote.pitch <= bPrev.pitch) continue;
+        if (bCurr.pitch !== bPrev.pitch && (bCurr.pitch - bPrev.pitch < 1 || bCurr.pitch - bPrev.pitch > 2)) continue;
+        const g1 = analyzeInterval(bPrev.pitch, prevNote.pitch, keyCtx).simpleGeneric;
+        const g2 = analyzeInterval(bCurr.pitch, currNote.pitch, keyCtx).simpleGeneric;
+        if (g1 === 5 && g2 === 6) fiveSixCount++;
+      }
+    }
+
+    // Diminishing-returns idiom bonuses & saturation guard
+    for (const count of [cambiataCount, dntCount, ornamentedSusCount, fiveSixCount]) {
+      const { bonus, saturationPenalty } = diminishingIdiomReward(count);
+      totalIdiomBonus += bonus;
+      pen += saturationPenalty;
+    }
+
+    // SP5 interior untied long ending (e.g. Q Q H or dotted half untied in an interior measure)
+    if (track.role === 'sp5' && quarter >= 2) {
+      for (let m = 1; m < measures - 1; m++) {
+        const mStart = m * barSteps;
+        const mEnd = mStart + barSteps;
+        const barNotes = notes.filter(n => n.startStep >= mStart && n.endStep <= mEnd);
+        if (barNotes.length >= 2) {
+          const lastInBar = barNotes[barNotes.length - 1];
+          if (lastInBar.durationSteps >= 2 * quarter && !lastInBar.crossesBarline) pen += 14;
+        }
+      }
     }
 
     // Excessive global wiggliness (> 52% direction changes) & SP3 leap density (> 26% leaps)
@@ -185,6 +250,13 @@ export function computeMusicalityPenalty(piece, validation) {
       const previousClimaxes = climaxesByMeasure.get(measure) || 0;
       pen += previousClimaxes * 28;
       climaxesByMeasure.set(measure, previousClimaxes + 1);
+      // Jeppesen high-note law: unique climax should not be both approached and left by larger leaps (> 3rd)
+      const cIdx = notes.indexOf(climaxNotes[0]);
+      if (cIdx > 0 && cIdx < notes.length - 1) {
+        const inLeap = notes[cIdx].pitch - notes[cIdx - 1].pitch;
+        const outLeap = notes[cIdx].pitch - notes[cIdx + 1].pitch;
+        if (inLeap > 4 && outLeap > 4) pen += 10;
+      }
     } else {
       pen += (climaxNotes.length - 1) * 28;
     }
@@ -344,6 +416,23 @@ export function computeMusicalityPenalty(piece, validation) {
   pen += cadenceLeadingToneCost(keyCtx, activeVoiceIds, botId, cadentialPitches, finalPitches);
   if (voices[topId].atStep[lastStep] && mod12(voices[topId].atStep[lastStep].pitch) === keyCtx.root) pen -= 8;
   if (voices[botId].atStep[lastStep] && mod12(voices[botId].atStep[lastStep].pitch) === keyCtx.root) pen -= 8;
+
+  pen -= Math.min(45, totalIdiomBonus);
+
+  // Multi-voice rhythmic complementarity across interior bars (>= 2 moving non-CF voices)
+  const movingVoices = activeVoiceIds.filter(id => !['cantus', 'melody', 'sp1'].includes(voices[id].role));
+  if (activeVoiceIds.length >= 3 && movingVoices.length >= 2 && measures >= 4) {
+    let compCount = 0;
+    for (let m = 1; m < measures - 1; m++) {
+      const bStart = m * barSteps;
+      const bEnd = bStart + barSteps;
+      const counts = movingVoices.map(id => voices[id].notes.filter(n => n.startStep >= bStart && n.startStep < bEnd).length);
+      const minC = Math.min(...counts);
+      const maxC = Math.max(...counts);
+      if (minC >= 1 && maxC - minC >= 1) compCount++;
+    }
+    pen -= Math.min(24, compCount * 6);
+  }
 
   return Math.round(pen);
 }

@@ -1,5 +1,6 @@
-import { FLORID_STEPS_PER_QUARTER as QUARTER, STEPS_PER_MEASURE, VOCAL_RANGES } from '../theory/constants.js';
-import { FLORID_ENTRIES, FLORID_WHOLE, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
+import { FLORID_STEPS_PER_QUARTER as QUARTER, VOCAL_RANGES, VOICE_IDS } from '../theory/constants.js';
+import { floridEntriesForMeter, floridRhythmsForMeasure, floridWholeForMeter, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
+import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
 import { analyzeInterval, mod12 } from '../theory/key.js';
 import { buildPiece, fitCantusToVoiceRange } from '../theory/score.js';
 import { isChordTonePitch } from '../validator/nct.js';
@@ -8,7 +9,6 @@ import { computeEntrySteps, getAllScalePitchesInRange } from './entryPlan.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { createMelodyHarmonyEvaluator } from './melodyHarmony.js';
 
-const BAR = STEPS_PER_MEASURE * QUARTER;
 const HALF = 2 * QUARTER;
 const yieldSearch = () => new Promise(resolve => setTimeout(resolve, 0));
 const VOICE_LEADING_PROFILES = {
@@ -27,14 +27,14 @@ export async function solveSpeciesFive(options, solveFoundation) {
   const { voiceRoles, effort, onProgress, onPreview, shouldCancel } = options;
   const start = Date.now();
   const report = (phase, percent, message) => onProgress?.({ phase, percent, message, elapsedMs: Date.now() - start });
-  const floridIds = [0, 1, 2, 3].filter(id => voiceRoles[id] === 'sp5');
-  const activeIds = [0, 1, 2, 3].filter(id => voiceRoles[id] && voiceRoles[id] !== 'off');
+  const floridIds = VOICE_IDS.filter(id => voiceRoles[id] === 'sp5');
+  const activeIds = VOICE_IDS.filter(id => voiceRoles[id] && voiceRoles[id] !== 'off');
   const plans = floridIds.length === 1 && activeIds.length >= 3
     ? [['sp2'], ['sp3'], ['sp4'], ['sp1']]
-    : [['sp3', 'sp2', 'sp4'], ['sp2', 'sp4', 'sp3'], ['sp4', 'sp3', 'sp2'], ['sp2', 'sp2', 'sp2'], ['sp1', 'sp3', 'sp2']];
+    : [['sp3', 'sp2', 'sp4', 'sp2'], ['sp2', 'sp4', 'sp3', 'sp1'], ['sp4', 'sp3', 'sp2', 'sp2'], ['sp2', 'sp2', 'sp2', 'sp2'], ['sp1', 'sp3', 'sp2', 'sp4']];
   const attempts = plans.map(roles => ({ roles, shift: null }));
   const bassId = activeIds.at(-1);
-  if (!options.fixedMelody && activeIds.length === 4 && voiceRoles[bassId] === 'sp4' && options.cantusPitches.length >= 4) {
+  if (!options.fixedMelody && activeIds.length >= 4 && voiceRoles[bassId] === 'sp4' && options.cantusPitches.length >= 4) {
     // §18 permits the last of the moving parts to enter in the next bar.
     attempts.push({ roles: plans.at(-1), shift: null, delayedBass: true }, { roles: plans[0], shift: null, delayedBass: true });
   }
@@ -43,13 +43,15 @@ export async function solveSpeciesFive(options, solveFoundation) {
       attempts.push({ roles: plans[0], shift }, { roles: plans.at(-1), shift });
     }
   }
+  const meterId = options.fixedMelody?.meter || options.meter || '4/4';
+  const qPerBar = quartersPerMeasure(meterId);
   const searchFoundation = async (plan, primary, update, preview) => {
     const foundationRoles = { ...voiceRoles };
     floridIds.forEach((id, index) => { foundationRoles[id] = plan.roles[index]; });
-    const plannedEntries = plan.delayedBass ? computeEntrySteps(foundationRoles) : null;
+    const plannedEntries = plan.delayedBass ? computeEntrySteps(foundationRoles, meterId) : null;
     if (plannedEntries) {
-      if (activeIds.some(id => id !== bassId && plannedEntries[id] >= STEPS_PER_MEASURE)) return null;
-      plannedEntries[bassId] = STEPS_PER_MEASURE + 2;
+      if (activeIds.some(id => id !== bassId && plannedEntries[id] >= qPerBar)) return null;
+      plannedEntries[bassId] = qPerBar + (qPerBar === 3 ? 1 : 2);
     }
     const registration = plan.shift === null ? {} : {
       cantusPitches: options.cantusPitches.map(pitch => pitch + plan.shift),
@@ -137,12 +139,13 @@ function styleCost({ validation, music }) {
   return validation.greenCost * GREEN_COST_WEIGHT + music;
 }
 
-function alternateCantusShifts({ cantusPitches, voiceRoles }) {
-  const cantusId = [0, 1, 2, 3].find(id => voiceRoles[id] === 'cantus');
-  const range = VOCAL_RANGES[cantusId];
+function alternateCantusShifts({ cantusPitches, voiceRoles, vocalRanges = VOCAL_RANGES }) {
+  const ranges = vocalRanges || VOCAL_RANGES;
+  const cantusId = VOICE_IDS.find(id => voiceRoles[id] === 'cantus');
+  const range = ranges[cantusId];
   const low = Math.min(...cantusPitches);
   const high = Math.max(...cantusPitches);
-  const ordinaryShift = fitCantusToVoiceRange(cantusPitches, cantusId, true, voiceRoles).shiftSemitones;
+  const ordinaryShift = fitCantusToVoiceRange(cantusPitches, cantusId, true, voiceRoles, ranges).shiftSemitones;
   const midpointShift = (range.min + range.max - low - high) / 2;
   // The range fit already considers octaves. The fallback keeps the mode and
   // tries the nearest playable fourth- or fifth-related registration (§14).
@@ -168,7 +171,7 @@ function liftToEighthGrid(piece, voiceRoles) {
     ...harmony, startStep: harmony.startStep * scale, endStep: harmony.endStep * scale,
   }));
   return buildPiece({ measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER,
-    harmonicRhythm: piece.harmonicRhythm });
+    harmonicRhythm: piece.harmonicRhythm, meter: piece.meter || '4/4', vocalRanges: piece.vocalRanges || null });
 }
 
 function evaluate(piece) {
@@ -187,7 +190,7 @@ function evaluate(piece) {
   for (const id of piece.activeVoiceIds) {
     const track = piece.voices[id];
     if (track.role !== 'sp5') continue;
-    const { patternCount, quavers, dotted, ties } = summarizeRhythms(track, piece.measures);
+    const { patternCount, quavers, dotted, ties } = summarizeRhythms(track, piece.measures, piece.meter);
     const contrast = Number(quavers > 0) + Number(dotted > 0) + Number(ties > 0);
     rhythmicVariety += 100 * patternCount + 160 * contrast + 18 * Math.min(3, quavers);
     floridReady &&= patternCount >= Math.min(3, piece.measures - 2)
@@ -198,13 +201,13 @@ function evaluate(piece) {
   return { piece, validation, music, rank, floridReady, rhythmWarnings };
 }
 
-function summarizeRhythms(track, measures) {
+function summarizeRhythms(track, measures, meter = '4/4') {
   const patterns = new Set();
   let quavers = 0;
   let dotted = 0;
   let ties = 0;
   for (let measure = 1; measure < measures - 1; measure++) {
-    const observed = measureRhythm(track, measure, QUARTER);
+    const observed = measureRhythm(track, measure, QUARTER, meter);
     if (observed.rest > 0 || !observed.lengths.length) continue;
     patterns.add(rhythmKey(observed));
     if (observed.lengths.includes(1)) quavers++;
@@ -227,6 +230,9 @@ function isRhythmWarning({ code }) {
 async function searchRhythms(initial, floridIds, { passes, effort, report, onPreview, shouldCancel }) {
   let best = initial;
   const { measures } = initial.piece;
+  const barSteps = barStepsFor(initial.piece.meter, QUARTER);
+  const wholeRhythm = floridWholeForMeter(initial.piece.meter);
+  const entryRhythms = floridEntriesForMeter(initial.piece.meter);
   const limit = effort === 'fast' ? 6 : 9;
   const hasFixedMelody = initial.piece.activeVoiceIds.some(id => initial.piece.voices[id].role === 'melody');
   let lastPreview = 0;
@@ -240,15 +246,22 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
       for (const voiceId of floridIds) {
         const piece = best.piece;
         const track = piece.voices[voiceId];
-        const entryBar = Math.floor(track.firstOnsetStep / BAR);
+        const entryBar = Math.floor(track.firstOnsetStep / barSteps);
         if (measure < entryBar) continue;
         const isFinal = measure === measures - 1;
-        if (isFinal && best.validation.redCount === 0) continue;
-        const openingWithRest = measure === entryBar && !isFinal && (!hasFixedMelody || track.firstOnsetStep % BAR !== 0);
+        const finalStart = measure * barSteps;
+        const finalHasSplitHarmony = isFinal && piece.harmonies.filter(h => h.endStep > finalStart).length > 1;
+        const alreadyWhole = isFinal
+          && track.notes.filter(n => n.startStep >= finalStart).length === 1
+          && track.atStep[finalStart]?.durationSteps === barSteps;
+        if (isFinal && alreadyWhole && best.validation.redCount === 0) continue;
+        const openingWithRest = measure === entryBar && !isFinal && (!hasFixedMelody || track.firstOnsetStep % barSteps !== 0);
         const rhythms = openingWithRest
-          ? FLORID_ENTRIES
+          ? entryRhythms
           : floridRhythmsForMeasure(piece, voiceId, measure);
-        const candidates = isFinal ? [FLORID_WHOLE, ...rhythms] : rhythms;
+        const candidates = isFinal
+          ? (finalHasSplitHarmony ? [wholeRhythm, ...rhythms] : [wholeRhythm])
+          : rhythms;
         const seen = new Set();
         for (const rhythm of candidates) {
           for (const notes of generateReplacements(piece, voiceId, measure, rhythm, limit)) {
@@ -278,7 +291,10 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
 async function polishVoiceLeading(initial, floridIds, { passes, limit, alternateRhythms, report, onPreview, shouldCancel }) {
   let best = initial;
   let bestCosts = voiceLeadingCosts(best);
-  const rhythmsByVoice = new Map(floridIds.map(id => [id, summarizeRhythms(best.piece.voices[id], best.piece.measures)]));
+  const meterId = initial.piece.meter || '4/4';
+  const barSteps = barStepsFor(meterId, QUARTER);
+  const wholeRhythm = floridWholeForMeter(meterId);
+  const rhythmsByVoice = new Map(floridIds.map(id => [id, summarizeRhythms(best.piece.voices[id], best.piece.measures, meterId)]));
   let lastPreview = 0;
   const { measures } = initial.piece;
   for (let pass = 0; pass < passes; pass++) {
@@ -292,9 +308,13 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
       for (const voiceId of floridIds) {
         const { piece } = best;
         const track = piece.voices[voiceId];
-        const observed = measureRhythm(track, measure, QUARTER);
-        if (!observed.lengths.length || observed.rest + observed.lengths.reduce((sum, length) => sum + length, 0) !== BAR) continue;
-        const rhythms = [observed, ...rhythmAlternatives(piece, voiceId, measure, observed, alternateRhythms)];
+        const observed = measureRhythm(track, measure, QUARTER, meterId);
+        if (!observed.lengths.length || observed.rest + observed.lengths.reduce((sum, length) => sum + length, 0) !== barSteps) continue;
+        const isFinal = measure === measures - 1;
+        const finalHasSplitHarmony = isFinal && piece.harmonies.filter(h => h.endStep > measure * barSteps).length > 1;
+        const rhythms = isFinal && !finalHasSplitHarmony
+          ? [wholeRhythm]
+          : [observed, ...rhythmAlternatives(piece, voiceId, measure, observed, alternateRhythms)];
         for (const rhythm of rhythms) {
           for (const notes of generateReplacements(piece, voiceId, measure, rhythm, limit, true)) {
             if (notes.length === track.notes.length && notes.every(({ pitch, startStep, durationSteps }, i) =>
@@ -308,7 +328,7 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
             const costs = voiceLeadingCosts(candidate);
             const sameRed = validation.redCount === best.validation.redCount;
             if (sameRed && (costs.some((cost, i) => cost > bestCosts[i]) || costs.every((cost, i) => cost === bestCosts[i]))) continue;
-            const voiceRhythms = summarizeRhythms(revised.voices[voiceId], measures);
+            const voiceRhythms = summarizeRhythms(revised.voices[voiceId], measures, meterId);
             if (!keepsRhythmicVariety(voiceRhythms, rhythmsByVoice.get(voiceId))) continue;
             best = candidate;
             bestCosts = costs;
@@ -373,7 +393,7 @@ function rebuild(piece, voiceId, notes, harmonies = piece.harmonies) {
   const voices = { ...piece.voices };
   if (voiceId != null) voices[voiceId] = { role: piece.voices[voiceId].role, notes };
   return buildPiece({ measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER,
-    harmonicRhythm: piece.harmonicRhythm });
+    harmonicRhythm: piece.harmonicRhythm, meter: piece.meter || '4/4', vocalRanges: piece.vocalRanges || null });
 }
 
 // A rejected foundation may have a bad pitch even before an SP5 voice sounds.
@@ -400,7 +420,7 @@ function repairAccompaniment(incumbent) {
     const choices = nearby.map(({ id, index }) => {
       const note = piece.voices[id].notes[index];
       const harmony = piece.harmonyAtStep[note.startStep];
-      const pitches = getAllScalePitchesInRange(id, piece.keyCtx)
+      const pitches = getAllScalePitchesInRange(id, piece.keyCtx, piece.vocalRanges || VOCAL_RANGES)
         .filter(pitch => pitch !== note.pitch && Number.isFinite(voicePlacementCost(piece, id, pitch, note.startStep, note.endStep)))
         .map(pitch => ({ pitch, cost: Math.abs(pitch - note.pitch) + (isChordTonePitch(pitch, harmony) ? 0 : 4) }))
         .sort((a, b) => a.cost - b.cost)
@@ -443,19 +463,22 @@ function repairAccompaniment(incumbent) {
 function searchPenultimateHarmony(incumbent) {
   let best = incumbent;
   const piece = best.piece;
+  const barSteps = barStepsFor(piece.meter, QUARTER);
+  const qPerBar = quartersPerMeasure(piece.meter);
   const idx = piece.harmonies.length - 2;
   const penultimate = piece.harmonies[idx];
   const cantus = piece.voices[piece.activeVoiceIds.find(id => ['cantus', 'melody'].includes(piece.voices[id].role))];
-  if (!penultimate || !cantus || penultimate.endStep - penultimate.startStep !== BAR) return best;
+  if (!penultimate || !cantus || penultimate.endStep - penultimate.startStep !== barSteps) return best;
   const supplied = cantus.role === 'melody';
   const cantusPc = mod12(cantus.atStep[penultimate.startStep]?.pitch);
-  const evaluateHarmony = supplied && createMelodyHarmonyEvaluator(cantus, piece.measures, QUARTER, piece.keyCtx, piece.activeVoiceIds.at(-1));
+  const evaluateHarmony = supplied && createMelodyHarmonyEvaluator(cantus, piece.measures, QUARTER, piece.keyCtx, piece.activeVoiceIds.at(-1), piece.meter || '4/4');
   const previous = supplied && { key: 'previous', harmonies: piece.harmonies.filter(h =>
-    h.startStep >= penultimate.startStep - BAR && h.endStep <= penultimate.startStep) };
+    h.startStep >= penultimate.startStep - barSteps && h.endStep <= penultimate.startStep) };
   const next = supplied && { key: 'final', harmonies: piece.harmonies.slice(idx + 1) };
   const firstChords = piece.keyCtx.chords.filter(chord => !chord.isSeventh && (supplied || chord.pcsSet.has(cantusPc))
     && chord.label !== penultimate.chord.label);
-  for (const offset of [HALF, 3 * QUARTER]) {
+  const penOffsets = qPerBar === 3 ? [2 * QUARTER, QUARTER] : [HALF, 3 * QUARTER];
+  for (const offset of penOffsets) {
     const split = penultimate.startStep + offset;
     for (const chord of firstChords) {
       const current = [{ startStep: penultimate.startStep, endStep: split, chord }, { ...penultimate, startStep: split }];
@@ -474,8 +497,10 @@ function searchPenultimateHarmony(incumbent) {
 
 function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClearVoicing = false) {
   const { keyCtx, voices } = piece;
-  const start = measure * BAR;
-  const end = start + BAR;
+  const barSteps = barStepsFor(piece.meter, QUARTER);
+  const qPerBar = quartersPerMeasure(piece.meter);
+  const start = measure * barSteps;
+  const end = start + barSteps;
   const track = voices[voiceId];
   const prefix = track.notes.filter(note => note.startStep < start);
   const suffix = track.notes.filter(note => note.endStep > end);
@@ -489,10 +514,11 @@ function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClea
   }
   const before = prefix.at(-1);
   const after = suffix[0];
-  if (rhythm.tieIn && (!before || before.endStep !== start || before.durationSteps < HALF || before.crossesBarline)) return [];
+  const minTieIn = qPerBar === 3 ? QUARTER : HALF;
+  if (rhythm.tieIn && (!before || before.endStep !== start || before.durationSteps < minTieIn || before.crossesBarline)) return [];
   if (rhythm.tieOut && (!after || after.startStep !== end || ![QUARTER, HALF].includes(after.durationSteps))) return [];
 
-  const scale = getAllScalePitchesInRange(voiceId, keyCtx);
+  const scale = getAllScalePitchesInRange(voiceId, keyCtx, piece.vocalRanges || VOCAL_RANGES);
   let step = start + rhythm.rest;
   let beam = [{ notes: [], cost: 0 }];
   for (const [index, durationSteps] of rhythm.lengths.entries()) {
@@ -513,11 +539,12 @@ function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClea
     const nextBeam = [];
     for (const state of beam) {
       const prev = state.notes.at(-1) ?? before;
+      const prevPrev = state.notes.length >= 2 ? state.notes.at(-2) : (state.notes.length === 1 ? before : prefix.at(-2));
       for (const { pitch, placement } of allowed) {
         if (!held && prev?.pitch === pitch) continue;
         if (last && after && !bindsNext && after.pitch === pitch) continue;
-        const motion = !held && prev ? motionCost(prev.pitch, pitch, prev.durationSteps, durationSteps, keyCtx) : 0;
-        const approach = last && after && !bindsNext ? motionCost(pitch, after.pitch, durationSteps, after.durationSteps, keyCtx) : 0;
+        const motion = !held && prev ? motionCost(prev.pitch, pitch, prev.durationSteps, durationSteps, keyCtx, prevPrev?.pitch ?? null) : 0;
+        const approach = last && after && !bindsNext ? motionCost(pitch, after.pitch, durationSteps, after.durationSteps, keyCtx, prev?.pitch ?? null) : 0;
         const outsideChord = !isChordTonePitch(pitch, harmony);
         const chordCost = outsideChord ? (step === harmony?.startStep && !held ? 8 : 2) : 0;
         nextBeam.push({
@@ -552,27 +579,32 @@ function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClea
   });
 }
 
-function motionCost(from, to, previousDuration, duration, keyCtx) {
+function motionCost(from, to, previousDuration, duration, keyCtx, prevFrom = null) {
   const interval = analyzeInterval(from, to, keyCtx);
   const distance = Math.abs(interval.semiSigned);
   if (interval.isAugOrDim || distance > 12) return 100;
   const quaverLeap = (previousDuration === 1 || duration === 1) && interval.genericInterval !== 2;
-  return (quaverLeap ? 65 : 0) + (distance > 4 ? distance * 2 : distance * 0.5);
+  // Jeppesen high-note law: after a larger upward leap (>3rd), prefer stepwise descent over jumping up or leaping away.
+  const highNotePenalty = prevFrom != null && (from - prevFrom) > 4 && (to > from || (from - to) > 4) ? 8 : 0;
+  return (quaverLeap ? 65 : 0) + highNotePenalty + (distance > 4 ? distance * 2 : distance * 0.5);
 }
 
 function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicing = false) {
   const { activeVoiceIds, voices, measures } = piece;
+  const barSteps = barStepsFor(piece.meter, QUARTER);
   const index = activeVoiceIds.indexOf(voiceId);
   let cost = 0;
   for (let otherIndex = 0; otherIndex < activeVoiceIds.length; otherIndex++) {
     if (otherIndex === index) continue;
     const otherId = activeVoiceIds[otherIndex];
-    const bottomPair = activeVoiceIds.length === 4 && Math.min(index, otherIndex) === 2;
+    const bottomPair = activeVoiceIds.length >= 4
+      && Math.min(index, otherIndex) === activeVoiceIds.length - 2
+      && Math.max(index, otherIndex) === activeVoiceIds.length - 1;
     for (let step = start; step < end; step++) {
       const other = voices[otherId].atStep[step];
       if (!other) continue;
-      const outerBar = step < BAR || step >= (measures - 1) * BAR;
-      if (pitch === other.pitch && step % BAR === 0 && !outerBar && !bottomPair) return Infinity;
+      const outerBar = step < barSteps || step >= (measures - 1) * barSteps;
+      if (pitch === other.pitch && step % barSteps === 0 && !outerBar && !bottomPair) return Infinity;
       const crossed = index < otherIndex ? pitch < other.pitch : pitch > other.pitch;
       if (crossed && (outerBar || activeVoiceIds.length === 2 || Math.abs(index - otherIndex) !== 1)) return Infinity;
       if (preferClearVoicing && crossed) cost += Math.max(index, otherIndex) === activeVoiceIds.length - 1 ? 18 : 6;
@@ -594,7 +626,7 @@ function previewFrame(piece, measure) {
   return {
     phase: 'florid', outcome: 'searching', focus: [measure, measure], measureOffset: 0,
     piece: {
-      stepsPerQuarter: QUARTER, measures: piece.measures, activeVoiceIds: piece.activeVoiceIds,
+      stepsPerQuarter: QUARTER, ...(piece.meter ? { meter: piece.meter } : {}), measures: piece.measures, activeVoiceIds: piece.activeVoiceIds,
       voices, keyCtx: piece.keyCtx,
       harmonies: piece.harmonies.map(h => ({ startStep: h.startStep, label: h.chord.label })),
     },

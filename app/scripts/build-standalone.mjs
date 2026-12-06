@@ -14,11 +14,13 @@ const appRoot = path.resolve(__dirname, '..');
 
 const ALL_MODULES = [
   'src/theory/constants.js',
+  'src/theory/meter.js',
   'src/theory/key.js',
   'src/theory/score.js',
   'src/theory/floridRhythm.js',
   'src/io/parsers.js',
   'src/io/musicxml.js',
+  'src/io/musicxmlImport.js',
   'src/validator/nct.js',
   'src/validator/validator.js',
   'src/solver/entryPlan.js',
@@ -30,11 +32,14 @@ const ALL_MODULES = [
   'src/solver/speciesFive.js',
   'src/solver/solver.js',
   'src/worker/solver.worker.js',
+  'src/ui/i18n.js',
   'src/ui/audioPlayer.js',
   'src/ui/notation.js',
+  'src/ui/staffInteraction.js',
   'src/ui/melodyDraft.js',
   'src/ui/melodyEditor.js',
   'src/ui/scoreRenderer.js',
+  'src/ui/resultEditor.js',
   'src/ui/main.js',
 ];
 

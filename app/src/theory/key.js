@@ -2,6 +2,7 @@
  * Key Detection, Scale Degrees, Diatonic Spelling & Allowed Chords (§4, §6, §8, §27, §33-36)
  */
 import { MODES } from './constants.js';
+import { barStepsFor } from './meter.js';
 
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const NATURAL_PCS = [0, 2, 4, 5, 7, 9, 11];
@@ -406,9 +407,9 @@ export function detectKey(pitches, forcedMode = 'auto', forcedRoot = null) {
 }
 
 /** Sounding duration and metric position determine the evidence for a key. */
-export function detectKeyFromMelody(notes, measures, stepsPerQuarter, forcedMode = 'auto', forcedRoot = null) {
+export function detectKeyFromMelody(notes, measures, stepsPerQuarter, forcedMode = 'auto', forcedRoot = null, meter = '4/4') {
   if (!notes.length) return detectKey([], forcedMode, forcedRoot);
-  const barSteps = 4 * stepsPerQuarter;
+  const barSteps = barStepsFor(meter, stepsPerQuarter);
   const pitchClasses = notes.map(note => mod12(note.pitch));
   const weights = notes.map(note => note.durationSteps / stepsPerQuarter * (note.startStep % barSteps === 0 ? 1.5 : 1));
   const endOf = note => note.startStep + note.durationSteps;

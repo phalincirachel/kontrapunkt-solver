@@ -3,14 +3,15 @@
  * Supports SATB (4 separate staves) & Piano Grand Staff, accurate key/scale spelling,
  * explicit accidentals in melodic minor, and proper <tie> / <tied> tags for Species 4 syncopations.
  */
-import { STEPS_PER_MEASURE, VOICE_NAMES } from '../theory/constants.js';
+import { VOICE_NAMES } from '../theory/constants.js';
+import { barStepsFor, quartersPerMeasure, resolveMeter } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
 
 /**
  * Splits a voice's NoteSpans at barline boundaries so each measure has valid MusicXML durations & tie flags.
  */
-export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voiceTrack.stepsPerQuarter ?? 1) {
-  const barSteps = STEPS_PER_MEASURE * quarter;
+export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voiceTrack.stepsPerQuarter ?? 1, meter = '4/4') {
+  const barSteps = barStepsFor(meter, quarter);
   const perMeasure = Array.from({ length: totalMeasures }, () => []);
 
   for (let m = 0; m < totalMeasures; m++) {
@@ -24,18 +25,18 @@ export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voic
       const segEnd = Math.min(mEnd, span.endStep);
 
       if (segStart > cursor) {
-        emitRestSegments(perMeasure[m], cursor, segStart - cursor, quarter, barSteps);
+        emitRestSegments(perMeasure[m], cursor - mStart, segStart - cursor, quarter, barSteps, meter);
       }
 
       const dur = segEnd - segStart;
       const tieStop = span.startStep < mStart;
       const tieStart = span.endStep > mEnd;
-      emitNoteSegments(perMeasure[m], span, segStart - mStart, dur, tieStop, tieStart, quarter);
+      emitNoteSegments(perMeasure[m], span, segStart - mStart, dur, tieStop, tieStart, quarter, meter);
       cursor = segEnd;
     }
 
     if (cursor < mEnd) {
-      emitRestSegments(perMeasure[m], cursor, mEnd - cursor, quarter, barSteps);
+      emitRestSegments(perMeasure[m], cursor - mStart, mEnd - cursor, quarter, barSteps, meter);
     }
   }
 
@@ -43,7 +44,8 @@ export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voic
 }
 
 // Decompose durations (like 3 quarters) into clean MusicXML note values (dotted half, half, quarter)
-function decomposeDuration(durSteps, quarter, startStepInMeasure = null) {
+function decomposeDuration(durSteps, quarter, startStepInMeasure = null, meter = '4/4') {
+  const meterObj = resolveMeter(meter);
   const values = [
     { dur: 4 * quarter, type: 'whole', dot: false },
     { dur: 3 * quarter, type: 'half', dot: true },
@@ -59,7 +61,7 @@ function decomposeDuration(durSteps, quarter, startStepInMeasure = null) {
     const position = startStepInMeasure + durSteps - rem;
     // Keep the 4/4 midpoint visible when a dotted quarter crosses it.
     const midpoint = 2 * quarter;
-    const crossesMidpoint = rem === 1.5 * quarter && position < midpoint && position + rem > midpoint;
+    const crossesMidpoint = meterObj.hasMidpoint && rem === 1.5 * quarter && position < midpoint && position + rem > midpoint;
     const maxLength = startStepInMeasure != null && crossesMidpoint ? midpoint - position : rem;
     const value = values.find(candidate => candidate.dur <= maxLength);
     if (!value) throw new RangeError(`Notendauer ${durSteps} liegt außerhalb des Zeitrasters.`);
@@ -69,25 +71,31 @@ function decomposeDuration(durSteps, quarter, startStepInMeasure = null) {
   return out;
 }
 
-function emitRestSegments(target, startStepInMeasure, durSteps, quarter, barSteps) {
+function emitRestSegments(target, startStepInMeasure, durSteps, quarter, barSteps, meter = '4/4') {
+  const meterObj = resolveMeter(meter);
+  if (meterObj.id === '3/4' && durSteps === 3 * quarter && startStepInMeasure === 0) {
+    target.push({ isRest: true, dur: 2 * quarter, type: 'half', dot: false });
+    target.push({ isRest: true, dur: quarter, type: 'quarter', dot: false });
+    return;
+  }
   // Prefer quarter + half rests aligned to beats when starting with 3-quarter rest in 4/4 (§18: h rest + q rest)
-  if (durSteps === 3 * quarter && (startStepInMeasure % barSteps) === 0) {
+  if (meterObj.hasMidpoint && durSteps === 3 * quarter && (startStepInMeasure % barSteps) === 0) {
     target.push({ isRest: true, dur: 2 * quarter, type: 'half', dot: false });
     target.push({ isRest: true, dur: quarter, type: 'quarter', dot: false });
     return;
   }
-  if (durSteps === 3 * quarter && (startStepInMeasure % barSteps) === quarter) {
+  if (meterObj.hasMidpoint && durSteps === 3 * quarter && (startStepInMeasure % barSteps) === quarter) {
     target.push({ isRest: true, dur: quarter, type: 'quarter', dot: false });
     target.push({ isRest: true, dur: 2 * quarter, type: 'half', dot: false });
     return;
   }
-  for (const seg of decomposeDuration(durSteps, quarter)) {
+  for (const seg of decomposeDuration(durSteps, quarter, null, meter)) {
     target.push({ isRest: true, ...seg });
   }
 }
 
-function emitNoteSegments(target, span, startStepInMeasure, durSteps, tieStop, tieStart, quarter) {
-  const parts = decomposeDuration(durSteps, quarter, startStepInMeasure);
+function emitNoteSegments(target, span, startStepInMeasure, durSteps, tieStop, tieStart, quarter, meter = '4/4') {
+  const parts = decomposeDuration(durSteps, quarter, startStepInMeasure, meter);
   parts.forEach((seg, i) => {
     const stopHere = (i === 0 && tieStop) || i > 0;
     const startHere = (i === parts.length - 1 && tieStart) || i < parts.length - 1;
@@ -182,6 +190,7 @@ export function exportMusicXML(piece, format = 'satb') {
 function exportSATBXML(piece) {
   const { measures, keyCtx, activeVoiceIds, voices } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
+  const meterObj = resolveMeter(piece.meter);
   const fifths = keyCtx?.fifths ?? 0;
 
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
@@ -198,7 +207,7 @@ function exportSATBXML(piece) {
 
   for (const vId of activeVoiceIds) {
     const pId = `P${vId + 1}`;
-    const sliced = sliceVoiceIntoMeasures(voices[vId], measures);
+    const sliced = sliceVoiceIntoMeasures(voices[vId], measures, quarter, meterObj.id);
     xml += `  <part id="${pId}">\n`;
 
     for (let m = 0; m < measures; m++) {
@@ -206,7 +215,7 @@ function exportSATBXML(piece) {
       if (m === 0) {
         let clefXml = '<clef><sign>G</sign><line>2</line></clef>';
         if (vId === 2 || vId === 3) clefXml = '<clef><sign>F</sign><line>4</line></clef>';
-        xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>${clefXml}</attributes>`;
+        xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths></key><time><beats>${meterObj.beats}</beats><beat-type>${meterObj.beatType}</beat-type></time>${clefXml}</attributes>`;
       }
       xml += renderMeasureEventsXml(sliced[m], keyCtx);
       if (m === measures - 1) {
@@ -224,10 +233,11 @@ function exportSATBXML(piece) {
 function exportPianoXML(piece) {
   const { measures, keyCtx, activeVoiceIds, voices } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
+  const meterObj = resolveMeter(piece.meter);
   const fifths = keyCtx?.fifths ?? 0;
   const slicedByVoice = {};
   for (const vId of activeVoiceIds) {
-    slicedByVoice[vId] = sliceVoiceIntoMeasures(voices[vId], measures);
+    slicedByVoice[vId] = sliceVoiceIntoMeasures(voices[vId], measures, quarter, meterObj.id);
   }
 
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
@@ -239,14 +249,14 @@ function exportPianoXML(piece) {
   for (let m = 0; m < measures; m++) {
     xml += `    <measure number="${m + 1}">`;
     if (m === 0) {
-      xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>`;
+      xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths></key><time><beats>${meterObj.beats}</beats><beat-type>${meterObj.beatType}</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>`;
     }
     activeVoiceIds.forEach((vId, idx) => {
-      const staffNum = vId <= 1 ? 1 : 2;
+      const staffNum = (vId === 0 || vId === 1 || vId === 4) ? 1 : 2;
       const voiceNum = vId + 1;
       xml += renderMeasureEventsXml(slicedByVoice[vId][m], keyCtx, voiceNum, staffNum);
       if (idx < activeVoiceIds.length - 1) {
-        xml += `<backup><duration>${STEPS_PER_MEASURE * quarter}</duration></backup>`;
+        xml += `<backup><duration>${quartersPerMeasure(meterObj) * quarter}</duration></backup>`;
       }
     });
     if (m === measures - 1) {
@@ -287,8 +297,9 @@ export function exportMidiBytes(piece, bpm = 96) {
   };
 
   // Track 0: Tempo + Time Signature
+  const meterObj = resolveMeter(piece.meter);
   const tempoTrack = [
-    0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08, // 4/4
+    0x00, 0xff, 0x58, 0x04, meterObj.beats, Math.round(Math.log2(meterObj.beatType)), 0x18, 0x08,
     0x00, 0xff, 0x51, 0x03,
     (usPerQuarter >>> 16) & 0xff, (usPerQuarter >>> 8) & 0xff, usPerQuarter & 0xff,
     0x00, 0xff, 0x2f, 0x00,

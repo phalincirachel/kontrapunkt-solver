@@ -21,6 +21,10 @@ const VOICE_PATCHES = [
     harmonics: [1, 0.39, 0.15, 0.058, 0.024, 0.011],
     pan: 0.38, attack: 0.021, release: 0.052, vibratoHz: 4.6, vibratoCents: 2.2,
   },
+  { // Mezzo-Soprano
+    harmonics: [1, 0.26, 0.14, 0.045, 0.026, 0.008],
+    pan: -0.22, attack: 0.017, release: 0.046, vibratoHz: 5.0, vibratoCents: 3.1,
+  },
 ];
 
 const VIBRATO_DELAY = 0.13;
@@ -30,6 +34,13 @@ export class CounterpointAudioPlayer {
   constructor() {
     this.ctx = null;
     this.isPlaying = false;
+    this.isPaused = false;
+    this.pausedStep = 0;
+    this.currentStep = 0;
+    this.startStep = 0;
+    this.lastPiece = null;
+    this.lastBpm = 96;
+    this.lastOpts = null;
     this.activeNodes = [];
     this.rafId = null;
     this.startAudioTime = 0;
@@ -53,18 +64,42 @@ export class CounterpointAudioPlayer {
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
-  play(piece, bpm = 96, { onStepChange = null, onEnded = null, mutedVoices = new Set() } = {}) {
-    this.stop();
+  _teardownAudio() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    for (const node of this.activeNodes) {
+      try {
+        if (typeof node.stop === 'function') node.stop();
+        node.disconnect();
+      } catch {}
+    }
+    this.activeNodes = [];
+  }
+
+  play(piece, bpm = 96, opts = {}) {
+    const { startStep = 0, onStepChange = null, onEnded = null, mutedVoices = new Set() } = opts;
+    this._teardownAudio();
     this.ensureContext();
 
+    this.lastPiece = piece;
+    this.lastBpm = bpm;
+    this.lastOpts = { onStepChange, onEnded, mutedVoices };
     this.onStepChange = onStepChange;
     this.onEnded = onEnded;
     this.secondsPerStep = 60 / Math.max(40, Math.min(200, bpm)) / (piece.stepsPerQuarter ?? 1);
     this.totalSteps = piece.totalSteps;
+    const clampedStart = Math.max(0, Math.min(Math.max(0, this.totalSteps - 1), Math.floor(startStep)));
+    this.startStep = clampedStart;
+    this.currentStep = clampedStart;
+    this.pausedStep = clampedStart;
+    this.isPaused = false;
     this.isPlaying = true;
 
     const now = this.ctx.currentTime + 0.06;
     this.startAudioTime = now;
+    const remainingDuration = Math.max(0.05, (this.totalSteps - clampedStart) * this.secondsPerStep);
 
     const master = this.ctx.createGain();
     master.gain.value = 0.24;
@@ -74,7 +109,7 @@ export class CounterpointAudioPlayer {
     for (const vId of piece.activeVoiceIds) {
       if (mutedVoices.has(vId)) continue;
       const track = piece.voices[vId];
-      const patch = VOICE_PATCHES[vId];
+      const patch = VOICE_PATCHES[vId] || VOICE_PATCHES[1];
       const sineCoefficients = Float32Array.of(0, ...patch.harmonics);
       const wave = this.ctx.createPeriodicWave(new Float32Array(sineCoefficients.length), sineCoefficients);
       const peak = track.role === 'cantus' ? 0.37 : 0.33;
@@ -91,12 +126,15 @@ export class CounterpointAudioPlayer {
       const vibrato = this.ctx.createOscillator();
       vibrato.frequency.value = patch.vibratoHz;
       vibrato.start(now);
-      vibrato.stop(now + this.totalSteps * this.secondsPerStep);
+      vibrato.stop(now + remainingDuration);
       this.activeNodes.push(vibrato);
 
       for (const span of track.notes) {
-        const tStart = now + span.startStep * this.secondsPerStep;
-        const duration = span.durationSteps * this.secondsPerStep;
+        const spanEnd = span.endStep ?? (span.startStep + span.durationSteps);
+        if (spanEnd <= clampedStart) continue;
+        const effStart = Math.max(span.startStep, clampedStart);
+        const tStart = now + (effStart - clampedStart) * this.secondsPerStep;
+        const duration = Math.max(0.02, (spanEnd - effStart) * this.secondsPerStep);
         const tEnd = tStart + duration;
         const attack = Math.min(patch.attack, duration * 0.18);
         const decay = Math.min(0.09, duration * 0.30);
@@ -129,16 +167,21 @@ export class CounterpointAudioPlayer {
     }
 
     let prevStep = -1;
+    if (this.onStepChange) {
+      this.onStepChange(clampedStart);
+      prevStep = clampedStart;
+    }
     const tick = () => {
       if (!this.isPlaying || !this.ctx) return;
-      const elapsed = this.ctx.currentTime - this.startAudioTime;
-      const curStep = Math.floor(elapsed / this.secondsPerStep);
+      const elapsed = Math.max(0, this.ctx.currentTime - this.startAudioTime);
+      const curStep = clampedStart + Math.floor(elapsed / this.secondsPerStep);
       if (curStep >= this.totalSteps) {
         this.stop();
         if (this.onEnded) this.onEnded();
         return;
       }
-      if (curStep >= 0 && curStep !== prevStep) {
+      this.currentStep = curStep;
+      if (curStep !== prevStep) {
         prevStep = curStep;
         if (this.onStepChange) this.onStepChange(curStep);
       }
@@ -147,19 +190,42 @@ export class CounterpointAudioPlayer {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  pause() {
+    if (!this.isPlaying) return;
+    const step = this.ctx && this.secondsPerStep > 0
+      ? this.startStep + Math.floor(Math.max(0, this.ctx.currentTime - this.startAudioTime) / this.secondsPerStep)
+      : this.currentStep;
+    this.pausedStep = Math.max(0, Math.min(Math.max(0, this.totalSteps - 1), step));
+    this.currentStep = this.pausedStep;
+    this.isPlaying = false;
+    this.isPaused = true;
+    this._teardownAudio();
+    if (this.onStepChange) this.onStepChange(this.pausedStep);
+  }
+
+  resume() {
+    if (!this.isPaused || !this.lastPiece) return;
+    this.play(this.lastPiece, this.lastBpm, { ...(this.lastOpts || {}), startStep: this.pausedStep });
+  }
+
+  seek(step) {
+    const clamped = Math.max(0, Math.min(Math.max(0, this.totalSteps - 1), Math.floor(step)));
+    this.pausedStep = clamped;
+    this.currentStep = clamped;
+    if (this.isPlaying && this.lastPiece) {
+      this.play(this.lastPiece, this.lastBpm, { ...(this.lastOpts || {}), startStep: clamped });
+    } else if (this.isPaused) {
+      if (this.onStepChange) this.onStepChange(clamped);
+    }
+  }
+
   stop() {
     this.isPlaying = false;
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-    for (const node of this.activeNodes) {
-      try {
-        if (typeof node.stop === 'function') node.stop();
-        node.disconnect();
-      } catch {}
-    }
-    this.activeNodes = [];
+    this.isPaused = false;
+    this.pausedStep = 0;
+    this.currentStep = 0;
+    this.startStep = 0;
+    this._teardownAudio();
     if (this.onStepChange) this.onStepChange(-1);
   }
 }

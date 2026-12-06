@@ -1,12 +1,17 @@
 import { parseTextMelody, parseMusicXMLMelody } from '../io/parsers.js';
-import { sliceVoiceIntoMeasures } from '../io/musicxml.js';
+import { defaultKeySigAlter, sliceVoiceIntoMeasures } from '../io/musicxml.js';
 import { STEPS_PER_MEASURE, FLORID_STEPS_PER_QUARTER } from '../theory/constants.js';
+import { barStepsFor, resolveMeter } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
 import { buildVoiceTrack, normalizeFixedMelody } from '../theory/score.js';
 
 export const EDITOR_QUARTER = FLORID_STEPS_PER_QUARTER;
 export const EDITOR_BAR = STEPS_PER_MEASURE * EDITOR_QUARTER;
 export const EDITOR_DURATIONS = { whole: 8, half: 4, quarter: 2, eighth: 1 };
+
+export function draftBarSteps(draft) {
+  return barStepsFor(draft?.meter, EDITOR_QUARTER);
+}
 
 const LETTERS = 'CDEFGAB';
 const NATURAL = [0, 2, 4, 5, 7, 9, 11];
@@ -23,8 +28,8 @@ export function noteAtPosition(position, alter) {
   return { pitch: (octave + 1) * 12 + NATURAL[letterIdx] + alter, spelling };
 }
 
-export function writtenPitch(note) {
-  return note.spelling ?? spellPitch(note.pitch);
+export function writtenPitch(note, keyCtx = null) {
+  return note.spelling ?? spellPitch(note.pitch, keyCtx);
 }
 
 export function noteLabel(note) {
@@ -32,20 +37,29 @@ export function noteLabel(note) {
   return `${step}${alter < 0 ? 'b'.repeat(-alter) : '#'.repeat(alter)}${octave}`;
 }
 
-export function draftFromPitches(pitches) {
-  return { measures: pitches.length, stepsPerQuarter: EDITOR_QUARTER,
-    notes: pitches.map((pitch, bar) => ({ pitch, startStep: bar * EDITOR_BAR, durationSteps: EDITOR_BAR })) };
+export function draftFromPitches(pitches, meter = '4/4') {
+  const meterId = resolveMeter(meter).id;
+  const bar = barStepsFor(meterId, EDITOR_QUARTER);
+  return {
+    measures: pitches.length,
+    stepsPerQuarter: EDITOR_QUARTER,
+    ...(meterId !== '4/4' ? { meter: meterId } : {}),
+    notes: pitches.map((pitch, index) => ({ pitch, startStep: index * bar, durationSteps: bar })),
+  };
 }
 
-export function isWholeNoteCantus({ measures, notes }) {
-  return notes.length > 0 && notes.length === measures && notes.every(({ startStep, durationSteps }, bar) =>
-    startStep === bar * EDITOR_BAR && durationSteps === EDITOR_BAR);
+export function isWholeNoteCantus(draft) {
+  const { measures, notes } = draft;
+  const bar = draftBarSteps(draft);
+  return notes.length > 0 && notes.length === measures && notes.every(({ startStep, durationSteps }, index) =>
+    startStep === index * bar && durationSteps === bar);
 }
 
 export function makeMelodyInput(draft, halfBars) {
   const melody = normalizeFixedMelody(draft);
-  return isWholeNoteCantus(melody) ? { cantusPitches: melody.notes.map(note => note.pitch) }
-    : { fixedMelody: melody, harmonicRhythm: halfBars ? 'half-bars' : 'strict' };
+  return isWholeNoteCantus(melody)
+    ? { cantusPitches: melody.notes.map(note => note.pitch), ...(melody.meter && melody.meter !== '4/4' ? { meter: melody.meter } : {}) }
+    : { fixedMelody: melody, harmonicRhythm: halfBars ? 'half-bars' : 'strict', ...(melody.meter && melody.meter !== '4/4' ? { meter: melody.meter } : {}) };
 }
 
 export function parseMelodyDraft(text) {
@@ -76,11 +90,13 @@ export function parseMelodyDraft(text) {
 
 export function formatMelodyDraft(draft) {
   if (isWholeNoteCantus(draft)) return draft.notes.map(noteLabel).join(' ');
-  const track = buildVoiceTrack(0, 'melody', draft.notes, draft.measures, EDITOR_QUARTER);
-  return sliceVoiceIntoMeasures(track, draft.measures).map(events => events.map(event => {
+  const meterId = resolveMeter(draft?.meter).id;
+  const track = buildVoiceTrack(0, 'melody', draft.notes, draft.measures, EDITOR_QUARTER, meterId);
+  const body = sliceVoiceIntoMeasures(track, draft.measures, EDITOR_QUARTER, meterId).map(events => events.map(event => {
     const pitch = event.isRest ? 'R' : noteLabel(draft.notes[event.noteIndex]);
     return `${pitch}:${TEXT_DURATIONS[event.type]}${event.dot ? '.' : ''}${event.tieStart ? '~' : ''}`;
   }).join(' ')).join(' | ');
+  return meterId !== '4/4' ? `${meterId} | ${body}` : body;
 }
 
 export function noteAtStep(notes, step) {
@@ -93,6 +109,7 @@ export function endStep(note) {
 
 /** Timed edits replace the selected event and keep the following onsets in place. */
 export function writeDraftEvent(draft, startStep, durationSteps, note) {
+  const bar = draftBarSteps(draft);
   const end = startStep + durationSteps;
   const retained = draft.notes.filter(span => span.startStep !== startStep);
   if (retained.some(span => span.startStep < end && endStep(span) > startStep)) {
@@ -101,19 +118,20 @@ export function writeDraftEvent(draft, startStep, durationSteps, note) {
   if (note && (note.pitch < 0 || note.pitch > 127)) throw new RangeError('Diese Tonhöhe liegt außerhalb des MIDI-Tonumfangs.');
   if (note) retained.push({ ...note, startStep, durationSteps });
   retained.sort((a, b) => a.startStep - b.startStep);
-  return { ...draft, notes: retained, measures: Math.max(draft.measures, Math.ceil(end / EDITOR_BAR)) };
+  return { ...draft, notes: retained, measures: Math.max(draft.measures, Math.ceil(end / bar)) };
 }
 
-export function tieBoundary(note, step = note.startStep) {
-  const firstBarline = (Math.floor(note.startStep / EDITOR_BAR) + 1) * EDITOR_BAR;
-  const boundary = Math.max(firstBarline, Math.floor(step / EDITOR_BAR) * EDITOR_BAR);
+export function tieBoundary(note, step = note.startStep, meter = '4/4') {
+  const bar = barStepsFor(meter, EDITOR_QUARTER);
+  const firstBarline = (Math.floor(note.startStep / bar) + 1) * bar;
+  const boundary = Math.max(firstBarline, Math.floor(step / bar) * bar);
   return boundary < endStep(note) ? boundary : null;
 }
 
 export function editTie(draft, step, length) {
   const note = noteAtStep(draft.notes, step);
   const end = endStep(note);
-  const boundary = tieBoundary(note, step);
+  const boundary = tieBoundary(note, step, draft.meter);
   if (boundary != null) {
     const first = writeDraftEvent(draft, note.startStep, boundary - note.startStep, note);
     return writeDraftEvent(first, boundary, end - boundary, note);
@@ -125,24 +143,203 @@ export function editTie(draft, step, length) {
 }
 
 export function insertDraftBar(draft, measure) {
-  const start = measure * EDITOR_BAR;
+  const bar = draftBarSteps(draft);
+  const start = measure * bar;
   const notes = draft.notes.flatMap(note => {
-    if (note.startStep >= start) return { ...note, startStep: note.startStep + EDITOR_BAR };
+    if (note.startStep >= start) return { ...note, startStep: note.startStep + bar };
     if (endStep(note) <= start) return note;
     return [{ ...note, durationSteps: start - note.startStep },
-      { ...note, startStep: start + EDITOR_BAR, durationSteps: endStep(note) - start }];
+      { ...note, startStep: start + bar, durationSteps: endStep(note) - start }];
   });
   return { ...draft, notes, measures: draft.measures + 1 };
 }
 
 export function removeDraftBar(draft, measure) {
-  const start = measure * EDITOR_BAR;
-  const end = start + EDITOR_BAR;
+  const bar = draftBarSteps(draft);
+  const start = measure * bar;
+  const end = start + bar;
   const notes = draft.notes.flatMap(note => {
     if (endStep(note) <= start) return note;
-    if (note.startStep >= end) return { ...note, startStep: note.startStep - EDITOR_BAR };
+    if (note.startStep >= end) return { ...note, startStep: note.startStep - bar };
     const durationSteps = Math.max(0, start - note.startStep) + Math.max(0, endStep(note) - end);
     return durationSteps > 0 ? { ...note, startStep: Math.min(start, note.startStep), durationSteps } : [];
   });
   return { ...draft, notes, measures: draft.measures - 1 };
+}
+
+export function changeDraftMeter(draft, nextMeter) {
+  const targetMeter = resolveMeter(nextMeter).id;
+  const curMeter = resolveMeter(draft?.meter).id;
+  if (targetMeter === curMeter) return draft;
+  const oldBar = barStepsFor(curMeter, EDITOR_QUARTER);
+  const newBar = barStepsFor(targetMeter, EDITOR_QUARTER);
+  const meterField = targetMeter !== '4/4' ? { meter: targetMeter } : {};
+  const { meter: _dropped, ...rest } = draft;
+  if (isWholeNoteCantus(draft)) {
+    return {
+      ...rest,
+      ...meterField,
+      notes: draft.notes.map((note, idx) => ({ ...note, startStep: idx * newBar, durationSteps: newBar })),
+    };
+  }
+  const remapped = [];
+  for (const note of draft.notes) {
+    const barIdx = Math.floor(note.startStep / oldBar);
+    const offset = note.startStep - barIdx * oldBar;
+    if (offset >= newBar) continue;
+    const isWholeOld = offset === 0 && note.durationSteps === oldBar;
+    const dur = isWholeOld ? newBar : Math.min(note.durationSteps, newBar - offset);
+    if (dur > 0) remapped.push({ ...note, startStep: barIdx * newBar + offset, durationSteps: dur });
+  }
+  return { ...rest, ...meterField, notes: remapped };
+}
+
+export function transposeDraft(draft, semitones, targetKeyCtx = null) {
+  const notes = draft.notes.map(note => {
+    const nextPitch = note.pitch + semitones;
+    if (nextPitch < 24 || nextPitch > 108) {
+      throw new RangeError('Transposition überschreitet den zulässigen Tonbereich.');
+    }
+    let spelling;
+    if (!targetKeyCtx && note.spelling && semitones % 12 === 0) {
+      spelling = { ...note.spelling, octave: note.spelling.octave + semitones / 12 };
+    } else {
+      spelling = spellPitch(nextPitch, targetKeyCtx);
+    }
+    return { ...note, pitch: nextPitch, spelling };
+  });
+  return { ...draft, notes };
+}
+
+/** Extracts notes overlapping `[startStep, endStep)`, clipped and shifted to start at 0. */
+export function extractDraftRange(draft, startStep, endStep) {
+  const start = Math.max(0, startStep);
+  const end = Math.max(start, endStep);
+  const notes = [];
+  for (const note of draft.notes) {
+    const noteEnd = endStepOf(note);
+    if (noteEnd <= start || note.startStep >= end) continue;
+    const clippedStart = Math.max(note.startStep, start);
+    const clippedEnd = Math.min(noteEnd, end);
+    notes.push({
+      ...note,
+      startStep: clippedStart - start,
+      durationSteps: clippedEnd - clippedStart,
+    });
+  }
+  return { lengthSteps: end - start, barSteps: draftBarSteps(draft), notes };
+}
+
+function endStepOf(note) {
+  return note.startStep + note.durationSteps;
+}
+
+/** Converts `[startStep, endStep)` to rests while preserving surrounding notes and measure count. */
+export function clearDraftRange(draft, startStep, endStep) {
+  const start = Math.max(0, startStep);
+  const end = Math.max(start, endStep);
+  if (end <= start) return draft;
+  const notes = [];
+  for (const note of draft.notes) {
+    const noteEnd = endStepOf(note);
+    if (noteEnd <= start || note.startStep >= end) {
+      notes.push(note);
+      continue;
+    }
+    if (note.startStep < start) {
+      notes.push({ ...note, durationSteps: start - note.startStep });
+    }
+    if (noteEnd > end) {
+      notes.push({ ...note, startStep: end, durationSteps: noteEnd - end });
+    }
+  }
+  notes.sort((a, b) => a.startStep - b.startStep);
+  return { ...draft, notes };
+}
+
+/** Pastes a previously extracted clip at `insertStep`, expanding `measures` if needed. */
+export function pasteDraftRange(draft, insertStep, clip) {
+  if (!clip || !clip.lengthSteps || clip.lengthSteps <= 0) return draft;
+  const at = Math.max(0, insertStep);
+  const bar = draftBarSteps(draft);
+  const targetEnd = at + clip.lengthSteps;
+  const cleared = clearDraftRange(draft, at, targetEnd);
+  const pasted = clip.notes.map(note => ({
+    ...note,
+    startStep: note.startStep + at,
+  }));
+  const notes = [...cleared.notes, ...pasted].sort((a, b) => a.startStep - b.startStep);
+  return {
+    ...draft,
+    notes,
+    measures: Math.max(draft.measures, Math.ceil(targetEnd / bar)),
+  };
+}
+
+/** Removes all measures in `[startMeasure, endMeasure]` inclusive and shifts subsequent notes left. */
+export function removeDraftBars(draft, startMeasure, endMeasure = startMeasure) {
+  if (draft.measures <= 0) return draft;
+  const lo = Math.max(0, Math.min(draft.measures - 1, Math.min(startMeasure, endMeasure)));
+  const hi = Math.max(0, Math.min(draft.measures - 1, Math.max(startMeasure, endMeasure)));
+  const count = hi - lo + 1;
+  const bar = draftBarSteps(draft);
+  const cutStart = lo * bar;
+  const cutEnd = (hi + 1) * bar;
+  const cutLen = cutEnd - cutStart;
+  const notes = [];
+  for (const note of draft.notes) {
+    const noteEnd = endStepOf(note);
+    if (noteEnd <= cutStart) {
+      notes.push(note);
+    } else if (note.startStep >= cutEnd) {
+      notes.push({ ...note, startStep: note.startStep - cutLen });
+    } else {
+      const before = Math.max(0, cutStart - note.startStep);
+      const after = Math.max(0, noteEnd - cutEnd);
+      const total = before + after;
+      if (total > 0) {
+        notes.push({ ...note, startStep: Math.min(cutStart, note.startStep), durationSteps: total });
+      }
+    }
+  }
+  return { ...draft, notes, measures: Math.max(0, draft.measures - count) };
+}
+
+/** Transposes notes whose start falls in `[startStep, endStep)` by `semitones`. */
+export function transposeDraftRange(draft, startStep, endStep, semitones, targetKeyCtx = null) {
+  if (!semitones) return draft;
+  const notes = draft.notes.map(note => {
+    if (note.startStep < startStep || note.startStep >= endStep) return note;
+    const nextPitch = note.pitch + semitones;
+    if (nextPitch < 24 || nextPitch > 108) {
+      throw new RangeError('Transposition exceeds the valid pitch range.');
+    }
+    let spelling;
+    if (!targetKeyCtx && note.spelling && semitones % 12 === 0) {
+      spelling = { ...note.spelling, octave: note.spelling.octave + semitones / 12 };
+    } else {
+      spelling = spellPitch(nextPitch, targetKeyCtx);
+    }
+    return { ...note, pitch: nextPitch, spelling };
+  });
+  return { ...draft, notes };
+}
+
+/** Shifts notes starting in `[startStep, endStep)` diatonically by staff steps (e.g. +1/-1). */
+export function shiftDraftRangeDiatonic(draft, startStep, endStep, diatonicSteps, keyCtx = null) {
+  if (!diatonicSteps) return draft;
+  const fifths = keyCtx?.fifths ?? 0;
+  const notes = draft.notes.map(note => {
+    if (note.startStep < startStep || note.startStep >= endStep) return note;
+    const cur = writtenPitch(note);
+    const nextPos = staffPosition(cur) + diatonicSteps;
+    const letterIdx = ((nextPos % 7) + 7) % 7;
+    const alter = defaultKeySigAlter(letterIdx, fifths);
+    const nextNote = noteAtPosition(nextPos, alter);
+    if (nextNote.pitch < 24 || nextNote.pitch > 108) {
+      throw new RangeError('Transposition exceeds the valid pitch range.');
+    }
+    return { ...note, ...nextNote };
+  });
+  return { ...draft, notes };
 }

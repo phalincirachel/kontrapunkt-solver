@@ -2,7 +2,8 @@
  * Non-Chord Tone (NCT) & Harmony Inference Helper for the Artinfuser Validator (§5, §6, §8, §57, §61-71)
  * Pure read-only analysis — never mutates solver rules or relaxes red prohibitions.
  */
-import { STEPS_PER_MEASURE, CONSONANT_MOD12_WITH_BASS } from '../theory/constants.js';
+import { CONSONANT_MOD12_WITH_BASS } from '../theory/constants.js';
+import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
 import { mod12, analyzeInterval } from '../theory/key.js';
 
 /**
@@ -45,7 +46,7 @@ export function ensurePieceHarmonies(piece) {
 
   const { measures, keyCtx, activeVoiceIds, voices } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
-  const barSteps = STEPS_PER_MEASURE * quarter;
+  const barSteps = barStepsFor(piece.meter, quarter);
   const inferred = [];
   for (let m = 0; m < measures; m++) {
     const startStep = m * barSteps;
@@ -116,7 +117,9 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
   const { voices, activeVoiceIds, keyCtx, measures } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
-  const barSteps = STEPS_PER_MEASURE * quarter;
+  const qPerBar = quartersPerMeasure(piece.meter);
+  const barSteps = qPerBar * quarter;
+  const isThreeFour = qPerBar === 3;
   const result = new Map();
 
   for (const vId of activeVoiceIds) {
@@ -135,7 +138,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
     // Pass 1: Identify chord tones AND ties that become suspensions on a new harmony (§61-64)
     for (let i = 0; i < n; i++) {
       if (florid) {
-        classifyFloridSuspension(piece, track, i, labels, harmonyAtStep, quarter, barSteps, allowPotentialPreparation);
+        classifyFloridSuspension(piece, track, i, labels, harmonyAtStep, quarter, barSteps, isThreeFour, allowPotentialPreparation);
         continue;
       }
       const sp = notes[i];
@@ -443,7 +446,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
   return result;
 }
 
-function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, quarter, barSteps, allowPotentialPreparation) {
+function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, quarter, barSteps, isThreeFour, allowPotentialPreparation) {
   if (labels[index]) return;
   const { notes, voiceId } = track;
   const { keyCtx, activeVoiceIds, voices } = piece;
@@ -475,7 +478,8 @@ function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, qu
     const previous = voices[id].atStep[note.startStep - 1];
     return previous && previous.pitch !== note.pitch;
   })));
-  if (!(prepDur === 2 * quarter || wholePreparation) || prepDur < susDur || !allowedDuration) return;
+  const validPrep = prepDur === 2 * quarter || (isThreeFour && prepDur === quarter) || wholePreparation;
+  if (!validPrep || prepDur < susDur || !allowedDuration) return;
 
   const harmony = harmonyAtStep[susStep];
   const firstResolution = notes[index + 1];

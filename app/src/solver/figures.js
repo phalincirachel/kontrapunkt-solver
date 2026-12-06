@@ -5,16 +5,18 @@
  * this module enumerates ONLY valid Artinfuser 1-measure melodic figures connecting
  * measure `m` to the next measure's downbeat target `pNext` under harmony `chord`!
  */
+import { VOCAL_RANGES } from '../theory/constants.js';
+import { quartersPerMeasure } from '../theory/meter.js';
 import { mod12, analyzeInterval } from '../theory/key.js';
 import { getAllScalePitchesInRange, getPitchesInRangeForPcs, isLegalMelodicStepOrLeap, pitchRegisterCost } from './entryPlan.js';
 
-function addBeatMasks(figures, m, chord) {
-  const mStart = m * 4;
+function addBeatMasks(figures, m, chord, qPerBar = 4) {
+  const mStart = m * qPerBar;
   for (const figure of figures) {
     figure.onsetMask = 0;
     figure.ctMask = 0;
     for (const span of figure.spans) figure.onsetMask |= 1 << (span.startStep - mStart);
-    for (let beat = 0; beat < 4; beat++) {
+    for (let beat = 0; beat < qPerBar; beat++) {
       const pitch = figure.pitchesByBeat[beat];
       if (pitch !== null && chord.pcsSet.has(mod12(pitch))) figure.ctMask |= 1 << beat;
     }
@@ -23,14 +25,15 @@ function addBeatMasks(figures, m, chord) {
 }
 
 /**
- * Generates all locally legal NoteSpan figures inside measure `m` (`steps 4*m .. 4*m+4`)
+ * Generates all locally legal NoteSpan figures inside measure `m` (`steps qPerBar*m .. qPerBar*(m+1)`)
  * for a single voice `vId` (`role = 'sp2' | 'sp3'`), given:
  *  - `pStart`: pitch at `startInMeasure` (or null if voice has not entered yet in measure `m`!)
- *  - `pNext`: target beat-1 pitch at `4*(m+1)` (chord tone of `nextChord`)
+ *  - `pNext`: target beat-1 pitch at `qPerBar*(m+1)` (chord tone of `nextChord`)
  *  - `entryStep`: voice's global first onset step
  */
 export function generateVoiceMeasureFigures(options) {
-  return addBeatMasks(generateMeasureFigures(options), options.m, options.chord);
+  const qPerBar = quartersPerMeasure(options.meter);
+  return addBeatMasks(generateMeasureFigures({ ...options, qPerBar }), options.m, options.chord, qPerBar);
 }
 
 function generateMeasureFigures({
@@ -48,16 +51,18 @@ function generateMeasureFigures({
   forbiddenBeat2Pcs = null,
   allowSoftLeaps = false,
   allowLateSp3Entry = false,
+  qPerBar = 4,
+  vocalRanges = VOCAL_RANGES,
 }) {
-  const mStart = m * 4;
-  const mEnd = mStart + 4;
+  const mStart = m * qPerBar;
+  const mEnd = mStart + qPerBar;
 
-  // Final measure (`m === measures - 1`): always a single whole note `pStart` (§19)
+  // Final measure (`m === measures - 1`): always a single full-bar note `pStart` (§19)
   if (m === measures - 1) {
     return [{
-      spans: [{ pitch: pStart, startStep: mStart, durationSteps: 4 }],
-      pitchesByBeat: [pStart, pStart, pStart, pStart],
-      localCost: pitchRegisterCost(vId, pStart),
+      spans: [{ pitch: pStart, startStep: mStart, durationSteps: qPerBar }],
+      pitchesByBeat: Array(qPerBar).fill(pStart),
+      localCost: pitchRegisterCost(vId, pStart, false, vocalRanges),
     }];
   }
 
@@ -65,24 +70,36 @@ function generateMeasureFigures({
   if (entryStep >= mEnd) {
     return [{
       spans: [],
-      pitchesByBeat: [null, null, null, null],
+      pitchesByBeat: Array(qPerBar).fill(null),
       localCost: 0,
     }];
   }
 
-  const scalePitches = getAllScalePitchesInRange(vId, keyCtx);
-  const chordPitches = getPitchesInRangeForPcs(vId, chord.pcsSet);
+  const scalePitches = getAllScalePitchesInRange(vId, keyCtx, vocalRanges);
+  const chordPitches = getPitchesInRangeForPcs(vId, chord.pcsSet, vocalRanges);
   const isCT = (p) => chord.pcsSet.has(mod12(p));
+
+  if (qPerBar === 3 && (role === 'sp2' || role === 'sp3')) {
+    const options = {
+      vId, role, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx,
+      scalePitches, chordPitches, isCT, isLowestVoice, forbiddenBeat2Pcs, allowSoftLeaps, vocalRanges,
+    };
+    const figures = generateThreeQuarterFigures(options);
+    if (m === 0 && entryStep === 1 && allowLateSp3Entry) {
+      figures.push(...generateThreeQuarterFigures({ ...options, entryStep: 2 }));
+    }
+    return figures;
+  }
 
   if (role === 'sp2') {
     return generateSp2Figures({
-      vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, chordPitches, isCT, isLowestVoice, allowSoftLeaps,
+      vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, chordPitches, isCT, isLowestVoice, allowSoftLeaps, vocalRanges,
     });
   }
 
   if (role === 'sp3') {
     const options = {
-      vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, chordPitches, isCT, isLowestVoice, forbiddenBeat2Pcs, allowSoftLeaps,
+      vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, chordPitches, isCT, isLowestVoice, forbiddenBeat2Pcs, allowSoftLeaps, vocalRanges,
     };
     const figures = generateSp3Figures(options);
     if (m === 0 && entryStep === 1 && allowLateSp3Entry) {
@@ -94,8 +111,129 @@ function generateMeasureFigures({
   return [];
 }
 
+function generateThreeQuarterFigures({
+  vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, isCT, isLowestVoice, forbiddenBeat2Pcs = null, allowSoftLeaps = false, vocalRanges = VOCAL_RANGES,
+}) {
+  const out = [];
+  const isPenult = m === measures - 2;
+
+  // Case A: Enters on beat 3 (`rQ rQ Q`)
+  if (entryStep === mStart + 2) {
+    for (const p2 of scalePitches) {
+      if (!isCT(p2)) continue;
+      if (isLowestVoice && mod12(p2) === chord.fifthPc) continue;
+      if (p2 === pNext || !isLegalMelodicStepOrLeap(p2, pNext, keyCtx, false)) continue;
+      if (chord.isSeventh && chord.seventhPc != null && mod12(p2) === chord.seventhPc) {
+        const diff7 = pNext - p2;
+        if (diff7 !== -1 && diff7 !== -2) continue;
+      }
+      let cost = pitchRegisterCost(vId, p2, true, vocalRanges);
+      if (m === 0 && chord.rootDeg === 0 && mod12(p2) !== keyCtx.root && mod12(p2) !== chord.fifthPc) cost += 590;
+      cost += Math.abs(pNext - p2) <= 2 ? 2 : 16;
+      cost += barlineLeapPenalty(null, p2, pNext, chord, nextChord);
+      cost += leadingToneResolutionPenalty(p2, pNext, chord, nextChord, keyCtx);
+      out.push({
+        spans: [{ pitch: p2, startStep: mStart + 2, durationSteps: 1 }],
+        pitchesByBeat: [null, null, p2],
+        approachDir: Math.sign(pNext - p2),
+        localCost: cost,
+      });
+    }
+    return selectBalancedFigures(out, 20);
+  }
+
+  // Case B: Enters on beat 2 (`rQ Q Q`)
+  if (entryStep === mStart + 1) {
+    for (const p1 of scalePitches) {
+      if (!isCT(p1)) continue;
+      if (isLowestVoice && mod12(p1) !== chord.bassPc) continue;
+      let startCost = pitchRegisterCost(vId, p1, true, vocalRanges);
+      if (m === 0 && chord.rootDeg === 0 && mod12(p1) !== keyCtx.root && mod12(p1) !== chord.fifthPc) startCost += 590;
+      for (const p2 of scalePitches) {
+        if (p2 === p1 || p2 === pNext || !isLegalMelodicStepOrLeap(p1, p2, keyCtx, false) || !isLegalMelodicStepOrLeap(p2, pNext, keyCtx, false)) continue;
+        const p2CT = isCT(p2);
+        if (isPenult && !p2CT && keyCtx.hasLeadingTone && mod12(p2) === keyCtx.leadingTonePc) continue;
+        if (p2CT && chord.isSeventh && chord.seventhPc != null && mod12(p2) === chord.seventhPc) {
+          const diff7 = pNext - p2;
+          if (diff7 !== -1 && diff7 !== -2) continue;
+        }
+        const seq = [p1, p2, pNext];
+        const ctFlags = [true, p2CT, true];
+        if (!validateQuarterSubsequenceNcts(seq, ctFlags, keyCtx, isPenult)) continue;
+        const contourPen = checkLocalContourClean(seq, keyCtx, isPenult, allowSoftLeaps);
+        if (contourPen === null) continue;
+        let cost = startCost + contourPen + scoreQuarterContour(seq, ctFlags, vId, vocalRanges, keyCtx);
+        cost += barlineLeapPenalty(p1, p2, pNext, chord, nextChord);
+        cost += leadingToneResolutionPenalty(p2, pNext, chord, nextChord, keyCtx);
+        out.push({
+          spans: [{ pitch: p1, startStep: mStart + 1, durationSteps: 1 }, { pitch: p2, startStep: mStart + 2, durationSteps: 1 }],
+          pitchesByBeat: [null, p1, p2],
+          approachDir: Math.sign(pNext - p2),
+          localCost: cost,
+        });
+      }
+    }
+    return selectBalancedFigures(out, 20);
+  }
+
+  // Case C: Full 3/4 bar (`[pStart, p1, p2] -> pNext`)
+  if (!isCT(pStart)) return out;
+  const loBound = Math.min(pStart, pNext) - 7;
+  const hiBound = Math.max(pStart, pNext) + 7;
+  const localScale = scalePitches.filter(p => p >= loBound && p <= hiBound);
+
+  for (const p1 of localScale) {
+    if (p1 === pStart) continue;
+    if (forbiddenBeat2Pcs && forbiddenBeat2Pcs.has(mod12(p1))) continue;
+    if (!isLegalMelodicStepOrLeap(pStart, p1, keyCtx, false)) continue;
+    const p1CT = isCT(p1);
+    const iv01 = analyzeInterval(pStart, p1, keyCtx);
+    if (!p1CT && iv01.genericInterval !== 2) continue;
+
+    for (const p2 of localScale) {
+      if (p2 === p1 || p2 === pNext) continue;
+      if (!isLegalMelodicStepOrLeap(p1, p2, keyCtx, false) || !isLegalMelodicStepOrLeap(p2, pNext, keyCtx, false)) continue;
+      const p2CT = isCT(p2);
+      if (isPenult && !p2CT && keyCtx.hasLeadingTone && mod12(p2) === keyCtx.leadingTonePc) continue;
+      if (p2CT && chord.isSeventh && chord.seventhPc != null && mod12(p2) === chord.seventhPc) {
+        const diff7 = pNext - p2;
+        if (diff7 !== -1 && diff7 !== -2) continue;
+      }
+      const seq = [pStart, p1, p2, pNext];
+      const ctFlags = [true, p1CT, p2CT, true];
+      let bass5thPen = 0;
+      if (isLowestVoice) {
+        for (let k = 1; k <= 2; k++) {
+          if (mod12(seq[k]) === chord.fifthPc && (Math.abs(seq[k] - seq[k - 1]) > 2 || Math.abs(seq[k + 1] - seq[k]) > 2)) {
+            bass5thPen += 28;
+          }
+        }
+      }
+      if (!validateQuarterSubsequenceNcts(seq, ctFlags, keyCtx, isPenult)) continue;
+      const contourPen = checkLocalContourClean(seq, keyCtx, isPenult, allowSoftLeaps);
+      if (contourPen === null) continue;
+      let cost = scoreQuarterContour(seq, ctFlags, vId, vocalRanges, keyCtx) + bass5thPen + contourPen;
+      if (isPenult && keyCtx.hasLeadingTone && mod12(p2) === keyCtx.leadingTonePc && p2CT) cost -= 25;
+      cost += barlineLeapPenalty(p1, p2, pNext, chord, nextChord);
+      cost += leadingToneResolutionPenalty(p2, pNext, chord, nextChord, keyCtx);
+      cost += melodicMinorQuarterPenalty(seq, ctFlags, keyCtx);
+      out.push({
+        spans: [
+          { pitch: pStart, startStep: mStart, durationSteps: 1 },
+          { pitch: p1, startStep: mStart + 1, durationSteps: 1 },
+          { pitch: p2, startStep: mStart + 2, durationSteps: 1 },
+        ],
+        pitchesByBeat: [pStart, p1, p2],
+        approachDir: Math.sign(pNext - p2),
+        localCost: cost,
+      });
+    }
+  }
+  return selectBalancedFigures(out, 22);
+}
+
 function generateSp2Figures({
-  vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, isCT, isLowestVoice, allowSoftLeaps = false,
+  vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, isCT, isLowestVoice, allowSoftLeaps = false, vocalRanges = VOCAL_RANGES,
 }) {
   const out = [];
   const isPenult = m === measures - 2;
@@ -113,7 +251,7 @@ function generateSp2Figures({
         if (diff7 !== -1 && diff7 !== -2) continue;
       }
 
-      let cost = pitchRegisterCost(vId, p2);
+      let cost = pitchRegisterCost(vId, p2, false, vocalRanges);
       if (m === 0 && chord.rootDeg === 0) {
         const pc2 = mod12(p2);
         if (pc2 !== keyCtx.root && pc2 !== chord.fifthPc) cost += 590; // §57Aa
@@ -196,7 +334,7 @@ function generateSp2Figures({
       sp2FifthPen += 580;
     }
 
-    let cost = pitchRegisterCost(vId, p2, false) + (unsteppedBass5th ? (mod12(pNext) === chord.rootPc ? 28 : 52) : 0) + sp2FifthPen;
+    let cost = pitchRegisterCost(vId, p2, false, vocalRanges) + (unsteppedBass5th ? (mod12(pNext) === chord.rootPc ? 28 : 52) : 0) + sp2FifthPen;
     const d1 = Math.abs(p2 - pStart);
     const d2 = Math.abs(pNext - p2);
     // Singing SP2 contour: favor stepwise passing runs, discourage 6th/8ve leaps and static neighbor loops
@@ -232,7 +370,7 @@ function generateSp2Figures({
 }
 
 function generateSp3Figures({
-  vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, isCT, isLowestVoice, forbiddenBeat2Pcs = null, allowSoftLeaps = false,
+  vId, m, measures, mStart, chord, nextChord, pStart, pNext, entryStep, keyCtx, scalePitches, isCT, isLowestVoice, forbiddenBeat2Pcs = null, allowSoftLeaps = false, vocalRanges = VOCAL_RANGES,
 }) {
   const out = [];
   const isPenult = m === measures - 2;
@@ -247,7 +385,7 @@ function generateSp3Figures({
         const diff7 = pNext - p3;
         if (diff7 !== -1 && diff7 !== -2) continue;
       }
-      let cost = pitchRegisterCost(vId, p3);
+      let cost = pitchRegisterCost(vId, p3, true, vocalRanges);
       if (m === 0 && chord.rootDeg === 0 && mod12(p3) !== keyCtx.root && mod12(p3) !== chord.fifthPc) {
         cost += 590;
       }
@@ -268,7 +406,7 @@ function generateSp3Figures({
     for (const p1 of scalePitches) {
       if (!isCT(p1)) continue; // §5 First note of voice MUST be chord tone!
       if (isLowestVoice && mod12(p1) !== chord.bassPc) continue; // §8/§54 Lowest voice enters on bassPc!
-      let startCost = pitchRegisterCost(vId, p1);
+      let startCost = pitchRegisterCost(vId, p1, true, vocalRanges);
       if (m === 0 && chord.rootDeg === 0 && mod12(p1) !== keyCtx.root && mod12(p1) !== chord.fifthPc) {
         startCost += 590;
       }
@@ -295,7 +433,7 @@ function generateSp3Figures({
           const contourPen = checkLocalContourClean([p1, p2, p3, pNext], keyCtx, isPenult, allowSoftLeaps);
           if (contourPen === null) continue;
 
-          let cost = startCost + contourPen + scoreQuarterContour([p1, p2, p3, pNext], [true, p2CT, p3CT, true], vId);
+          let cost = startCost + contourPen + scoreQuarterContour([p1, p2, p3, pNext], [true, p2CT, p3CT, true], vId, vocalRanges, keyCtx);
           cost += barlineLeapPenalty(p2, p3, pNext, chord, nextChord);
           cost += leadingToneResolutionPenalty(p3, pNext, chord, nextChord, keyCtx);
 
@@ -376,7 +514,7 @@ function generateSp3Figures({
         const contourPen = checkLocalContourClean(seq, keyCtx, isPenult, allowSoftLeaps);
         if (contourPen === null) continue;
 
-        let cost = scoreQuarterContour(seq, ctFlags, vId) + bass5thPen + contourPen;
+        let cost = scoreQuarterContour(seq, ctFlags, vId, vocalRanges, keyCtx) + bass5thPen + contourPen;
         if (isPenult && keyCtx.hasLeadingTone && mod12(p3) === keyCtx.leadingTonePc && p3CT) {
           cost -= 25; // reward smooth leading tone arrival on beat 4 of penultimate bar!
         }
@@ -586,7 +724,7 @@ function sp2LeapWeight(dist, vId) {
   return vId === 3 ? 135 : 175; // octave leap: very rare!
 }
 
-function scoreQuarterContour(seq, ctFlags, vId) {
+function scoreQuarterContour(seq, ctFlags, vId, vocalRanges = VOCAL_RANGES, keyCtx = null) {
   let cost = 0;
   let leaps = 0;
   let reversals = 0;
@@ -595,9 +733,27 @@ function scoreQuarterContour(seq, ctFlags, vId) {
   let uniDir = 0;
 
   for (let i = 1; i < seq.length - 1; i++) {
-    const rc = pitchRegisterCost(vId, seq[i], false);
+    const rc = pitchRegisterCost(vId, seq[i], false, vocalRanges);
     // Keep soft register gradient scaled (* 0.45), but NEVER dilute G11_EXTREME boundary penalty (>= 245)!
     cost += rc >= 245 ? rc : (rc * 0.45);
+  }
+
+  // Detect authentic §69 Cambiata or §68 Double Neighbor Tone inside `seq` so we don't penalize classic idioms
+  let idiomMask = 0;
+  if (keyCtx) {
+    for (let i = 0; i + 3 < seq.length; i++) {
+      if (!ctFlags[i] || !ctFlags[i + 3] || ctFlags[i + 1] || ctFlags[i + 2]) continue;
+      const iv1 = analyzeInterval(seq[i], seq[i + 1], keyCtx);
+      const iv2 = analyzeInterval(seq[i + 1], seq[i + 2], keyCtx);
+      const iv3 = analyzeInterval(seq[i + 2], seq[i + 3], keyCtx);
+      if (iv1.genericInterval === 2 && iv2.genericInterval === 3 && iv3.genericInterval === 2) {
+        const isDnt = seq[i] === seq[i + 3] && Math.sign(iv1.semiSigned) !== Math.sign(iv2.semiSigned) && Math.sign(iv2.semiSigned) !== Math.sign(iv3.semiSigned);
+        const isCambiata = Math.sign(iv1.semiSigned) === Math.sign(iv2.semiSigned) && Math.sign(iv3.semiSigned) === -Math.sign(iv2.semiSigned);
+        if (isDnt || isCambiata) {
+          idiomMask |= (1 << i) | (1 << (i + 1)) | (1 << (i + 2)) | (1 << (i + 3));
+        }
+      }
+    }
   }
 
   for (let i = 0; i < seq.length - 1; i++) {
@@ -651,18 +807,20 @@ function scoreQuarterContour(seq, ctFlags, vId) {
   }
 
   // Penalize sawtooth / wiggly zig-zagging inside the measure (`E D E D` or 3+ direction changes in 4 steps!)
-  if (reversals >= 3) cost += 62;
-  else if (reversals === 2 && leaps === 0) cost += 26;
+  if (idiomMask === 0) {
+    if (reversals >= 3) cost += 62;
+    else if (reversals === 2 && leaps === 0) cost += 26;
+  }
 
   for (let i = 0; i + 3 < seq.length; i++) {
-    if (seq[i] === seq[i + 2] && seq[i + 1] === seq[i + 3] && seq[i] !== seq[i + 1]) {
+    if (seq[i] === seq[i + 2] && seq[i + 1] === seq[i + 3] && seq[i] !== seq[i + 1] && (idiomMask & (1 << i)) === 0) {
       cost += 260; // strong anti-oscillation (A B A B -> G32_MOTIF_SP3)!
     }
   }
 
   for (let i = 0; i + 2 < seq.length - 1; i++) {
     const step = Math.abs(seq[i + 1] - seq[i]);
-    if (seq[i] === seq[i + 2] && step >= 1 && step <= 2) cost += 18;
+    if (seq[i] === seq[i + 2] && step >= 1 && step <= 2 && (idiomMask & (1 << i)) === 0) cost += 18;
   }
   if (seq.length === 5) {
     const direction = Math.sign(seq[1] - seq[0]);
@@ -682,18 +840,19 @@ function scoreQuarterContour(seq, ctFlags, vId) {
  * Emergency fallback figure generator for Tier-2 best-effort mode (NEVER returns empty!).
  */
 export function generateEmergencyFallbackFigures(options) {
-  return addBeatMasks(generateFallbackFigures(options), options.m, options.chord);
+  const qPerBar = quartersPerMeasure(options.meter);
+  return addBeatMasks(generateFallbackFigures({ ...options, qPerBar }), options.m, options.chord, qPerBar);
 }
 
-function generateFallbackFigures({ vId, role, m, measures, chord, pStart, pNext, entryStep, keyCtx }) {
-  const mStart = m * 4;
+function generateFallbackFigures({ vId, role, m, measures, chord, pStart, pNext, entryStep, keyCtx, qPerBar = 4, vocalRanges = VOCAL_RANGES }) {
+  const mStart = m * qPerBar;
   if (m === measures - 1) {
-    return [{ spans: [{ pitch: pStart, startStep: mStart, durationSteps: 4 }], pitchesByBeat: [pStart, pStart, pStart, pStart], approachDir: 0, localCost: 500 }];
+    return [{ spans: [{ pitch: pStart, startStep: mStart, durationSteps: qPerBar }], pitchesByBeat: Array(qPerBar).fill(pStart), approachDir: 0, localCost: 500 }];
   }
-  if (entryStep >= mStart + 4) {
-    return [{ spans: [], pitchesByBeat: [null, null, null, null], approachDir: 0, localCost: 0 }];
+  if (entryStep >= mStart + qPerBar) {
+    return [{ spans: [], pitchesByBeat: Array(qPerBar).fill(null), approachDir: 0, localCost: 0 }];
   }
-  const scale = getAllScalePitchesInRange(vId, keyCtx);
+  const scale = getAllScalePitchesInRange(vId, keyCtx, vocalRanges);
   const ct = scale.filter(p => chord.pcsSet.has(mod12(p)));
   const pool = ct.length > 0 ? ct : scale;
   const pickNear = (ref, avoid) => {
@@ -701,6 +860,21 @@ function generateFallbackFigures({ vId, role, m, measures, chord, pStart, pNext,
     return sorted.find(p => p !== avoid) ?? sorted[0] ?? ref;
   };
   const base = pStart ?? pickNear(pNext ?? 60, pNext);
+
+  if (qPerBar === 3 && (role === 'sp2' || role === 'sp3')) {
+    const p1 = pickNear(Math.round(base * 0.67 + pNext * 0.33), base);
+    const p2 = pickNear(Math.round(base * 0.33 + pNext * 0.67), p1);
+    if (entryStep === mStart + 2) {
+      return [{ spans: [{ pitch: p2, startStep: mStart + 2, durationSteps: 1 }], pitchesByBeat: [null, null, p2], approachDir: Math.sign(pNext - p2), localCost: 900 }];
+    }
+    if (entryStep === mStart + 1) {
+      return [{ spans: [{ pitch: p1, startStep: mStart + 1, durationSteps: 1 }, { pitch: p2, startStep: mStart + 2, durationSteps: 1 }], pitchesByBeat: [null, p1, p2], approachDir: Math.sign(pNext - p2), localCost: 900 }];
+    }
+    return [{
+      spans: [{ pitch: base, startStep: mStart, durationSteps: 1 }, { pitch: p1, startStep: mStart + 1, durationSteps: 1 }, { pitch: p2, startStep: mStart + 2, durationSteps: 1 }],
+      pitchesByBeat: [base, p1, p2], approachDir: Math.sign(pNext - p2), localCost: 900,
+    }];
+  }
 
   if (role === 'sp2') {
     if (entryStep === mStart + 2) {

@@ -4,6 +4,7 @@ export const CLEFS = [
   { name: 'treble', bottom: 30, octaveShift: 0 },
   { name: 'bass', bottom: 18, octaveShift: 0 },
   { name: 'bass', bottom: 18, octaveShift: 0 },
+  { name: 'treble', bottom: 30, octaveShift: 0 },
 ];
 
 const DURATIONS = { whole: 'w', half: 'h', quarter: 'q', eighth: '8' };
@@ -15,7 +16,7 @@ export function createStave(x, y, width, clef, signature, showTime) {
   if (clef) stave.addClef(clef.name, 'default', clef.annotation);
   else stave.setBegBarType(Barline.type.NONE);
   if (signature) stave.addKeySignature(signature);
-  if (showTime) stave.addTimeSignature('4/4');
+  if (showTime) stave.addTimeSignature(typeof showTime === 'string' ? showTime : '4/4');
   return stave;
 }
 

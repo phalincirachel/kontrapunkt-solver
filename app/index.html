@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kontrapunkt · Spezies 1–5</title>
+  <title>Counterpoint</title>
   <style>
     :root {
       color-scheme: light;
@@ -78,13 +78,69 @@
     .btn-cancel { background: var(--red); border-color: var(--red); }
     .btn-cancel:hover { background: #78251f; }
     .voice-list { display: grid; gap: 9px; margin-block: 16px 18px; }
+    .voice-row { position: relative; transition: opacity 0.2s, border-color 0.2s, background-color 0.2s; }
     .voice-row[data-fixed="true"] select { border-color: #9ab8a7; background: var(--accent-light); }
+    .voice-row[data-off="true"] {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 9px;
+      border: 1px dashed var(--border);
+      border-radius: 7px;
+      background: transparent;
+      opacity: 0.56;
+      cursor: pointer;
+    }
+    .voice-row[data-off="true"]:hover { opacity: 0.85; border-color: #9ab8a7; }
+    .voice-row[data-off="true"] .voice-heading { margin-bottom: 0; }
+    .voice-row[data-off="true"] .voice-name { font-weight: 600; color: var(--muted); }
+    .voice-row[data-off="true"] .range-badge-btn,
+    .voice-row[data-off="true"] .range-popover { display: none; }
+    .voice-row[data-off="true"] select {
+      width: auto;
+      min-width: 74px;
+      min-height: 27px;
+      padding: 2px 6px;
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
     .voice-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; margin-bottom: 3px; }
     .voice-name { font-weight: 700; font-size: 0.83rem; }
     .range-badge { font-size: 0.74rem; white-space: nowrap; }
+    .range-badge-btn {
+      border: 1px solid transparent;
+      border-radius: 4px;
+      padding: 1px 5px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .range-badge-btn:hover { background: var(--subtle); border-color: var(--border); color: var(--ink); }
     .range-badge.cf-active { color: var(--accent); font-weight: 700; }
+    .range-popover {
+      margin-top: 6px;
+      padding: 8px 9px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--subtle);
+      display: grid;
+      gap: 6px;
+      font-size: 0.78rem;
+    }
+    .range-popover-row { display: flex; align-items: center; gap: 5px; }
+    .range-popover-row label { min-width: 44px; font-weight: 600; color: var(--muted); font-size: 0.75rem; }
+    .range-popover-row select { min-height: 29px; padding: 2px 6px; font-size: 0.77rem; }
+    .range-popover-step { min-width: 26px; min-height: 28px; padding: 0 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--paper); font-weight: 700; }
+    .range-popover-actions { display: flex; justify-content: space-between; align-items: center; }
     .voice-row select { min-height: 34px; font-size: 0.8rem; }
     .row-split { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .tonic-control { display: flex; gap: 4px; align-items: stretch; }
+    .tonic-control select { min-width: 0; flex: 1; }
+    .icon-action-btn { min-width: 34px; padding: 0 8px; flex: 0 0 auto; font-size: 0.92rem; line-height: 1; }
+    .meter-select { width: auto; min-height: 31px; padding: 3px 6px; font-weight: 700; font-size: 0.81rem; background: var(--paper); }
     .check-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 12px; font-size: 0.79rem; }
     .check-row input { margin-top: 4px; }
     .preset-field { width: min(100%, 260px); }
@@ -98,16 +154,22 @@
     }
     .editor-footer, .toolbar, .editor-actions { justify-content: space-between; }
     .editor-sheet { border: 1px solid var(--border); border-radius: 11px; background: #fffefa; }
-    .editor-toolbar { gap: 6px 12px; padding: 8px 11px; border-bottom: 1px solid var(--border); border-radius: 10px 10px 0 0; background: var(--subtle); }
-    .editor-tools { display: flex; align-items: stretch; gap: 3px; }
-    .editor-tools + .editor-tools { border-left: 1px solid var(--border); padding-left: 10px; }
+    .editor-toolbar { flex-wrap: nowrap; gap: 3px; padding: 6px 8px; overflow-x: auto; border-bottom: 1px solid var(--border); border-radius: 10px 10px 0 0; background: var(--subtle); }
+    .editor-tools { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+    .editor-tools + .editor-tools { border-left: 1px solid var(--border); padding-left: 6px; margin-left: 2px; }
     .editor-history { margin-left: auto; }
-    .editor-tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 38px; min-height: 48px; padding: 2px 5px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink); }
+    .editor-tool { display: flex; align-items: center; justify-content: center; min-width: 31px; min-height: 31px; padding: 3px 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink); }
     .editor-tool:hover:not(:disabled) { background: #e9eee7; }
     .editor-tool[aria-pressed="true"] { background: var(--accent-light); border-color: #aac3b3; color: var(--accent-dark); }
-    .tool-symbol { height: 23px; font: 1.4rem/1 'Segoe UI Symbol', 'Noto Music', Georgia, serif; }
-    .tool-caption { font-size: 0.67rem; font-weight: 650; }
-    .note-value { min-width: 49px; }
+    .tool-symbol { height: 20px; font: 1.24rem/1 'Segoe UI Symbol', 'Noto Music', Georgia, serif; }
+    .tool-svg { width: 16px; height: 16px; display: block; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .lang-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 9px; font-size: 0.78rem; letter-spacing: 0.03em; }
+    .lang-toggle .lang-opt { opacity: 0.48; font-weight: 500; }
+    .lang-toggle .lang-opt.active { opacity: 1; font-weight: 700; color: var(--accent-dark); }
+    .lang-toggle .lang-sep { opacity: 0.35; }
+    .export-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .export-icon { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); padding-right: 2px; }
+    .export-icon svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
     .editor-footer { min-height: 43px; padding: 6px 11px; border-top: 1px solid var(--border); font-size: 0.78rem; }
     .editor-status { font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; }
     .editor-bar-actions { gap: 3px; }
@@ -119,15 +181,44 @@
     .editor-text textarea { min-height: 86px; resize: vertical; font: 0.86rem/1.6 Consolas, 'Courier New', monospace; }
     .editor-text p { margin-top: 7px; font-size: 0.78rem; }
     .editor-text .btn-group { margin-top: 9px; }
-    .keyboard-help { margin-top: 11px; font-size: 0.78rem; color: var(--muted); }
-    .keyboard-help summary { width: fit-content; color: var(--accent); cursor: pointer; }
-    .keyboard-help p { margin-top: 5px; }
     .btn-sm[aria-pressed="true"] { background: var(--accent-light); color: var(--accent-dark); border-color: #acbbac; }
     .notation-paper { overflow-x: auto; border: 1px solid var(--border); border-radius: 7px; background: #fffefa; }
     .notation-paper svg { display: block; max-width: none; }
     #melodyStaff { cursor: crosshair; border: 0; border-radius: 0; }
-    #melodyStaff:focus-visible { outline-offset: -2px; }
+    #melodyStaff[data-mode="select"] { cursor: default; user-select: none; }
+    #melodyStaff:focus-visible, #scoreContainer:focus-visible { outline-offset: -2px; }
+    #scoreContainer[data-playing="true"] { cursor: pointer; }
+    #scoreContainer[data-mode="write"] { cursor: crosshair; }
+    #scoreContainer[data-mode="select"] { cursor: default; user-select: none; }
+    .score-editor-drawer {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transform: translateY(-6px);
+      pointer-events: none;
+      margin-bottom: 0;
+      transition:
+        grid-template-rows 1s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 1s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 1s cubic-bezier(0.22, 1, 0.36, 1),
+        margin-bottom 1s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .score-editor-drawer.open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+      margin-bottom: 10px;
+    }
+    .score-editor-drawer-inner { overflow: hidden; min-height: 0; }
+    .score-editor-sheet { border-radius: 9px; }
+    .score-editor-sheet .editor-toolbar { border-bottom: 0; border-radius: 8px; }
+    .score-editor-bar-status { padding: 4px 10px 6px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 0.77rem; }
+    .import-voice-switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.8rem; }
+    .import-voice-switch select { width: auto; min-height: 31px; padding: 3px 8px; font-size: 0.8rem; }
     .editor-selection, .score-playback { fill: #e7f0e9; }
+    .editor-range-selection { fill: rgba(40, 97, 76, 0.16); stroke: rgba(40, 97, 76, 0.45); stroke-width: 1px; pointer-events: none; }
+    .editor-marquee { fill: rgba(40, 97, 76, 0.14); stroke: var(--accent); stroke-width: 1.25px; stroke-dasharray: 4 2; pointer-events: none; }
     .editor-playback { fill: #d8e6eb; }
     .editor-caret { stroke: var(--accent); stroke-width: 1.4px; pointer-events: none; }
     .editor-ghost { fill: var(--accent); opacity: 0.63; pointer-events: none; }
@@ -205,8 +296,7 @@
       .melody-header .preset-field { width: 100%; }
       .editor-toolbar { gap: 4px 5px; padding-inline: 6px; }
       .editor-tools + .editor-tools { padding-left: 4px; }
-      .editor-tool { min-width: 35px; min-height: 43px; padding-inline: 3px; }
-      .note-value { min-width: 39px; }
+      .editor-tool { min-width: 35px; min-height: 34px; padding-inline: 3px; }
       .editor-history { margin-left: 0; }
       .editor-footer { padding-inline: 7px; }
     }
@@ -215,158 +305,176 @@
 <body>
   <main class="wrap">
     <header class="page-header">
-      <h1>Kontrapunkt</h1>
-      <p>Spezies 1–5</p>
+      <h1 id="appTitle">Counterpoint</h1>
+      <button type="button" class="btn-sm lang-toggle" id="langToggleBtn" aria-label="Switch language (EN / DE)" title="Switch language (EN / DE)">
+        <span class="lang-opt active" data-lang="en">EN</span><span class="lang-sep">/</span><span class="lang-opt" data-lang="de">DE</span>
+      </button>
     </header>
     <div class="workspace">
       <section class="card" aria-labelledby="melodyTitle">
         <div class="section-heading melody-header">
           <div>
-            <h2 id="melodyTitle">Vorgabemelodie</h2>
-            <p class="muted" id="melodySummary"></p>
+            <h2 id="melodyTitle">Cantus</h2>
           </div>
           <div class="preset-field">
-            <label class="field-label" for="cfPresetSelect">Melodievorlage</label>
-            <select id="cfPresetSelect"><option value="" disabled>Eigene Melodie</option></select>
+            <label class="field-label" id="presetLabel" for="cfPresetSelect">Melody preset</label>
+            <select id="cfPresetSelect"><option value="" disabled>Custom melody</option></select>
           </div>
         </div>
 
         <div class="editor-sheet">
-          <div class="editor-toolbar" id="melodyToolbar" aria-label="Notenwerkzeuge" role="group">
-            <div class="editor-tools" aria-label="Notenwerte" role="group">
-              <button type="button" class="editor-tool note-value" data-note-value="whole" aria-pressed="false" title="Ganze (1)">
-                <span class="tool-symbol" aria-hidden="true">𝅝</span><span class="tool-caption">Ganze</span>
-              </button>
-              <button type="button" class="editor-tool note-value" data-note-value="half" aria-pressed="false" title="Halbe (2)">
-                <span class="tool-symbol" aria-hidden="true">𝅗𝅥</span><span class="tool-caption">Halbe</span>
-              </button>
-              <button type="button" class="editor-tool note-value" data-note-value="quarter" aria-pressed="true" title="Viertel (3)">
-                <span class="tool-symbol" aria-hidden="true">𝅘𝅥</span><span class="tool-caption">Viertel</span>
-              </button>
-              <button type="button" class="editor-tool note-value" data-note-value="eighth" aria-pressed="false" title="Achtel (4)">
-                <span class="tool-symbol" aria-hidden="true">𝅘𝅥𝅮</span><span class="tool-caption">Achtel</span>
+          <div class="editor-toolbar" id="melodyToolbar" aria-label="Notation tools" role="group">
+            <div class="editor-tools" id="melodyModeGroup" role="group">
+              <button type="button" class="editor-tool" id="melodyModeToggle" aria-pressed="false" aria-label="Selection mode (N)" title="Selection mode (N)">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path>
+                  <path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path>
+                  <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path>
+                  <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path>
+                </svg>
               </button>
             </div>
-            <div class="editor-tools" aria-label="Punktierung, Pause und Bindung" role="group">
-              <button type="button" class="editor-tool" id="melodyDot" aria-pressed="false" title="Punktieren (.)">
-                <span class="tool-symbol" aria-hidden="true">·</span><span class="tool-caption">Punkt</span>
+            <div class="editor-tools" aria-label="Time signature" role="group">
+              <select id="meterSelect" class="meter-select" aria-label="Time signature" title="Time signature">
+                <option value="4/4">4/4</option>
+                <option value="3/4">3/4</option>
+              </select>
+            </div>
+            <div class="editor-tools" aria-label="Note values" role="group">
+              <button type="button" class="editor-tool note-value" data-note-value="whole" aria-label="Whole (1)" aria-pressed="false" title="Whole (1)">
+                <span class="tool-symbol" aria-hidden="true">𝅝</span>
               </button>
-              <button type="button" class="editor-tool" id="melodyRest" title="Pause (0)">
-                <span class="tool-symbol" aria-hidden="true">𝄽</span><span class="tool-caption">Pause</span>
+              <button type="button" class="editor-tool note-value" data-note-value="half" aria-label="Half (2)" aria-pressed="false" title="Half (2)">
+                <span class="tool-symbol" aria-hidden="true">𝅗𝅥</span>
               </button>
-              <button type="button" class="editor-tool" id="melodyTie" aria-pressed="false" title="Haltebogen (T)">
-                <span class="tool-symbol" aria-hidden="true">⌒</span><span class="tool-caption">Bindung</span>
+              <button type="button" class="editor-tool note-value" data-note-value="quarter" aria-label="Quarter (3)" aria-pressed="true" title="Quarter (3)">
+                <span class="tool-symbol" aria-hidden="true">𝅘𝅥</span>
+              </button>
+              <button type="button" class="editor-tool note-value" data-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)">
+                <span class="tool-symbol" aria-hidden="true">𝅘𝅥𝅮</span>
               </button>
             </div>
-            <div class="editor-tools" aria-label="Vorzeichen" role="group">
-              <button type="button" class="editor-tool" data-accidental="-1" aria-label="Erniedrigen" aria-pressed="false" title="Erniedrigen"><span class="tool-symbol">♭</span></button>
-              <button type="button" class="editor-tool" data-accidental="0" aria-label="Auflösen" aria-pressed="true" title="Auflösen"><span class="tool-symbol">♮</span></button>
-              <button type="button" class="editor-tool" data-accidental="1" aria-label="Erhöhen" aria-pressed="false" title="Erhöhen"><span class="tool-symbol">♯</span></button>
+            <div class="editor-tools" aria-label="Dot, rest and tie" role="group">
+              <button type="button" class="editor-tool" id="melodyDot" aria-label="Dot (.)" aria-pressed="false" title="Dot (.)">
+                <span class="tool-symbol" aria-hidden="true">·</span>
+              </button>
+              <button type="button" class="editor-tool" id="melodyRest" aria-label="Rest (0)" title="Rest (0)">
+                <span class="tool-symbol" aria-hidden="true">𝄽</span>
+              </button>
+              <button type="button" class="editor-tool" id="melodyTie" aria-label="Tie (T / +)" aria-pressed="false" title="Tie (T / +)">
+                <span class="tool-symbol" aria-hidden="true">⌒</span>
+              </button>
             </div>
-            <div class="editor-tools editor-history" aria-label="Bearbeiten" role="group">
-              <button type="button" class="editor-tool" id="melodyUndo" aria-label="Rückgängig" title="Rückgängig (Strg+Z)"><span class="tool-symbol">↶</span></button>
-              <button type="button" class="editor-tool" id="melodyRedo" aria-label="Wiederholen" title="Wiederholen (Strg+Umschalt+Z)"><span class="tool-symbol">↷</span></button>
-              <button type="button" class="editor-tool" id="melodyRemove" aria-label="Note löschen" title="Note löschen (Entf)"><span class="tool-symbol">×</span></button>
+            <div class="editor-tools" aria-label="Accidentals" role="group">
+              <button type="button" class="editor-tool" data-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat"><span class="tool-symbol" aria-hidden="true">♭</span></button>
+              <button type="button" class="editor-tool" data-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural"><span class="tool-symbol" aria-hidden="true">♮</span></button>
+              <button type="button" class="editor-tool" data-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp"><span class="tool-symbol" aria-hidden="true">♯</span></button>
+            </div>
+            <div class="editor-tools" aria-label="Transpose" role="group">
+              <button type="button" class="editor-tool" id="melodyTransposeDown" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↓</span></button>
+              <button type="button" class="editor-tool" id="melodyTransposeUp" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↑</span></button>
+            </div>
+            <div class="editor-tools editor-history" aria-label="Edit" role="group">
+              <button type="button" class="editor-tool" id="melodyUndo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)"><span class="tool-symbol" aria-hidden="true">↶</span></button>
+              <button type="button" class="editor-tool" id="melodyRedo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)"><span class="tool-symbol" aria-hidden="true">↷</span></button>
+              <button type="button" class="editor-tool" id="melodyRemove" aria-label="Delete note (Del)" title="Delete note (Del)"><span class="tool-symbol" aria-hidden="true">×</span></button>
             </div>
           </div>
-          <div class="notation-paper" id="melodyStaff" tabindex="0" role="group" aria-labelledby="melodyTitle" aria-describedby="melodyHelp"></div>
+          <div class="notation-paper" id="melodyStaff" tabindex="0" role="group" aria-labelledby="melodyTitle" data-mode="write"></div>
           <div class="editor-footer">
             <output class="editor-status" id="melodySelection" aria-live="polite"></output>
-            <div class="btn-group editor-bar-actions" aria-label="Takte bearbeiten" role="group">
-              <button type="button" class="editor-link" id="melodyInsertBar" title="Takt vor der Einfügemarke einfügen">+ Takt</button>
-              <button type="button" class="editor-link" id="melodyRemoveBar">Takt löschen</button>
-            </div>
           </div>
         </div>
-        <p class="editor-help muted" id="melodyHelp">Notenwert wählen und ins Notensystem klicken. Vorhandene Noten anklicken, um sie zu bearbeiten.</p>
         <p class="editor-help status-error" id="melodyEditError" role="status" hidden></p>
 
         <div class="editor-actions">
-          <div class="btn-group" aria-label="Melodie anhören oder laden" role="group">
-            <button type="button" class="btn-sm" id="melodyPlay">▷ Melodie anhören</button>
-            <button type="button" class="btn-sm" id="melodyImport">Datei laden</button>
-            <input type="file" id="melodyFileInput" accept=".xml,.musicxml,.mid,.midi,.abc,.txt" aria-label="Melodiedatei laden" hidden>
-            <button type="button" class="btn-sm" id="melodyTextToggle" aria-expanded="false" aria-controls="melodyTextPanel">Notentext</button>
+          <div class="btn-group" aria-label="Play or load melody" role="group">
+            <button type="button" class="btn-sm" id="melodyPlay">▷ Play melody</button>
+            <button type="button" class="btn-sm" id="melodyImport">Load file</button>
+            <input type="file" id="melodyFileInput" accept=".xml,.musicxml,.mxl,.mid,.midi,.abc,.txt" aria-label="Load melody file" hidden>
+            <button type="button" class="btn-sm" id="melodyTextToggle" aria-expanded="false" aria-controls="melodyTextPanel">Text notation</button>
           </div>
-          <button type="button" class="editor-link" id="melodyClear">Leeren</button>
+          <button type="button" class="editor-link" id="melodyClear">Clear</button>
         </div>
         <p class="editor-help muted" id="melodyImportStatus" role="status" hidden></p>
+        <div class="import-voice-switch" id="importVoiceSwitch" hidden>
+          <span class="muted" id="importVoiceSwitchLabel">Cantus voice:</span>
+          <select id="importVoiceSelect"></select>
+        </div>
 
         <div class="editor-text" id="melodyTextPanel" hidden>
-          <label class="field-label" for="melodyTextInput">Noten als Text</label>
-          <textarea id="melodyTextInput" rows="3" spellcheck="false" placeholder="D4 F4 E4 D4 oder C5:Q. D5:E E5:H | F5:H. E5:E D5:E" aria-describedby="melodySyntax melodyTextStatus"></textarea>
-          <p class="muted" id="melodySyntax">Für einen Cantus genügen Tonbuchstaben. Mit W, H, Q und E legst du Ganze, Halbe, Viertel und Achtel fest. Ein Punkt punktiert, R setzt eine Pause, ~ bindet und | trennt Takte.</p>
+          <label class="field-label" id="melodyTextLabel" for="melodyTextInput">Notes as text</label>
+          <textarea id="melodyTextInput" rows="3" spellcheck="false" placeholder="D4 F4 E4 D4 or C5:Q. D5:E E5:H | F5:H. E5:E D5:E" aria-describedby="melodySyntax melodyTextStatus"></textarea>
+          <p class="muted" id="melodySyntax">Note letters suffice for a cantus. W, H, Q, E set whole, half, quarter, eighth. Add . for dotted, R for rest, ~ for tie, and | for barlines.</p>
           <div class="btn-group">
-            <button type="button" class="btn-sm" id="melodyApplyText">In Partitur übernehmen</button>
+            <button type="button" class="btn-sm" id="melodyApplyText">Apply to score</button>
             <p class="muted" id="melodyTextStatus" role="status"></p>
           </div>
         </div>
-        <details class="keyboard-help">
-          <summary>Tastaturbefehle</summary>
-          <p>1–4 wählen den Notenwert. A–G oder H setzen einen Ton, 0 eine Pause, Punkt eine Punktierung und T eine Bindung. Pfeile links und rechts verschieben die Einfügemarke, Pfeile auf und ab ändern die Tonhöhe.</p>
-        </details>
       </section>
 
       <section class="card settings" aria-labelledby="settingsTitle">
-        <h2 id="settingsTitle">Besetzung</h2>
-        <label class="field-label" for="ensemblePresetSelect">Ensemble-Vorlage</label>
-        <select id="ensemblePresetSelect"></select>
+        <h2 id="settingsTitle">Ensemble</h2>
+        <select id="ensemblePresetSelect" aria-label="Ensemble preset"></select>
         <div class="voice-list" id="voiceSetup"></div>
         <div class="row-split">
           <div>
-            <label class="field-label" for="modeSelect">Modus</label>
+            <label class="field-label" id="modeLabel" for="modeSelect">Mode</label>
             <select id="modeSelect">
-              <option value="auto">Automatisch</option>
-              <option value="major">Dur (Ionisch)</option>
-              <option value="melodic_minor">Melodisch Moll</option>
-              <option value="dorian">Dorisch</option>
-              <option value="phrygian">Phrygisch</option>
-              <option value="lydian">Lydisch</option>
-              <option value="mixolydian">Mixolydisch</option>
-              <option value="aeolian">Äolisch</option>
+              <option value="auto">Auto</option>
+              <option value="major">Major (Ionian)</option>
+              <option value="melodic_minor">Melodic Minor</option>
+              <option value="dorian">Dorian</option>
+              <option value="phrygian">Phrygian</option>
+              <option value="lydian">Lydian</option>
+              <option value="mixolydian">Mixolydian</option>
+              <option value="aeolian">Aeolian (Natural Minor)</option>
             </select>
           </div>
           <div>
-            <label class="field-label" for="tonicSelect">Grundton</label>
-            <select id="tonicSelect">
-              <option value="auto">Automatisch</option>
-              <option value="0">C</option>
-              <option value="1">Cis</option>
-              <option value="2">D</option>
-              <option value="3">Es</option>
-              <option value="4">E</option>
-              <option value="5">F</option>
-              <option value="6">Fis</option>
-              <option value="7">G</option>
-              <option value="8">As</option>
-              <option value="9">A</option>
-              <option value="10">B</option>
-              <option value="11">H</option>
-            </select>
+            <label class="field-label" id="tonicLabel" for="tonicSelect">Tonic</label>
+            <div class="tonic-control">
+              <select id="tonicSelect">
+                <option value="auto">Auto</option>
+                <option value="0">C</option>
+                <option value="1">C#</option>
+                <option value="2">D</option>
+                <option value="3">Eb</option>
+                <option value="4">E</option>
+                <option value="5">F</option>
+                <option value="6">F#</option>
+                <option value="7">G</option>
+                <option value="8">Ab</option>
+                <option value="9">A</option>
+                <option value="10">Bb</option>
+                <option value="11">B</option>
+              </select>
+              <button type="button" class="btn-sm icon-action-btn" id="tonicTransposeBtn" aria-label="Transpose melody to selected tonic" title="Transpose melody to selected tonic" disabled>⇄</button>
+            </div>
           </div>
         </div>
         <label class="check-row">
           <input type="checkbox" id="autoTransposeCheck" checked>
-          <span>Vorgabe an die Stimmlage anpassen</span>
+          <span id="autoTransposeLabel">Adapt cantus to voice range</span>
         </label>
         <label class="check-row" id="halfBarHarmonyOption">
           <input type="checkbox" id="halfBarHarmonyCheck">
-          <span>Zusätzliche Akkordwechsel auf Schlag 3 erlauben</span>
+          <span id="halfBarHarmonyLabel">Allow additional chord changes on beat 3</span>
         </label>
         <div class="run-options">
           <div>
-            <label class="field-label" for="effortSelect">Gründlichkeit</label>
+            <label class="field-label" id="effortLabel" for="effortSelect">Effort</label>
             <select id="effortSelect">
-              <option value="fast">Schnell</option>
-              <option value="standard" selected>Standard</option>
-              <option value="thorough">Gründlich</option>
-              <option value="deep">Gründlich+</option>
+              <option value="fast">Fast</option>
+              <option value="standard">Standard</option>
+              <option value="thorough">Thorough</option>
+              <option value="deep" selected>Thorough+</option>
             </select>
           </div>
-          <button type="button" class="btn-primary" id="solveBtn">Kontrapunkt berechnen</button>
+          <button type="button" class="btn-primary" id="solveBtn">Generate counterpoint</button>
           <label class="check-row" id="livePreviewOption">
             <input type="checkbox" id="livePreviewCheck" checked>
-            <span>Suche im Notenbild verfolgen</span>
+            <span id="livePreviewLabel">Watch search on score</span>
           </label>
         </div>
         <div class="progress-wrap" id="progressWrap" hidden>
@@ -374,14 +482,13 @@
         </div>
         <div class="run-status">
           <p class="status-banner" id="statusBanner" role="status" hidden></p>
-          <a id="resultJump" href="#resultSection" hidden>Zur Partitur</a>
         </div>
       </section>
     </div>
 
     <section class="card" id="searchPreview" aria-labelledby="searchPreviewTitle" hidden>
       <div class="section-heading">
-        <h2 id="searchPreviewTitle">Suche im Notenbild</h2>
+        <h2 id="searchPreviewTitle">Live search</h2>
         <p class="muted" id="searchPreviewCaption"></p>
       </div>
       <div class="notation-paper" id="searchPreviewScore" tabindex="0" role="group" aria-labelledby="searchPreviewTitle" hidden></div>
@@ -389,38 +496,88 @@
 
     <section class="card" id="resultSection" aria-labelledby="resultTitle" hidden>
       <div class="section-heading">
-        <h2 id="resultTitle">Partitur</h2>
+        <h2 id="resultTitle">Score</h2>
         <p class="muted" id="resultKey"></p>
       </div>
       <div class="toolbar">
         <div class="btn-group">
-          <button type="button" class="btn-sm btn-play" id="playBtn">▶ Anhören</button>
-          <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stopp</button>
-          <button type="button" class="btn-sm" id="followPlaybackBtn" aria-pressed="false">Wiedergabe folgen</button>
+          <button type="button" class="btn-sm btn-play" id="playBtn">▶ Play</button>
+          <button type="button" class="btn-sm" id="pauseAudioBtn" disabled>⏸ Pause</button>
+          <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stop</button>
+          <button type="button" class="btn-sm" id="followPlaybackBtn" aria-pressed="false">Follow playback</button>
           <input type="range" id="bpmSlider" min="56" max="152" value="96" aria-label="Tempo">
           <span class="muted" id="bpmLabel">96 BPM</span>
         </div>
-        <div class="btn-group" aria-label="Partitur exportieren" role="group">
-          <button type="button" class="btn-sm" id="dlSatbBtn">MusicXML · Stimmen</button>
-          <button type="button" class="btn-sm" id="dlPianoBtn">MusicXML · Klavier</button>
+        <div class="export-group" id="exportGroup" aria-label="Download score" role="group">
+          <span class="export-icon" id="exportIcon" aria-hidden="true" title="Download as">
+            <svg viewBox="0 0 24 24">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+          </span>
+          <button type="button" class="btn-sm" id="dlSatbBtn">MusicXML · Voices</button>
+          <button type="button" class="btn-sm" id="dlPianoBtn">MusicXML · Piano</button>
           <button type="button" class="btn-sm" id="dlMidiBtn">MIDI</button>
         </div>
       </div>
-      <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Stimmen bei der Wiedergabe"></div>
-      <div class="notation-paper" id="scoreContainer"></div>
-      <h3 class="rule-heading">Regelprüfung</h3>
+      <div class="score-editor-drawer" id="scoreEditorDrawer" aria-hidden="true">
+        <div class="score-editor-drawer-inner">
+          <div class="editor-sheet score-editor-sheet">
+            <div class="editor-toolbar" id="scoreEditorToolbar" role="group">
+              <div class="editor-tools" role="group">
+                <button type="button" class="editor-tool" data-se-action="mode" aria-pressed="true" aria-label="Write mode (N)" title="Write mode (N)">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+                </button>
+              </div>
+              <div class="editor-tools" role="group">
+                <button type="button" class="editor-tool" data-se-note-value="whole" aria-label="Whole (1)" aria-pressed="false" title="Whole (1)"><span class="tool-symbol" aria-hidden="true">𝅝</span></button>
+                <button type="button" class="editor-tool" data-se-note-value="half" aria-label="Half (2)" aria-pressed="false" title="Half (2)"><span class="tool-symbol" aria-hidden="true">𝅗𝅥</span></button>
+                <button type="button" class="editor-tool" data-se-note-value="quarter" aria-label="Quarter (3)" aria-pressed="true" title="Quarter (3)"><span class="tool-symbol" aria-hidden="true">𝅘𝅥</span></button>
+                <button type="button" class="editor-tool" data-se-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)"><span class="tool-symbol" aria-hidden="true">𝅘𝅥𝅮</span></button>
+              </div>
+              <div class="editor-tools" role="group">
+                <button type="button" class="editor-tool" data-se-action="dot" aria-label="Dot (.)" aria-pressed="false" title="Dot (.)"><span class="tool-symbol" aria-hidden="true">·</span></button>
+                <button type="button" class="editor-tool" data-se-action="rest" aria-label="Rest (0)" title="Rest (0)"><span class="tool-symbol" aria-hidden="true">𝄽</span></button>
+                <button type="button" class="editor-tool" data-se-action="tie" aria-label="Tie (T / +)" aria-pressed="false" title="Tie (T / +)"><span class="tool-symbol" aria-hidden="true">⌒</span></button>
+              </div>
+              <div class="editor-tools" role="group">
+                <button type="button" class="editor-tool" data-se-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat"><span class="tool-symbol" aria-hidden="true">♭</span></button>
+                <button type="button" class="editor-tool" data-se-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural"><span class="tool-symbol" aria-hidden="true">♮</span></button>
+                <button type="button" class="editor-tool" data-se-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp"><span class="tool-symbol" aria-hidden="true">♯</span></button>
+              </div>
+              <div class="editor-tools" role="group">
+                <button type="button" class="editor-tool" data-se-action="down" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↓</span></button>
+                <button type="button" class="editor-tool" data-se-action="up" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↑</span></button>
+              </div>
+              <div class="editor-tools editor-history" role="group">
+                <button type="button" class="editor-tool" data-se-action="undo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)"><span class="tool-symbol" aria-hidden="true">↶</span></button>
+                <button type="button" class="editor-tool" data-se-action="redo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)"><span class="tool-symbol" aria-hidden="true">↷</span></button>
+                <button type="button" class="editor-tool" data-se-action="delete" aria-label="Delete note (Del)" title="Delete note (Del)"><span class="tool-symbol" aria-hidden="true">⌫</span></button>
+                <button type="button" class="editor-tool" data-se-action="close" aria-label="Close editor" title="Close editor"><span class="tool-symbol" aria-hidden="true">×</span></button>
+              </div>
+            </div>
+            <div class="score-editor-bar-status">
+              <output class="editor-status" id="scoreEditorStatus" aria-live="polite"></output>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Playback voice toggles"></div>
+      <div class="notation-paper" id="scoreContainer" tabindex="0"></div>
+      <h3 class="rule-heading" id="ruleHeading">Rule check</h3>
       <details class="input-options" id="melodyWarnings" open hidden>
         <summary id="melodyWarningSummary"></summary>
         <ul id="melodyWarningList"></ul>
       </details>
-      <div class="rule-pills" role="group" aria-label="Regelhinweise filtern">
+      <div class="rule-pills" id="rulePillsGroup" role="group" aria-label="Filter rule diagnostics">
         <button type="button" class="rule-pill rule-pill-btn severity-red" id="badgeRed" data-sev="red" aria-pressed="true"></button>
         <button type="button" class="rule-pill rule-pill-btn severity-yellow" id="badgeYellow" data-sev="yellow" aria-pressed="true"></button>
         <button type="button" class="rule-pill rule-pill-btn severity-green" id="badgeGreen" data-sev="green" aria-pressed="true"></button>
       </div>
       <div class="rule-list">
         <table class="rule-table">
-          <thead><tr><th>Stufe</th><th>Regel</th><th>Stimmen</th><th>Position</th><th>Regelname &amp; Diagnose</th></tr></thead>
+          <thead><tr><th id="thSeverity">Level</th><th id="thRule">Rule</th><th id="thVoices">Voices</th><th id="thPosition">Position</th><th id="thDiagnosis">Rule &amp; Diagnosis</th></tr></thead>
           <tbody id="violationTableBody"></tbody>
         </table>
       </div>

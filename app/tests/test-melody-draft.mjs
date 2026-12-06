@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { buildKeyContext } from '../src/theory/key.js';
 import {
-  draftFromPitches, editTie, formatMelodyDraft, insertDraftBar, makeMelodyInput, parseMelodyDraft,
-  removeDraftBar, writeDraftEvent,
+  changeDraftMeter, draftFromPitches, editTie, formatMelodyDraft, insertDraftBar, makeMelodyInput, parseMelodyDraft,
+  removeDraftBar, transposeDraft, writeDraftEvent,
 } from '../src/ui/melodyDraft.js';
 
 const plain = parseMelodyDraft('C4 D4 E4');
@@ -39,4 +40,27 @@ assert.equal(formatMelodyDraft(inserted), 'C5:H E5:H | R:W | E5:H D5:H | C5:W');
 assert.deepEqual(removeDraftBar(inserted, 1), untied);
 assert.deepEqual(removeDraftBar(insertDraftBar(florid, 3), 3), florid);
 
-console.log('PASS: test-melody-draft.mjs (shared input, typed rhythm, safe edits, ties and bar operations)');
+// Meter conversion (4/4 <-> 3/4) & formatting
+const threeFour = parseMelodyDraft('3/4 | C5:Q D5:Q E5:Q | F5:H E5:Q | C5:H.');
+assert.equal(threeFour.meter, '3/4');
+assert.equal(threeFour.measures, 3);
+assert.equal(formatMelodyDraft(threeFour), '3/4 | C5:Q D5:Q E5:Q | F5:H E5:Q | C5:H.');
+const cfThreeFour = changeDraftMeter(plain, '3/4');
+assert.equal(cfThreeFour.meter, '3/4');
+assert.equal(makeMelodyInput(cfThreeFour).meter, '3/4');
+assert.deepEqual(cfThreeFour.notes.map(n => [n.startStep, n.durationSteps]), [[0, 6], [6, 6], [12, 6]]);
+const backFourFour = changeDraftMeter(cfThreeFour, '4/4');
+assert.equal(backFourFour.meter, undefined);
+assert.deepEqual(makeMelodyInput(backFourFour), makeMelodyInput(plain));
+
+// Transposition (+5 into F major, octave shift, and out-of-range guard)
+const fKey = buildKeyContext(5, 'major');
+const transposedF = transposeDraft(parseMelodyDraft('C5:H D5:Q E5:Q | F5:W | C5:W'), 5, fKey);
+assert.deepEqual(transposedF.notes.map(n => n.pitch), [77, 79, 81, 82, 77]);
+assert.equal(transposedF.notes[3].spelling.step, 'B');
+assert.equal(transposedF.notes[3].spelling.alter, -1);
+const transposedOctDown = transposeDraft(transposedF, -12);
+assert.deepEqual(transposedOctDown.notes.map(n => n.pitch), [65, 67, 69, 70, 65]);
+assert.throws(() => transposeDraft(parseMelodyDraft('C5:W'), 70), /Tonbereich/);
+
+console.log('PASS: test-melody-draft.mjs (shared input, typed rhythm, safe edits, ties, meters and transposition)');

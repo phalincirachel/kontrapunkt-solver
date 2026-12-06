@@ -2,7 +2,8 @@
  * Core Score / Piece Representation for Multi-Voice Species Counterpoint (Species 1–4, extensible to 5).
  * Pure data structures & fast O(1) step-indexed accessors shared by Validator, Solver, and Exporters.
  */
-import { STEPS_PER_MEASURE, VOCAL_RANGES } from './constants.js';
+import { VOCAL_RANGES, VOICE_IDS, isHigherVoice } from './constants.js';
+import { barStepsFor, quartersPerMeasure, resolveMeter } from './meter.js';
 
 /**
  * Creates a VoiceTrack from an ordered list of NoteSpans in the score's time grid:
@@ -36,8 +37,8 @@ import { STEPS_PER_MEASURE, VOCAL_RANGES } from './constants.js';
  *     - And at every quarter step `s`, `atStep[s]` tells you the sounding `NoteSpan`, whether `s === span.startStep`
  *       (an actual onset!), or `s > span.startStep` (sustained / tied!).
  */
-export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures, stepsPerQuarter = 1) {
-  const barSteps = STEPS_PER_MEASURE * stepsPerQuarter;
+export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures, stepsPerQuarter = 1, meter = '4/4') {
+  const barSteps = barStepsFor(meter, stepsPerQuarter);
   const totalSteps = totalMeasures * barSteps;
   const sorted = [...(rawNotes || [])]
     .filter(n => n && n.pitch != null && n.durationSteps > 0)
@@ -87,17 +88,18 @@ export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures, stepsPer
  * @param {Array}  params.harmonies - Array of HarmonySpan { startStep, endStep, chord } on the same grid as notes
  * @param {number} params.stepsPerQuarter - 1 for the quarter grid, 2 for the eighth grid
  */
-export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm }) {
-  const totalSteps = measures * STEPS_PER_MEASURE * stepsPerQuarter;
+export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm, meter = '4/4', vocalRanges = null }) {
+  const meterId = resolveMeter(meter).id;
+  const totalSteps = measures * quartersPerMeasure(meterId) * stepsPerQuarter;
   const voiceTracks = {};
   const activeVoiceIds = [];
 
-  for (let v = 0; v < 4; v++) {
+  for (const v of VOICE_IDS) {
     const spec = voices[v];
     if (!spec || spec.role === 'off') {
-      voiceTracks[v] = buildVoiceTrack(v, 'off', [], measures, stepsPerQuarter);
+      voiceTracks[v] = buildVoiceTrack(v, 'off', [], measures, stepsPerQuarter, meterId);
     } else {
-      voiceTracks[v] = buildVoiceTrack(v, spec.role, spec.notes, measures, stepsPerQuarter);
+      voiceTracks[v] = buildVoiceTrack(v, spec.role, spec.notes, measures, stepsPerQuarter, meterId);
       activeVoiceIds.push(v);
     }
   }
@@ -116,7 +118,9 @@ export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQ
     measures,
     totalSteps,
     ...(stepsPerQuarter !== 1 ? { stepsPerQuarter } : {}),
+    ...(meterId !== '4/4' ? { meter: meterId } : {}),
     ...(harmonicRhythm ? { harmonicRhythm } : {}),
+    ...(vocalRanges && vocalRanges !== VOCAL_RANGES ? { vocalRanges } : {}),
     keyCtx,
     voices: voiceTracks,
     activeVoiceIds, // sorted top-to-bottom e.g. [0, 1, 2, 3] or [0, 2, 3]
@@ -131,40 +135,44 @@ export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQ
  * If octave shift alone isn't enough (very wide CF), picks the octave shift minimizing out-of-range / extreme notes,
  * or optionally transposes diatonically when requested.
  */
-export function fitCantusToVoiceRange(pitches, targetVoiceId, allowTranspose = true, voiceRoles = null) {
-  return fitPitchesToVoiceRange(pitches, targetVoiceId, allowTranspose, voiceRoles);
+export function fitCantusToVoiceRange(pitches, targetVoiceId, allowTranspose = true, voiceRoles = null, vocalRanges = VOCAL_RANGES) {
+  return fitPitchesToVoiceRange(pitches, targetVoiceId, allowTranspose, voiceRoles, null, vocalRanges);
 }
 
 /** Checks a monophonic melody before constructing any step-indexed tracks. Rests are gaps. */
-export function normalizeFixedMelody(melody, { minMeasures = 3, allowEmpty = false } = {}) {
+export function normalizeFixedMelody(melody, { minMeasures = 3, allowEmpty = false, preserveSpelling = false } = {}) {
   const { measures, stepsPerQuarter, notes } = melody ?? {};
+  const meterId = resolveMeter(melody?.meter).id;
+  const qPerBar = quartersPerMeasure(meterId);
   if (!Number.isSafeInteger(measures) || measures < minMeasures || ![1, 2].includes(stepsPerQuarter)) {
-    throw new RangeError(`Die Vorgabemelodie benötigt mindestens ${minMeasures} ${minMeasures === 1 ? '4/4-Takt' : '4/4-Takte'} im Viertel- oder Achtelraster.`);
+    throw new RangeError(`Die Vorgabemelodie benötigt mindestens ${minMeasures} ${minMeasures === 1 ? `${meterId}-Takt` : `${meterId}-Takte`} im Viertel- oder Achtelraster.`);
   }
   if (!Array.isArray(notes) || (!allowEmpty && !notes.length)) throw new RangeError('Die Vorgabemelodie enthält keine Noten.');
-  const end = measures * STEPS_PER_MEASURE * stepsPerQuarter;
+  const end = measures * qPerBar * stepsPerQuarter;
   const sorted = notes.map(note => {
     const { pitch, startStep, durationSteps } = note ?? {};
     if (!Number.isInteger(pitch) || pitch < 0 || pitch > 127 || !Number.isSafeInteger(startStep) || startStep < 0
       || !Number.isSafeInteger(durationSteps) || durationSteps < 1 || startStep + durationSteps > end) {
       throw new RangeError('Ein Ton der Vorgabemelodie liegt außerhalb des Tonhöhen- oder Zeitrasters.');
     }
-    return { pitch, startStep, durationSteps };
+    return preserveSpelling && note.spelling
+      ? { pitch, startStep, durationSteps, spelling: note.spelling }
+      : { pitch, startStep, durationSteps };
   }).sort((a, b) => a.startStep - b.startStep);
   if (sorted.some((note, i) => i > 0 && sorted[i - 1].startStep + sorted[i - 1].durationSteps > note.startStep)) {
     throw new RangeError('Die Töne der Vorgabemelodie dürfen sich nicht überlappen.');
   }
-  return { measures, stepsPerQuarter, notes: sorted };
+  return { measures, stepsPerQuarter, ...(meterId !== '4/4' ? { meter: meterId } : {}), notes: sorted };
 }
 
-export function fitMelodyToVoiceRange(notes, targetVoiceId, allowTranspose = true, voiceRoles = null) {
+export function fitMelodyToVoiceRange(notes, targetVoiceId, allowTranspose = true, voiceRoles = null, vocalRanges = VOCAL_RANGES) {
   const { shiftSemitones, fitsStrictly } = fitPitchesToVoiceRange(notes.map(note => note.pitch), targetVoiceId,
-    allowTranspose, voiceRoles, notes.map(note => note.durationSteps));
+    allowTranspose, voiceRoles, notes.map(note => note.durationSteps), vocalRanges);
   return { notes: notes.map(note => ({ ...note, pitch: note.pitch + shiftSemitones })), shiftSemitones, fitsStrictly };
 }
 
-function fitPitchesToVoiceRange(pitches, targetVoiceId, allowTranspose, voiceRoles, durations = null) {
-  const range = VOCAL_RANGES[targetVoiceId];
+function fitPitchesToVoiceRange(pitches, targetVoiceId, allowTranspose, voiceRoles, durations = null, vocalRanges = VOCAL_RANGES) {
+  const range = (vocalRanges || VOCAL_RANGES)[targetVoiceId];
   if (!range || !pitches || pitches.length === 0) {
     return { pitches: [...(pitches || [])], shiftSemitones: 0, fitsStrictly: false };
   }
@@ -175,9 +183,9 @@ function fitPitchesToVoiceRange(pitches, targetVoiceId, allowTranspose, voiceRol
   // without pushing the CF into extreme range boundaries (which causes G11_EXTREME & G11_DISBAL cascades!)
   let targetCenter = (range.min + range.max) / 2;
   if (voiceRoles) {
-    const active = [0, 1, 2, 3].filter(v => voiceRoles[v] && voiceRoles[v] !== 'off');
-    const voicesBelow = active.filter(v => v > targetVoiceId).length;
-    const voicesAbove = active.filter(v => v < targetVoiceId).length;
+    const active = VOICE_IDS.filter(v => voiceRoles[v] && voiceRoles[v] !== 'off');
+    const voicesBelow = active.filter(v => isHigherVoice(targetVoiceId, v)).length;
+    const voicesAbove = active.filter(v => isHigherVoice(v, targetVoiceId)).length;
     targetCenter += (voicesBelow - voicesAbove) * 0.9;
   }
 

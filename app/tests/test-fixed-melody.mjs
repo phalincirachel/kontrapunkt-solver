@@ -58,7 +58,8 @@ assert.match(xml, /<type>quarter<\/type>\s*<dot\/>/);
 assert.match(xml, /<tie type="start"\/>/);
 assert.match(xml, /<tie type="stop"\/>/);
 assert.deepEqual(parseMusicXMLMelody(xml), prepared);
-assert.throws(() => parseMusicXMLMelody(xml.replace('<beats>4</beats>', '<beats>3</beats>')), /4\/4-Takt/);
+assert.throws(() => parseMusicXMLMelody(xml.replace('<beats>4</beats>', '<beats>5</beats>')), /4\/4- oder 3\/4-Takt/);
+assert.throws(() => parseMusicXMLMelody(xml.replace('<beats>4</beats>', '<beats>3</beats>')), /3\/4-Takt/);
 assert.equal(new TextDecoder().decode(exportMidiBytes(piece).slice(0, 4)), 'MThd');
 
 const partialPickup = `<score-partwise><part id="P1">

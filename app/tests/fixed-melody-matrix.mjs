@@ -20,13 +20,17 @@ const drafts = [
 ];
 const cases = [];
 
-for (const mode of modes) {
+for (const [modeIndex, mode] of modes.entries()) {
   const { root } = BENCHMARK_CANTUS_FIRMI.find(cantus => cantus.mode === mode);
   const { baseScalePcs } = buildKeyContext(root, mode);
   const fixedMelody = { measures: 5, stepsPerQuarter: 2, notes: drafts.map(([degree, startStep, durationSteps]) => ({
     pitch: 60 + root + mod12(baseScalePcs[degree] - root), startStep, durationSteps,
   })) };
   for (const voiceRoles of ensembles) cases.push({ fixedMelody, voiceRoles, mode, tonic: root });
+  const floridVoices = modeIndex % 2 === 0
+    ? { 0: 'melody', 1: 'sp5', 2: 'sp5', 3: 'sp5' }
+    : { 0: 'sp5', 1: 'sp5', 2: 'sp5', 3: 'melody' };
+  cases.push({ fixedMelody, voiceRoles: floridVoices, mode, tonic: root, effort: 'standard' });
 }
 
 const floridMixed = parseTextMelody('C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5:W | C5:W');
@@ -58,6 +62,7 @@ for (const [index, options] of cases.entries()) {
     assert.equal(validatePiece(piece).redCount, validation.solverRedCount);
     assert.deepEqual(validation.violations.filter(issue => issue.severity === 'red').map(issue => [issue.code, issue.location, issue.voices]), []);
     assert.notEqual(result.fallbackTier, 'best_effort');
+    assert.ok(!validation.violations.some(issue => issue.code === 'Y21_SP5_RHYTHM' || issue.code === 'Y21_SP5_QUAVERS'));
     for (const id of piece.activeVoiceIds.filter(id => piece.voices[id].role === 'sp5')) {
       const rhythms = Array.from({ length: piece.measures - 2 }, (_, measure) => rhythmKey(measureRhythm(piece.voices[id], measure + 1, 2)));
       assert.ok(new Set(rhythms).size >= 2, 'Spezies 5 hat keinen rhythmischen Wechsel');

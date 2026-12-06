@@ -12,6 +12,7 @@ import { scoreHarmonyAndProgression } from './skeleton.js';
 const BAR = STEPS_PER_MEASURE * QUARTER;
 const HALF = 2 * QUARTER;
 const nextTick = () => new Promise(resolve => setTimeout(resolve, 0));
+const POLISH_PASSES = { fast: 1, standard: 2, thorough: 3, deep: 5 };
 
 /** Joint harmony and accompaniment search for a supplied, immutable rhythmic line. */
 export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mode, tonic, autoTransposeCf, effort,
@@ -84,7 +85,8 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mode
   if (!best) throw new Error('Für die Vorgabemelodie konnte keine vollständige Begleitung aufgebaut werden.');
 
   report('lns', 78, 'Prüfe Stimmführung und alternative Harmonisierungen …');
-  best = await polishMelodyAccompaniment(best, effort === 'fast' ? 1 : 2, checkCancelled,
+  const passes = Object.hasOwn(POLISH_PASSES, effort) ? POLISH_PASSES[effort] : POLISH_PASSES.standard;
+  best = await polishMelodyAccompaniment(best, passes, checkCancelled,
     (measure, piece) => publish('lns', measure, 'accepted', piece));
   const { piece, validation, music, context, tier } = best;
   const elapsedMs = Date.now() - started;

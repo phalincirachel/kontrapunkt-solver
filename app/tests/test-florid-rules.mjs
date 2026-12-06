@@ -80,6 +80,20 @@ const fifths = buildPiece({
 const fifth = validatePiece(fifths).violations.find(issue => issue.code === 'R42_PAR_5_8' && issue.step === 15 && issue.voices.includes(2));
 assert.equal(fifth.location, 'Takt 2, Schlag 4 und');
 
+// §50 permits a short crossing of neighbouring parts in a three-part texture.
+const crossingVoices = {
+  2: { role: 'sp5', notes: makeNotes([[8, 5, 59], [13, 1, 52], [14, 2, 55]]) },
+  3: { role: 'sp1', notes: makeNotes([[8, 8, 55]]) },
+};
+const threeParts = buildPiece({ ...piece, voices: { 0: piece.voices[0], ...crossingVoices } });
+const shortCrossing = validatePiece(threeParts).violations.find(issue => issue.code === 'G50_CROSSING');
+assert.equal(shortCrossing.step, 13);
+assert.equal(shortCrossing.severity, 'green');
+assert.deepEqual(shortCrossing.voices, [2, 3]);
+
+const twoParts = buildPiece({ ...piece, voices: crossingVoices });
+assert.ok(validatePiece(twoParts).violations.some(issue => issue.code === 'R50_CROSS_RED' && issue.step === 13));
+
 // §58 requires an attack at a change of harmony, including inside the penultimate bar.
 const splitHarmonies = [...piece.harmonies.slice(0, 2),
   { startStep: 16, endStep: 22, chord: chord('V') },

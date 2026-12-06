@@ -595,48 +595,19 @@ function presentResult(data) {
   mutedVoices.clear();
 
   const { piece, validation, cantusTranspositionSemitones, elapsedMs, fallbackTier } = data;
-  const florid = piece.activeVoiceIds.some(id => piece.voices[id].role === 'sp5');
   const melody = piece.activeVoiceIds.some(id => piece.voices[id].role === 'melody');
   const shiftTxt = cantusTranspositionSemitones !== 0
     ? ` · ${melody ? 'Melodie' : 'Cantus'} ${cantusTranspositionSemitones > 0 ? '+' : '−'}${Math.abs(cantusTranspositionSemitones)} Halbtöne`
     : '';
 
-  let summary;
-  let bannerKind;
-  if (validation.redCount > 0) {
-    const conflicts = `${validation.redCount} Regelkonflikt${validation.redCount === 1 ? '' : 'e'}`;
-    if (fallbackTier === 'best_effort') {
-      summary = florid ? `Spezies 5 · Suche ohne 0-Rot-Ergebnis · ${conflicts}` : `Bestmöglicher Kontrapunkt (streng 0-Rot nicht lösbar: ${conflicts})`;
-    } else {
-      summary = `Ergebnis mit ${validation.redCount} Regelverst${validation.redCount === 1 ? 'oß' : 'ößen'}`;
-    }
-    bannerKind = 'warn';
-  } else if (validation.yellowCount > 0) {
-    summary = fallbackTier === 'expanded'
-      ? `0 harte Verstöße · ${validation.yellowCount} ${validation.yellowCount === 1 ? 'gelbe Regelwarnung' : 'gelbe Regelwarnungen'}, ${validation.greenCount} Stil · erweiterter Suchraum`
-      : `0 harte Verstöße · ${validation.yellowCount} ${validation.yellowCount === 1 ? 'gelbe Regelwarnung' : 'gelbe Regelwarnungen'}, ${validation.greenCount} ${validation.greenCount === 1 ? 'Stilhinweis' : 'Stilhinweise'}`;
-    bannerKind = 'warn';
-  } else if (validation.greenCount > 0) {
-    summary = fallbackTier === 'expanded'
-      ? `Ergebnis ohne Regelverstöße & Ausnahmefälle (${validation.greenCount} ${validation.greenCount === 1 ? 'Stilhinweis' : 'Stilhinweise'} · erweiterter Suchraum)`
-      : `Ergebnis ohne Regelverstöße & Ausnahmefälle (${validation.greenCount} ${validation.greenCount === 1 ? 'Stilhinweis' : 'Stilhinweise'})`;
-    bannerKind = 'success';
-  } else {
-    summary = fallbackTier === 'expanded'
-      ? 'Makelloses Ergebnis: 0 Rot, 0 Gelb, 0 Grün (erweiterter Suchraum)'
-      : 'Makelloses Ergebnis: 0 Rot, 0 Gelb, 0 Grün';
-    bannerKind = 'success';
-  }
   const exceptions = validation.styleExceptions ?? [];
   const inputWarnings = validation.inputWarnings ?? [];
-  if (exceptions.length) {
-    summary = `Freier Harmonierhythmus · ${exceptions.length} ${exceptions.length === 1 ? 'zusätzlicher Harmoniewechsel' : 'zusätzliche Harmoniewechsel'} · Rot ${validation.redCount} · Gelb ${validation.yellowCount}`;
-    bannerKind = 'warn';
-  } else if (inputWarnings.length && !validation.redCount) {
-    summary = `Begleitung · Rot 0 · Gelb ${validation.yellowCount} · ${inputWarnings.length} ${inputWarnings.length === 1 ? 'Hinweis' : 'Hinweise'} zur Vorgabe`;
-    bannerKind = 'warn';
-  }
-  setStatus(`${summary} · ${(elapsedMs / 1000).toFixed(2)} s`, bannerKind);
+  const summary = [`${validation.redCount} Rot`, `${validation.yellowCount} Gelb`, `${validation.greenCount} Grün`];
+  if (exceptions.length) summary.push(`${exceptions.length} zusätzliche${exceptions.length === 1 ? 'r' : ''} Harmoniewechsel`);
+  if (inputWarnings.length) summary.push(`${inputWarnings.length} ${inputWarnings.length === 1 ? 'Hinweis' : 'Hinweise'} zur Vorgabe`);
+  if (fallbackTier === 'best_effort') summary.push('Suche mit Regelkonflikten beendet');
+  summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
+  setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length || inputWarnings.length ? 'warn' : 'success');
 
   setResultVisible(true);
   document.getElementById('resultKey').textContent = `${piece.keyCtx.labelDe}${shiftTxt}`;
@@ -684,7 +655,9 @@ function presentResult(data) {
 
 function renderMelodyWarnings({ inputWarnings = [], styleExceptions = [] }) {
   const warnings = [...inputWarnings, ...styleExceptions];
-  document.getElementById('melodyWarnings').hidden = warnings.length === 0;
+  const panel = document.getElementById('melodyWarnings');
+  panel.hidden = warnings.length === 0;
+  panel.open = warnings.length > 0;
   document.getElementById('melodyWarningSummary').textContent = `${warnings.length} ${warnings.length === 1 ? 'Hinweis' : 'Hinweise'} zur Vorgabe oder Harmonisierung`;
   document.getElementById('melodyWarningList').replaceChildren(...warnings.map(warning => {
     const item = document.createElement('li');
@@ -705,7 +678,7 @@ function renderViolationTable(piece, validation) {
   const visible = validation.violations.filter(v => visibleSeverities.has(v.severity));
   if (validation.violations.length === 0) {
     const tr = document.createElement('tr');
-    tr.innerHTML = '<td colspan="5" class="rule-empty">Keine Regelhinweise – alle Artinfuser-Kriterien (§§1–71) erfüllt.</td>';
+    tr.innerHTML = '<td colspan="5" class="rule-empty">Die Regelprüfung meldet 0 Befunde für dieses Ergebnis.</td>';
     tbody.appendChild(tr);
   } else if (visible.length === 0) {
     const tr = document.createElement('tr');

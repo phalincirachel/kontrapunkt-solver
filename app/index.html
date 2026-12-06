@@ -141,9 +141,6 @@
     .run-options { display: grid; gap: 10px; border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; }
     .run-options .check-row { margin: 0; }
     .run-options .btn-primary { width: 100%; }
-    .search-options { color: var(--muted); font-size: 0.79rem; }
-    .search-options summary { width: fit-content; color: var(--accent); cursor: pointer; }
-    .search-options > div { display: grid; gap: 9px; margin-top: 7px; }
     .progress-wrap { height: 4px; margin-top: 12px; border-radius: 4px; overflow: hidden; background: var(--subtle); }
     .progress-fill { width: 0; height: 100%; background: var(--accent); transition: width 0.18s; }
     .run-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; font-size: 0.83rem; }
@@ -357,25 +354,20 @@
           <span>Zusätzliche Akkordwechsel auf Schlag 3 erlauben</span>
         </label>
         <div class="run-options">
+          <div>
+            <label class="field-label" for="effortSelect">Gründlichkeit</label>
+            <select id="effortSelect">
+              <option value="fast">Schnell</option>
+              <option value="standard" selected>Standard</option>
+              <option value="thorough">Gründlich</option>
+              <option value="deep">Gründlich+</option>
+            </select>
+          </div>
           <button type="button" class="btn-primary" id="solveBtn">Kontrapunkt berechnen</button>
-          <details class="search-options">
-            <summary>Suchoptionen</summary>
-            <div>
-              <div>
-                <label class="field-label" for="effortSelect">Optimierungstiefe</label>
-                <select id="effortSelect">
-                  <option value="fast">Schnell</option>
-                  <option value="standard" selected>Standard</option>
-                  <option value="thorough">Gründlich</option>
-                  <option value="deep">Gründlich+</option>
-                </select>
-              </div>
-              <label class="check-row" id="livePreviewOption">
-                <input type="checkbox" id="livePreviewCheck" checked>
-                <span>Suche im Notenbild verfolgen</span>
-              </label>
-            </div>
-          </details>
+          <label class="check-row" id="livePreviewOption">
+            <input type="checkbox" id="livePreviewCheck" checked>
+            <span>Suche im Notenbild verfolgen</span>
+          </label>
         </div>
         <div class="progress-wrap" id="progressWrap" hidden>
           <div class="progress-fill" id="progressBarFill"></div>
@@ -417,7 +409,7 @@
       <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Stimmen bei der Wiedergabe"></div>
       <div class="notation-paper" id="scoreContainer"></div>
       <h3 class="rule-heading">Regelprüfung</h3>
-      <details class="input-options" id="melodyWarnings" hidden>
+      <details class="input-options" id="melodyWarnings" open hidden>
         <summary id="melodyWarningSummary"></summary>
         <ul id="melodyWarningList"></ul>
       </details>

@@ -45,7 +45,7 @@ function prepareMeasures(piece, key, nctByVoice, lang) {
         return { event, start, pitch, accidental, label: !event.tieStop && nctLabel(nct?.type, lang) };
       });
     });
-    return { index, voices, width: 52 + beats.size * 21 + accidentalBeats.size * 12 };
+    return { index, voices, width: Math.max(82, 52 + beats.size * 21 + accidentalBeats.size * 12) };
   });
 }
 
@@ -105,6 +105,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   if (preview) measures.forEach(measure => {
     measure.width = quarter === 1 ? previewMeasureWidth : Math.max(previewMeasureWidth, measure.width);
   });
+  if (measures[0]) measures[0].width += 24;
   const staffWidth = innerWidth - labelWidth - rightMargin;
   const systems = wrapMeasures(measures, staffWidth, headerWidth);
   const locations = [];

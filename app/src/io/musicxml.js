@@ -21,8 +21,9 @@ export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voic
 
     for (const span of voiceTrack.notes) {
       if (span.endStep <= mStart || span.startStep >= mEnd) continue;
-      const segStart = Math.max(mStart, span.startStep);
+      const segStart = Math.max(mStart, span.startStep, cursor);
       const segEnd = Math.min(mEnd, span.endStep);
+      if (segEnd <= segStart) continue;
 
       if (segStart > cursor) {
         emitRestSegments(perMeasure[m], cursor - mStart, segStart - cursor, quarter, barSteps, meter);

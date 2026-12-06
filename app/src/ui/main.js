@@ -21,6 +21,7 @@ import {
   PRESET_LABELS,
   TONIC_NAMES,
   VOICE_ROLE_LABELS,
+  voiceRoleLabel,
   formatKeyLabel,
   formatSpelling,
   getLang,
@@ -191,6 +192,7 @@ export function initApp() {
   const syncEditorContext = (draft) => {
     const meterId = draft.meter || '4/4';
     meterSelect.value = meterId;
+    updateVoiceRoleLabels(meterId);
     const keyCtx = resolvePreviewKeyCtx(draft);
     const adaptedRanges = computeAdaptedVocalRanges(draft, lastCantusVoice);
     lastAdaptedRanges = adaptedRanges || VOCAL_RANGES;
@@ -289,6 +291,17 @@ export function initApp() {
   const voiceSelects = {};
   const voiceRows = {};
   const voicePopovers = {};
+
+  function updateVoiceRoleLabels(meterId = meterSelect.value) {
+    const lang = getLang();
+    for (const v of VOICE_IDS) {
+      const sel = voiceSelects[v];
+      if (!sel) continue;
+      for (const opt of sel.options) {
+        opt.textContent = voiceRoleLabel(opt.value, meterId, lang);
+      }
+    }
+  }
 
   function pitchLabelForMidi(midi) {
     return formatSpelling(spellPitch(midi, buildKeyContext(0, 'major')), getLang());
@@ -821,11 +834,9 @@ export function initApp() {
     for (const v of VOICE_IDS) {
       const lblEl = document.getElementById(`voiceLabel_${v}`);
       if (lblEl) lblEl.textContent = voiceName(v, lang);
-      for (const opt of voiceSelects[v].options) {
-        if (VOICE_ROLE_LABELS[opt.value]) opt.textContent = VOICE_ROLE_LABELS[opt.value][lang];
-      }
       if (openRangeVoiceId === v) renderRangePopover(v);
     }
+    updateVoiceRoleLabels(meterSelect.value);
     document.getElementById('modeLabel').textContent = t('modeLabel');
     for (const opt of modeSelect.options) {
       if (MODE_LABELS[opt.value]) opt.textContent = MODE_LABELS[opt.value][lang];
@@ -1119,9 +1130,14 @@ function selectIssue(issue, scrollTable = false) {
 
 function updateScore() {
   const { piece, validation } = lastResult;
-  scoreView = renderScore(document.getElementById('scoreContainer'), piece, validation, issue => selectIssue(issue, true));
-  scoreView.setPlayback(lastPlaybackStep, followPlayback);
-  scoreView.showIssue(focusedIssue, false);
+  try {
+    scoreView = renderScore(document.getElementById('scoreContainer'), piece, validation, issue => selectIssue(issue, true));
+    scoreView.setPlayback(lastPlaybackStep, followPlayback);
+    scoreView.showIssue(focusedIssue, false);
+  } catch (err) {
+    console.error('Score rendering failed:', err);
+    setStatus(`${t('errorPrefix')}${err?.message || String(err)}`, 'error');
+  }
   resultEditor?.paint();
 }
 

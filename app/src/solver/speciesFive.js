@@ -48,8 +48,10 @@ export async function solveSpeciesFive(options, solveFoundation) {
   const searchFoundation = async (plan, primary, update, preview) => {
     const foundationRoles = { ...voiceRoles };
     floridIds.forEach((id, index) => { foundationRoles[id] = plan.roles[index]; });
-    const plannedEntries = plan.delayedBass ? computeEntrySteps(foundationRoles, meterId) : null;
-    if (plannedEntries) {
+    const plannedEntries = plan.delayedBass
+      ? computeEntrySteps(foundationRoles, meterId)
+      : (!options.fixedMelody && floridIds.length >= 2 ? computeEntrySteps(foundationRoles, meterId) : null);
+    if (plan.delayedBass && plannedEntries) {
       if (activeIds.some(id => id !== bassId && plannedEntries[id] >= qPerBar)) return null;
       plannedEntries[bassId] = qPerBar + (qPerBar === 3 ? 1 : 2);
     }
@@ -76,18 +78,22 @@ export async function solveSpeciesFive(options, solveFoundation) {
 
   let best;
   let nextAttempt = 0;
+  const maxCleanAttempts = effort === 'fast' ? 1 : effort === 'standard' ? 2 : 3;
   for (const [attempt, plan] of attempts.entries()) {
     if (shouldCancel?.()) throw new Error('Abgebrochen.');
-    if ((plan.delayedBass || plan.shift !== null) && best?.validation.redCount === 0 && best.rhythmWarnings === 0) break;
+    if ((plan.delayedBass || plan.shift !== null) && best?.validation.redCount === 0 && best.rhythmWarnings === 0 && best.validation.yellowCount <= 1) break;
     report('skeleton', Math.min(30, 5 + attempt * 5), 'Suche Harmoniegerüst für Spezies 5 …');
     const candidate = await searchFoundation(plan, attempt === 0, report, onPreview);
     nextAttempt = attempt + 1;
     if (candidate && better(candidate, best)) best = candidate;
-    if (best?.validation.redCount === 0 && best.rhythmWarnings === 0 && best.floridReady) break;
+    if (best?.validation.redCount === 0 && best.rhythmWarnings === 0 && best.floridReady && (best.validation.yellowCount === 0 || attempt + 1 >= maxCleanAttempts)) break;
   }
 
   const profile = Object.hasOwn(VOICE_LEADING_PROFILES, effort) ? VOICE_LEADING_PROFILES[effort] : VOICE_LEADING_PROFILES.standard;
   best = await polishVoiceLeading(best, floridIds, { ...profile, report, onPreview, shouldCancel });
+  if (best.validation.redCount === 0 && best.validation.yellowCount > 0 && effort !== 'fast') {
+    best = await repairYellowsInSpeciesFive(best, options, shouldCancel);
+  }
   const originalVoicing = measureVoicing(best.piece);
   if (best.validation.redCount === 0 && originalVoicing.crossings > 0) {
     // A crossing can be locked in by the harmonic foundation, even when
@@ -196,8 +202,8 @@ function evaluate(piece) {
     floridReady &&= patternCount >= Math.min(3, piece.measures - 2)
       && (piece.measures < 6 || contrast > 0);
   }
-  const rank = [validation.redCount, validation.styleExceptions?.length ?? 0, rhythmWarnings, protectedCost,
-    validation.yellowCost - rhythmicVariety, validation.greenCost * GREEN_COST_WEIGHT + music];
+  const rank = [validation.redCount, validation.styleExceptions?.length ?? 0, rhythmWarnings, validation.yellowCount, validation.yellowCost,
+    protectedCost, floridReady ? 0 : 1, validation.greenCost * GREEN_COST_WEIGHT + music - Math.min(rhythmicVariety, 800) * 0.2];
   return { piece, validation, music, rank, floridReady, rhythmWarnings };
 }
 
@@ -327,9 +333,11 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
             const candidate = { ...best, piece: revised, validation, rhythmWarnings, music: computeMusicalityPenalty(revised, validation) };
             const costs = voiceLeadingCosts(candidate);
             const sameRed = validation.redCount === best.validation.redCount;
-            if (sameRed && (costs.some((cost, i) => cost > bestCosts[i]) || costs.every((cost, i) => cost === bestCosts[i]))) continue;
+            if (sameRed && !lexBetter(costs, bestCosts)) continue;
             const voiceRhythms = summarizeRhythms(revised.voices[voiceId], measures, meterId);
-            if (!keepsRhythmicVariety(voiceRhythms, rhythmsByVoice.get(voiceId))) continue;
+            const reducesYellow = costs[0] < bestCosts[0] || (costs[0] === bestCosts[0] && costs[1] < bestCosts[1]);
+            const minPatterns = Math.min(2, Math.max(1, measures - 2));
+            if (reducesYellow ? voiceRhythms.patternCount < minPatterns : !keepsRhythmicVariety(voiceRhythms, rhythmsByVoice.get(voiceId))) continue;
             best = candidate;
             bestCosts = costs;
             rhythmsByVoice.set(voiceId, voiceRhythms);
@@ -384,9 +392,16 @@ function measureVoicing(piece) {
   return { bass, crossings, seconds };
 }
 
+function lexBetter(a, b) {
+  for (let i = 0; i < a.length; i++) {
+    if (Math.abs(a[i] - b[i]) > 1e-6) return a[i] < b[i];
+  }
+  return false;
+}
+
 function voiceLeadingCosts({ piece, validation, music }) {
   const { bass, crossings, seconds } = measureVoicing(piece);
-  return [validation.yellowCount, validation.yellowCost, validation.greenCost, bass, crossings - bass, seconds, music];
+  return [validation.yellowCount, validation.yellowCost, bass, crossings - bass, validation.greenCost * GREEN_COST_WEIGHT + music, seconds];
 }
 
 function rebuild(piece, voiceId, notes, harmonies = piece.harmonies) {
@@ -454,6 +469,95 @@ function repairAccompaniment(incumbent) {
         }
       }
     }
+    if (repaired === best) break;
+    best = repaired;
+  }
+  return best;
+}
+
+async function repairYellowsInSpeciesFive(incumbent, options, shouldCancel) {
+  let best = incumbent;
+  const deadline = Date.now() + (options.effort === 'deep' ? 1800 : 900);
+  const meterId = best.piece.meter || '4/4';
+  const barSteps = barStepsFor(meterId, QUARTER);
+  const maxStyle = best.validation.styleExceptions?.length ?? 0;
+
+  const accepts = (cand, ref) => cand.validation.redCount === 0
+    && (cand.validation.styleExceptions?.length ?? 0) <= maxStyle
+    && cand.rhythmWarnings <= ref.rhythmWarnings
+    && better(cand, ref);
+
+  for (let pass = 0; pass < 2 && best.validation.yellowCount > 0 && Date.now() < deadline; pass++) {
+    if (shouldCancel?.()) throw new Error('Abgebrochen.');
+    await yieldSearch();
+    const piece = best.piece;
+    const targets = new Map();
+    const pairTargets = [];
+
+    for (const issue of best.validation.violations) {
+      if (issue.severity !== 'yellow') continue;
+      const stepHint = issue.step ?? (issue.measure ? (issue.measure - 1) * barSteps : 0);
+      const vTargets = [];
+      for (const id of issue.voices || []) {
+        const voice = piece.voices[id];
+        if (!voice || voice.role === 'cantus' || voice.role === 'melody') continue;
+        const atIssue = voice.atStep[stepHint] ?? voice.atStep[Math.max(0, stepHint - 1)];
+        if (!atIssue) continue;
+        vTargets.push({ id, index: atIssue.noteIndex });
+        for (const offset of [0, -1, 1]) {
+          const index = atIssue.noteIndex + offset;
+          if (voice.notes[index]) targets.set(`${id}:${index}`, { id, index });
+        }
+      }
+      if (vTargets.length === 2) pairTargets.push(vTargets);
+    }
+
+    const buildChoices = (list, limit) => list.map(({ id, index }) => {
+      const note = piece.voices[id].notes[index];
+      const harmony = piece.harmonyAtStep[note.startStep];
+      const pitches = getAllScalePitchesInRange(id, piece.keyCtx, piece.vocalRanges || VOCAL_RANGES)
+        .filter(pitch => pitch !== note.pitch && Number.isFinite(voicePlacementCost(piece, id, pitch, note.startStep, note.endStep, true)))
+        .map(pitch => ({ pitch, cost: Math.abs(pitch - note.pitch) + (isChordTonePitch(pitch, harmony) ? 0 : 4) }))
+        .sort((a, b) => a.cost - b.cost)
+        .slice(0, limit)
+        .map(option => option.pitch);
+      return { id, index, pitches };
+    }).filter(choice => choice.pitches.length > 0);
+
+    let repaired = best;
+    const choices = buildChoices([...targets.values()].slice(0, 16), 8);
+    for (const choice of choices) {
+      if (Date.now() > deadline) break;
+      for (const pitch of choice.pitches) {
+        const notes = piece.voices[choice.id].notes.map((note, idx) => idx === choice.index ? { ...note, pitch } : note);
+        const cand = evaluate(rebuild(piece, choice.id, notes));
+        if (accepts(cand, repaired)) repaired = cand;
+      }
+    }
+
+    if (repaired === best && pairTargets.length > 0) {
+      const byKey = new Map(choices.map(c => [`${c.id}:${c.index}`, c]));
+      for (const [a, b] of pairTargets.slice(0, 6)) {
+        if (Date.now() > deadline) break;
+        const ca = byKey.get(`${a.id}:${a.index}`);
+        const cb = byKey.get(`${b.id}:${b.index}`);
+        if (!ca || !cb) continue;
+        for (const pa of ca.pitches.slice(0, 4)) {
+          for (const pb of cb.pitches.slice(0, 4)) {
+            const voices = { ...piece.voices };
+            voices[ca.id] = { role: piece.voices[ca.id].role, notes: piece.voices[ca.id].notes.map((n, i) => i === ca.index ? { ...n, pitch: pa } : n) };
+            voices[cb.id] = { role: piece.voices[cb.id].role, notes: piece.voices[cb.id].notes.map((n, i) => i === cb.index ? { ...n, pitch: pb } : n) };
+            const candPiece = buildPiece({
+              measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies: piece.harmonies,
+              stepsPerQuarter: QUARTER, harmonicRhythm: piece.harmonicRhythm, meter: meterId, vocalRanges: piece.vocalRanges || null,
+            });
+            const cand = evaluate(candPiece);
+            if (accepts(cand, repaired)) repaired = cand;
+          }
+        }
+      }
+    }
+
     if (repaired === best) break;
     best = repaired;
   }
@@ -607,6 +711,7 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
       if (pitch === other.pitch && step % barSteps === 0 && !outerBar && !bottomPair) return Infinity;
       const crossed = index < otherIndex ? pitch < other.pitch : pitch > other.pitch;
       if (crossed && (outerBar || activeVoiceIds.length === 2 || Math.abs(index - otherIndex) !== 1)) return Infinity;
+      if (preferClearVoicing && pitch === other.pitch && step % barSteps === 0 && !outerBar) cost += 24;
       if (preferClearVoicing && crossed) cost += Math.max(index, otherIndex) === activeVoiceIds.length - 1 ? 18 : 6;
       if (preferClearVoicing && Math.abs(pitch - other.pitch) === 1) cost += 12;
     }

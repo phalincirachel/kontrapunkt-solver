@@ -324,7 +324,7 @@ function quantizeAndMergeNotes(rawNotes, grid, barQuarters, pickupOffsetQ, total
   }));
 }
 
-function resolveKeyFromHint(pitches, notes, measures, quarter, meterId, keyHint) {
+function resolveKeyFromHint(notes, measures, quarter, meterId, keyHint, bassNotes = null) {
   const fifths = keyHint?.fifths;
   const xmlMode = (keyHint?.mode || '').toLowerCase();
   let mode = 'auto';
@@ -333,17 +333,35 @@ function resolveKeyFromHint(pitches, notes, measures, quarter, meterId, keyHint)
   else if (['dorian', 'phrygian', 'lydian', 'mixolydian', 'aeolian'].includes(xmlMode)) mode = xmlMode;
 
   let tonic = 'auto';
-  if (Number.isInteger(fifths)) {
-    const majorRoots = { '-7': 11, '-6': 6, '-5': 1, '-4': 8, '-3': 3, '-2': 10, '-1': 5, 0: 0, 1: 7, 2: 2, 3: 9, 4: 4, 5: 11, 6: 6, 7: 1 };
-    const majRoot = majorRoots[String(fifths)];
-    if (majRoot != null) {
-      if (mode === 'minor' || mode === 'melodic_minor' || mode === 'aeolian') {
-        tonic = mod12(majRoot + 9);
-      } else if (mode === 'dorian') tonic = mod12(majRoot + 2);
-      else if (mode === 'phrygian') tonic = mod12(majRoot + 4);
-      else if (mode === 'lydian') tonic = mod12(majRoot + 5);
-      else if (mode === 'mixolydian') tonic = mod12(majRoot + 7);
-      else if (mode === 'major') tonic = majRoot;
+  const majorRoots = { '-7': 11, '-6': 6, '-5': 1, '-4': 8, '-3': 3, '-2': 10, '-1': 5, 0: 0, 1: 7, 2: 2, 3: 9, 4: 4, 5: 11, 6: 6, 7: 1 };
+  const majRoot = Number.isInteger(fifths) ? majorRoots[String(fifths)] : null;
+  if (majRoot != null) {
+    if (mode === 'minor' || mode === 'melodic_minor' || mode === 'aeolian') {
+      tonic = mod12(majRoot + 9);
+    } else if (mode === 'dorian') tonic = mod12(majRoot + 2);
+    else if (mode === 'phrygian') tonic = mod12(majRoot + 4);
+    else if (mode === 'lydian') tonic = mod12(majRoot + 5);
+    else if (mode === 'mixolydian') tonic = mod12(majRoot + 7);
+    else if (mode === 'major') tonic = majRoot;
+  }
+
+  // In polyphonic imports, the lowest voice carries the cadential root (§57), whereas an upper Cantus
+  // (e.g. a chorale melody) may close on the 3rd or 5th. Use the bass ending + key signature to disambiguate.
+  if (bassNotes?.length && (tonic === 'auto' || mode === 'auto')) {
+    const bassEndPc = mod12(bassNotes.at(-1).pitch);
+    if (majRoot != null && mode === 'auto') {
+      const offset = mod12(bassEndPc - majRoot);
+      const offsetModes = { 0: 'major', 2: 'dorian', 4: 'phrygian', 5: 'lydian', 7: 'mixolydian', 9: 'aeolian' };
+      if (offset === 9) {
+        const hasLeading = notes.some(n => mod12(n.pitch) === mod12(bassEndPc + 11));
+        mode = hasLeading ? 'melodic_minor' : 'aeolian';
+        tonic = bassEndPc;
+      } else if (offsetModes[offset]) {
+        mode = offsetModes[offset];
+        tonic = bassEndPc;
+      }
+    } else if (tonic === 'auto') {
+      tonic = bassEndPc;
     }
   }
 
@@ -667,7 +685,7 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
     const grid = 2; // eighth-grid editor draft
     const notes = quantizeAndMergeNotes(tr.notes, grid, barQuarters, pickupOffsetQ, maxBarCount);
     const barSteps = barStepsFor(meterId, grid);
-    const keyCtx = resolveKeyFromHint(notes.map(n => n.pitch), notes, maxBarCount, grid, meterId, keyHint);
+    const keyCtx = resolveKeyFromHint(notes, maxBarCount, grid, meterId, keyHint);
     const spelled = notes.map(n => ({ ...n, spelling: n.spelling || spellPitch(n.pitch, keyCtx) }));
     const draft = {
       measures: Math.max(1, maxBarCount),
@@ -717,7 +735,8 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
 
   const allNotes = quantizedBySlot.flatMap(tr => tr.qNotes);
   const refTr = quantizedBySlot[cantusIdx];
-  const keyCtx = resolveKeyFromHint(allNotes.map(n => n.pitch), refTr.qNotes, maxBarCount, grid, meterId, keyHint);
+  const bassTr = quantizedBySlot.at(-1);
+  const keyCtx = resolveKeyFromHint(allNotes.length ? allNotes : refTr.qNotes, maxBarCount, grid, meterId, keyHint, bassTr?.qNotes);
 
   const voices = {};
   quantizedBySlot.forEach((tr, idx) => {

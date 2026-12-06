@@ -93,6 +93,21 @@ export const VOICE_ROLE_LABELS = Object.freeze({
   off:    { en: 'Off', de: 'Aus' },
 });
 
+export const VOICE_ROLE_LABELS_3_4 = Object.freeze({
+  cantus: { en: 'Cantus (Fixed)', de: 'Vorgabemelodie' },
+  sp1:    { en: 'Species 1 · Full bar (H.)', de: 'Spezies 1 · Volltakt (H.)' },
+  sp2:    { en: 'Species 2 · Quarter (3:1)', de: 'Spezies 2 · Viertel (3:1)' },
+  sp3:    { en: 'Species 3 · Quarter (like Sp. 2)', de: 'Spezies 3 · Viertel (wie Sp. 2)' },
+  sp4:    { en: 'Species 4 · Suspensions (Quarter)', de: 'Spezies 4 · Vorhalte (Viertel)' },
+  sp5:    { en: 'Species 5 · Florid', de: 'Spezies 5 · Florid' },
+  off:    { en: 'Off', de: 'Aus' },
+});
+
+export function voiceRoleLabel(role, meter = '4/4', lang = currentLang) {
+  const table = meter === '3/4' ? VOICE_ROLE_LABELS_3_4 : VOICE_ROLE_LABELS;
+  return table[role]?.[lang] || VOICE_ROLE_LABELS[role]?.[lang] || role;
+}
+
 export const MODE_LABELS = Object.freeze({
   auto:          { en: 'Auto', de: 'Automatisch' },
   major:         { en: 'Major (Ionian)', de: 'Dur (Ionisch)' },

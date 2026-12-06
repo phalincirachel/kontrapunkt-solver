@@ -568,7 +568,7 @@ function expandVoicesForMeasure({
         }
 
         let c = hardPen + pitchRegisterCost(vId, p, false, vocalRanges);
-        c += structuralLeapCost(vId, prevEnd, p, isRepeat, state, isLast, vId === topVoiceId, vId === botVoiceId, keyCtx);
+        c += structuralLeapCost(vId, prevEnd, p, isRepeat, state, isLast, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
 
         // §26 Barline leap check (for SP1, every move crosses a barline!)
         const dist = Math.abs(p - prevEnd);
@@ -665,7 +665,7 @@ function expandVoicesForMeasure({
             hardPen += 10000;
           }
           let c = hardPen + pitchRegisterCost(vId, p, false, vocalRanges);
-          c += structuralLeapCost(vId, prevEnd, p, false, state, true, vId === topVoiceId, vId === botVoiceId, keyCtx);
+          c += structuralLeapCost(vId, prevEnd, p, false, state, true, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
           const dist = Math.abs(p - prevEnd);
           if (dist >= 3 && state.chord.rootPc !== chord.rootPc) {
             const prevDir = prevPrevSp4 != null ? Math.sign(prevEnd - prevPrevSp4) : 0;
@@ -713,7 +713,7 @@ function expandVoicesForMeasure({
             if (!isBestEffort && !isLegalMelodicStepOrLeap(tiedPitch, resP, keyCtx, false)) continue;
             if (!passesStructuralMelodicHistory(state, vId, resP, 'sp4', keyCtx, m, measures) && !isBestEffort) continue;
             let mc = pitchRegisterCost(vId, resP, false, vocalRanges) + (validDown ? -28 : -10);
-            mc += structuralLeapCost(vId, tiedPitch, resP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx);
+            mc += structuralLeapCost(vId, tiedPitch, resP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
             if (keyCtx.isMinor) mc += melodicMinorStructuralPenalty(prevPrevSp4, tiedPitch, resP, true, true, keyCtx);
             midCandidates.push({ p: resP, cost: mc, isSus: true });
           }
@@ -723,7 +723,7 @@ function expandVoicesForMeasure({
             if (vId === botVoiceId && !chord.isSeventh && mod12(midP) === chord.fifthPc && !isBestEffort) continue;
             if (!isLegalMelodicStepOrLeap(tiedPitch, midP, keyCtx, false)) continue;
             if (!passesStructuralMelodicHistory(state, vId, midP, 'sp4', keyCtx, m, measures)) continue;
-            let mc = pitchRegisterCost(vId, midP, false, vocalRanges) + 8 + structuralLeapCost(vId, tiedPitch, midP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx);
+            let mc = pitchRegisterCost(vId, midP, false, vocalRanges) + 8 + structuralLeapCost(vId, tiedPitch, midP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
             if (keyCtx.isMinor) mc += melodicMinorStructuralPenalty(prevPrevSp4, tiedPitch, midP, true, true, keyCtx);
             midCandidates.push({ p: midP, cost: mc, isSus: false });
           }
@@ -748,7 +748,7 @@ function expandVoicesForMeasure({
               if (vId === botVoiceId && !chord.isSeventh && mod12(endP) === chord.fifthPc && !isBestEffort) continue;
               if (!isLegalMelodicStepOrLeap(mid.p, endP, keyCtx, false)) continue;
               let c = mid.cost + pitchRegisterCost(vId, endP, false, vocalRanges) * 0.45
-                + structuralLeapCost(vId, mid.p, endP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx);
+                + structuralLeapCost(vId, mid.p, endP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
               if (keyCtx.isMinor) c += melodicMinorStructuralPenalty(tiedPitch, mid.p, endP, true, true, keyCtx);
               opts.push({
                 b1: tiedPitch, b2: mid.p, b3: endP,
@@ -777,7 +777,7 @@ function expandVoicesForMeasure({
 
             // Reward authentic downward Palestrina/Fux suspensions (`7-6`, `4-3`, `9-8`, `2-3`) without collapsing beam diversity!
             let c = pitchRegisterCost(vId, resP, false, vocalRanges) + (validDown ? -28 : -10);
-            c += structuralLeapCost(vId, tiedPitch, resP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx);
+            c += structuralLeapCost(vId, tiedPitch, resP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
             if (keyCtx.isMinor) {
               // tiedPitch was prepared as a chord tone of `state.chord`, resP is chord tone of `chord`!
               c += melodicMinorStructuralPenalty(prevPrevSp4, tiedPitch, resP, true, true, keyCtx);
@@ -806,7 +806,7 @@ function expandVoicesForMeasure({
             if (vId === botVoiceId && !chord.isSeventh && mod12(nextP) === chord.fifthPc && !isBestEffort) continue;
             if (!isLegalMelodicStepOrLeap(tiedPitch, nextP, keyCtx, false)) continue;
             if (!passesStructuralMelodicHistory(state, vId, nextP, 'sp4', keyCtx, m, measures)) continue;
-            let c = pitchRegisterCost(vId, nextP, false, vocalRanges) + 8 + structuralLeapCost(vId, tiedPitch, nextP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx);
+            let c = pitchRegisterCost(vId, nextP, false, vocalRanges) + 8 + structuralLeapCost(vId, tiedPitch, nextP, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
             if (keyCtx.isMinor) {
               c += melodicMinorStructuralPenalty(prevPrevSp4, tiedPitch, nextP, true, true, keyCtx);
             }
@@ -833,7 +833,7 @@ function expandVoicesForMeasure({
         const allTiedAwkward = opts.length > 0 && opts.every(o => o.localCost > 570);
         const canBreakNow = state.sp4BrokenCount[vId] === 0 && (opts.length === 0 || allowProactiveSp4Break || allTiedAwkward);
         if (canBreakNow || (isBestEffort && opts.length === 0)) {
-          const breakPen = state.sp4BrokenCount[vId] === 0 ? 620 : 10000;
+          const breakPen = state.sp4BrokenCount[vId] === 0 ? 760 : 10000;
           const breakOpts = [];
           for (const p1 of chordPitches) {
             if (p1 === prevEnd) continue;
@@ -841,7 +841,10 @@ function expandVoicesForMeasure({
             if (!isBestEffort && !isLegalMelodicStepOrLeap(prevEnd, p1, keyCtx, false)) continue;
             if (!isBestEffort && !passesStructuralMelodicHistory(state, vId, p1, 'sp4', keyCtx, m, measures)) continue;
             const iv1 = analyzeInterval(prevEnd, p1, keyCtx);
-            let c1 = structuralLeapCost(vId, prevEnd, p1, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx);
+            let c1 = structuralLeapCost(vId, prevEnd, p1, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
+            if (m === 1 && state.chord.rootDeg === 0 && mod12(prevEnd) === state.chord.thirdPc) {
+              c1 += 590; // Breaking bar-1->2 tie strips crossesBarline and triggers Y57_MOD_CAD on bar-1 3rd!
+            }
             if (Math.abs(p1 - prevEnd) >= 3 && state.chord.rootPc !== chord.rootPc) {
               const prevDir = prevPrevSp4 != null ? Math.sign(prevEnd - prevPrevSp4) : 0;
               if (!(prevDir !== 0 && prevDir === -Math.sign(p1 - prevEnd))) c1 += 590;
@@ -861,7 +864,7 @@ function expandVoicesForMeasure({
               }
               if (!isBestEffort && iv1.genericInterval >= 6 && Math.sign(iv2.semiSigned) !== -Math.sign(iv1.semiSigned)) continue;
               if (!isBestEffort && !passesStructuralMelodicHistory(state, vId, p1, 'sp4', keyCtx, m, measures, p3)) continue;
-              let c2 = structuralLeapCost(vId, p1, p3, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx);
+              let c2 = structuralLeapCost(vId, p1, p3, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
               if (keyCtx.isMinor) {
                 c2 += melodicMinorStructuralPenalty(prevEnd, p1, p3, true, true, keyCtx);
               }
@@ -1351,7 +1354,8 @@ function evaluateMeasureCombination({
             const allowedFinal8ve = isLast && currP8 && Math.abs(dU) <= 2;
             if (!allowedFinal8ve && rejectOrPenalize(10000)) return null;
           } else if (!isOuter && Math.abs(dU) > 2 && Math.abs(dL) > 2) {
-            cost += 260;
+            const hasCommonPrev = state.chord.pcsSet.has(mod12(currU)) || state.chord.pcsSet.has(mod12(currL));
+            if (!hasCommonPrev) cost += 590; // Y44_UPBEAT_OUT (§45)
           }
         }
 
@@ -1365,7 +1369,7 @@ function evaluateMeasureCombination({
           } else if ((dU === 0 || dL === 0) && prevDiff === 1) {
             if (rejectOrPenalize(10000)) return null;
           }
-          if (!isLast) cost += 280; // Y53_UNISON_4V
+          if (!isLast) cost += 590; // Y53_UNISON_4V
         }
 
         // §50 Voice overlapping (including leaving unison by similar motion, and 4v adjacent gapless touching exception!)
@@ -1453,7 +1457,7 @@ function evaluateMeasureCombination({
       });
       if (bestBridgeCost === null) return null;
       const bridgeScaled = bestBridgeCost >= 500
-        ? Math.min(620, bestBridgeCost * 0.72)
+        ? Math.min(950, bestBridgeCost * 1.1)
         : Math.max(-20, Math.min(280, bestBridgeCost * 0.36));
       cost += bridgeScaled;
     }
@@ -1636,7 +1640,7 @@ function melodicMinorStructuralPenalty(prevPrev, prevP, currP, isPrevCT, isCurrC
 /**
  * Refined vocal leap & stagnation cost for structural SP1 / SP4 voices.
  */
-function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, isTopVoice = false, isBotVoice = false, keyCtx = null) {
+function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, isTopVoice = false, isBotVoice = false, keyCtx = null, measures = 0, vocalRanges = VOCAL_RANGES) {
   if (isRepeat) return 585;
   const dist = Math.abs(currP - prevP);
   let c = 0;
@@ -1782,10 +1786,13 @@ function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, 
     }
   }
 
-  // §32 Climax repetition penalty (Yellow in top voice, strong Green in inner/lower voices! Check from hist.length >= 2 so M1->M3 double climax is caught!)
-  if (hist.length >= 2) {
+  // §32 Climax repetition penalty (Yellow in top voice, strong Green in inner/lower voices!)
+  const minClimaxHist = measures > 0 ? Math.max(4, Math.floor(measures * 0.4)) : 4;
+  if (hist.length >= minClimaxHist) {
+    const range = (vocalRanges || VOCAL_RANGES)[vId];
+    const midThreshold = range ? (range.min + range.max) * 0.5 : 0;
     const prevMax = Math.max(...hist);
-    if (currP === prevMax) {
+    if (currP === prevMax && prevMax >= midThreshold) {
       c += isTopVoice ? 580 : 250;
     }
   }
@@ -2111,6 +2118,7 @@ function bestFloridBridgeCostInPrevMeasure({
     const vSeq = [...fig.pitchesByBeat, pNext];
     const topVoiceId = activeVoiceIds[0];
     const isNextLast = (prevM + 1) === (measures - 1);
+    let figPen = 0;
     for (const fId of fixedIds) {
       let prevV = null, prevF = null;
       let prevWasP5 = false, prevWasP8 = false;
@@ -2163,6 +2171,25 @@ function bestFloridBridgeCostInPrevMeasure({
             if (!(isNextLast && cp8 && upperStep)) { ok = false; break; }
           }
 
+          // §50/§51 Soft barline overlap & crossing-by-leaps penalty so Stage 1 prefers non-overlapping bridges
+          if (k === qPerBar && dV !== 0 && dF !== 0 && Math.sign(dV) === Math.sign(dF)) {
+            const vIsUpper = isHigherVoice(vId, fId);
+            const prevU = vIsUpper ? prevV : prevF, prevL = vIsUpper ? prevF : prevV;
+            const curU = vIsUpper ? curV : curF, curL = vIsUpper ? curF : curV;
+            const normalOrd = prevU >= prevL && curU >= curL;
+            const crossedOrd = prevL > prevU && curL > curU;
+            if (normalOrd || crossedOrd) {
+              const hiPrev = normalOrd ? prevU : prevL, loPrev = normalOrd ? prevL : prevU;
+              const hiCurr = normalOrd ? curU : curL, loCurr = normalOrd ? curL : curU;
+              const strictOv = loCurr > hiPrev || hiCurr < loPrev;
+              const touchOv = !strictOv && (loCurr === hiPrev || hiCurr === loPrev);
+              const isAdj = Math.abs(activeVoiceIds.indexOf(vId) - activeVoiceIds.indexOf(fId)) === 1;
+              if (strictOv || (touchOv && !(numVoices >= 4 && isAdj))) figPen += 420;
+            } else if (curL > curU && prevU >= prevL && Math.abs(dV) > 2 && Math.abs(dF) > 2) {
+              figPen += 420;
+            }
+          }
+
           // §43 Separated 5ths/8ves: check ALL recent P5/P8 intervals ending within < 1 measure!
           if (k === qPerBar && cp5) {
             for (const e of recentP5) {
@@ -2195,10 +2222,13 @@ function bestFloridBridgeCostInPrevMeasure({
     }
 
     if (ok) {
-      if (bestOkCost === null) bestOkCost = fig.localCost;
-      survivingCount++;
-      if (maxSemi <= 7) hasSmoothBridge = true;
-      if ((survivingCount >= 3 && hasSmoothBridge) || survivingCount >= 6) break;
+      const figTotal = fig.localCost + figPen;
+      if (bestOkCost === null || figTotal < bestOkCost) bestOkCost = figTotal;
+      if (figPen === 0) {
+        survivingCount++;
+        if (maxSemi <= 7) hasSmoothBridge = true;
+        if ((survivingCount >= 3 && hasSmoothBridge) || survivingCount >= 6) break;
+      }
     }
   }
 

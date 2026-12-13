@@ -4,20 +4,21 @@
  * explicit accidentals in melodic minor, and proper <tie> / <tied> tags for Species 4 syncopations.
  */
 import { VOICE_NAMES } from '../theory/constants.js';
-import { barStepsFor, quartersPerMeasure, resolveMeter } from '../theory/meter.js';
+import { XML_KINDS } from '../theory/harmonyEdit.js';
+import { barStepsFor, timeBounds, resolveMeter } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
 
 /**
  * Splits a voice's NoteSpans at barline boundaries so each measure has valid MusicXML durations & tie flags.
  */
-export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voiceTrack.stepsPerQuarter ?? 1, meter = '4/4') {
+export function sliceVoiceIntoMeasures(voiceTrack, totalMeasures, quarter = voiceTrack.stepsPerQuarter ?? 1, meter = '4/4', score = {}) {
   const barSteps = barStepsFor(meter, quarter);
   const perMeasure = Array.from({ length: totalMeasures }, () => []);
 
   for (let m = 0; m < totalMeasures; m++) {
     const mStart = m * barSteps;
-    const mEnd = mStart + barSteps;
-    let cursor = mStart;
+    const mEnd = mStart + ((m === score.measures - 1 && score.finalSteps) || barSteps);
+    let cursor = !m && score.pickupSteps ? barSteps - score.pickupSteps : mStart;
 
     for (const span of voiceTrack.notes) {
       if (span.endStep <= mStart || span.startStep >= mEnd) continue;
@@ -103,6 +104,7 @@ function emitNoteSegments(target, span, startStepInMeasure, durSteps, tieStop, t
     target.push({
       isRest: false,
       pitch: span.pitch,
+      ...(span.spelling ? { spelling: span.spelling } : {}),
       noteIndex: span.index,
       dur: seg.dur,
       type: seg.type,
@@ -152,7 +154,7 @@ function renderMeasureEventsXml(events, keyCtx, voiceNum = null, staffNum = null
       continue;
     }
 
-    const sp = spellPitch(evt.pitch, keyCtx);
+    const sp = evt.spelling ?? spellPitch(evt.pitch, keyCtx);
     const stateKey = `${sp.step}${sp.octave}`;
     const prevAlter = measureState.has(stateKey)
       ? measureState.get(stateKey)
@@ -188,6 +190,27 @@ export function exportMusicXML(piece, format = 'satb') {
   return format === 'piano' ? exportPianoXML(piece) : exportSATBXML(piece);
 }
 
+function measureTag(piece,m) {
+  const num = m + (piece.pickupSteps ? 0 : 1);
+  const implicit = !num || (piece.finalSteps && m === piece.measures-1);
+  return '    <measure number="' + num + '"' + (implicit ? ' implicit="yes"' : '') + '>';
+}
+
+function harmonyXml(piece,m) {
+  const {start,bar} = timeBounds(piece);
+  let xml = '';
+  for (const h of piece.harmonies || []) {
+    if (Math.floor(h.startStep/bar) !== m || !h.chord) continue;
+    const c = h.chord;
+    const sp = spellPitch(60+c.rootPc,piece.keyCtx);
+    const alter = sp.alter ? '<root-alter>'+sp.alter+'</root-alter>' : '';
+    const offset = Math.max(0,h.startStep - Math.max(start,m*bar));
+    xml += '<harmony><root><root-step>'+sp.step+'</root-step>'+alter+'</root><kind>'+XML_KINDS[c.quality]+
+      '</kind><inversion>'+c.inversion+'</inversion><offset>'+offset+'</offset></harmony>';
+  }
+  return xml;
+}
+
 function exportSATBXML(piece) {
   const { measures, keyCtx, activeVoiceIds, voices } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
@@ -208,16 +231,17 @@ function exportSATBXML(piece) {
 
   for (const vId of activeVoiceIds) {
     const pId = `P${vId + 1}`;
-    const sliced = sliceVoiceIntoMeasures(voices[vId], measures, quarter, meterObj.id);
+    const sliced = sliceVoiceIntoMeasures(voices[vId], measures, quarter, meterObj.id, piece);
     xml += `  <part id="${pId}">\n`;
 
     for (let m = 0; m < measures; m++) {
-      xml += `    <measure number="${m + 1}">`;
+      xml += measureTag(piece,m);
       if (m === 0) {
         let clefXml = '<clef><sign>G</sign><line>2</line></clef>';
         if (vId === 2 || vId === 3) clefXml = '<clef><sign>F</sign><line>4</line></clef>';
-        xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths></key><time><beats>${meterObj.beats}</beats><beat-type>${meterObj.beatType}</beat-type></time>${clefXml}</attributes>`;
+        xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths><mode>${keyCtx.mode === 'melodic_minor' ? 'minor' : keyCtx.mode}</mode></key><time><beats>${meterObj.beats}</beats><beat-type>${meterObj.beatType}</beat-type></time>${clefXml}</attributes>`;
       }
+      if (vId === activeVoiceIds[0]) xml += harmonyXml(piece,m);
       xml += renderMeasureEventsXml(sliced[m], keyCtx);
       if (m === measures - 1) {
         xml += '<barline location="right"><bar-style>light-heavy</bar-style></barline>';
@@ -238,26 +262,30 @@ function exportPianoXML(piece) {
   const fifths = keyCtx?.fifths ?? 0;
   const slicedByVoice = {};
   for (const vId of activeVoiceIds) {
-    slicedByVoice[vId] = sliceVoiceIntoMeasures(voices[vId], measures, quarter, meterObj.id);
+    slicedByVoice[vId] = sliceVoiceIntoMeasures(voices[vId], measures, quarter, meterObj.id, piece);
   }
 
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   xml += '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n';
   xml += '<score-partwise version="3.1">\n';
+  xml += '<identification><miscellaneous>' + activeVoiceIds.map(id =>
+    '<miscellaneous-field name="counterpoint-voice-' + (id+1) + '">' + voices[id].role + '</miscellaneous-field>'
+  ).join('') + '</miscellaneous></identification>';
   xml += '  <part-list><score-part id="P1"><part-name>Counterpoint (Grand Staff)</part-name></score-part></part-list>\n';
   xml += '  <part id="P1">\n';
 
   for (let m = 0; m < measures; m++) {
-    xml += `    <measure number="${m + 1}">`;
+    xml += measureTag(piece,m);
     if (m === 0) {
-      xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths></key><time><beats>${meterObj.beats}</beats><beat-type>${meterObj.beatType}</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>`;
+      xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths><mode>${keyCtx.mode === 'melodic_minor' ? 'minor' : keyCtx.mode}</mode></key><time><beats>${meterObj.beats}</beats><beat-type>${meterObj.beatType}</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>`;
     }
+    xml += harmonyXml(piece,m);
     activeVoiceIds.forEach((vId, idx) => {
       const staffNum = (vId === 0 || vId === 1 || vId === 4) ? 1 : 2;
       const voiceNum = vId + 1;
       xml += renderMeasureEventsXml(slicedByVoice[vId][m], keyCtx, voiceNum, staffNum);
       if (idx < activeVoiceIds.length - 1) {
-        xml += `<backup><duration>${quartersPerMeasure(meterObj) * quarter}</duration></backup>`;
+        xml += `<backup><duration>${slicedByVoice[vId][m].reduce((sum, evt)=>sum+evt.dur,0)}</duration></backup>`;
       }
     });
     if (m === measures - 1) {
@@ -274,6 +302,7 @@ function exportPianoXML(piece) {
  * Pure-JS Standard MIDI File (.mid) Exporter (Format 1, 1 track per active voice).
  */
 export function exportMidiBytes(piece, bpm = 96) {
+  const {start} = timeBounds(piece);
   const ticksPerQuarter = 480;
   const ticksPerStep = ticksPerQuarter / (piece.stepsPerQuarter ?? 1);
   const usPerQuarter = Math.round(60_000_000 / bpm);
@@ -299,7 +328,12 @@ export function exportMidiBytes(piece, bpm = 96) {
 
   // Track 0: Tempo + Time Signature
   const meterObj = resolveMeter(piece.meter);
+  const metaText = (type,text) => {
+    const bytes = new TextEncoder().encode(text);
+    return [0,255,type,...encodeVarLen(bytes.length),...bytes];
+  };
   const tempoTrack = [
+    ...(piece.pickupSteps ? metaText(1,'pickup-eighths='+piece.pickupSteps*2/(piece.stepsPerQuarter||1)) : []),
     0x00, 0xff, 0x58, 0x04, meterObj.beats, Math.round(Math.log2(meterObj.beatType)), 0x18, 0x08,
     0x00, 0xff, 0x51, 0x03,
     (usPerQuarter >>> 16) & 0xff, (usPerQuarter >>> 8) & 0xff, usPerQuarter & 0xff,
@@ -313,14 +347,15 @@ export function exportMidiBytes(piece, bpm = 96) {
     const events = [];
     // Choir/organ gentle timbre: 52 = Choir Aahs (or 19 = Church Organ / 0 = Acoustic Grand)
     for (const span of piece.voices[vId].notes) {
-      const startTick = span.startStep * ticksPerStep;
-      const endTick = span.endStep * ticksPerStep - 12; // tiny articulation gap
+      const startTick = (span.startStep-start) * ticksPerStep;
+      const endTick = (span.endStep-start) * ticksPerStep - 12; // tiny articulation gap
       events.push({ tick: startTick, bytes: [0x90 | channel, span.pitch & 0x7f, span.role === 'cantus' ? 88 : 78] });
       events.push({ tick: Math.max(startTick + 20, endTick), bytes: [0x80 | channel, span.pitch & 0x7f, 0x00] });
     }
     events.sort((a, b) => a.tick - b.tick || (a.bytes[0] & 0xf0) - (b.bytes[0] & 0xf0));
 
-    const trackData = [0x00, 0xc0 | channel, 0x00]; // Acoustic Grand Piano for crisp contrapuntal clarity
+    const role = piece.voices[vId].role;
+    const trackData = [...metaText(3,VOICE_NAMES[vId]+' ('+(role==='cantus'?'C.F.':role)+')'), 0x00, 0xc0 | channel, 0x00]; // Acoustic Grand Piano for crisp contrapuntal clarity
     let lastTick = 0;
     for (const e of events) {
       const delta = Math.max(0, e.tick - lastTick);

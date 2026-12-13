@@ -7,11 +7,14 @@ import { buildKeyContext, detectKey, detectKeyFromMelody, mod12, spellPitch } fr
 import {
   PRESET_CANTUS_FIRMI,
   PRESET_MELODIES,
-  parseABCCantus,
-  parseMidiBufferCantus,
 } from '../io/parsers.js';
+import { importMidi, importAbc } from '../io/timedImport.js';
 import { importMusicXML } from '../io/musicxmlImport.js';
-import { exportMusicXML, exportMidiBytes } from '../io/musicxml.js';
+import { initRuleMenu } from './ruleMenu.js';
+import { evaluateProfile } from '../validator/ruleProfile.js';
+import { checkedResult } from '../theory/checkedScore.js';
+import { renderAssignments, openChordDialog, uiText } from './scoreControls.js';
+import { exportMidiBytes } from '../io/musicxml.js';
 import { solveCounterpoint } from '../solver/solver.js';
 import { CounterpointAudioPlayer } from './audioPlayer.js';
 import {
@@ -31,12 +34,12 @@ import {
   toggleLang,
   translateDiagnosticDetail,
   translateLocation,
-  translateRuleTitle,
   voiceName,
 } from './i18n.js';
 import { initMelodyEditor } from './melodyEditor.js';
 import { draftBarSteps, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, parseMelodyDraft } from './melodyDraft.js';
 import { initResultEditor } from './resultEditor.js';
+import { issueText, issuePosition, cleanDetail, closeIssuePopup } from './diagnostics.js';
 import { renderScore } from './scoreRenderer.js';
 
 export const ENSEMBLE_PRESETS = [
@@ -71,6 +74,7 @@ let importedPolyphonyTracks = null;
 let lastPlaybackStep = -1;
 let followPlayback = false;
 let focusedIssue = null;
+let ruleMenu, showReference = false;
 let pendingPreview = null;
 let previewAnimation = 0;
 let previewSystems = [];
@@ -100,6 +104,19 @@ function initWorker() {
 
 export function initApp() {
   initWorker();
+  const refreshProfile = () => {
+    focusedIssue = null;
+    if (lastResult) refreshLocalizedResult(lastResult);
+  };
+  ruleMenu = initRuleMenu(()=>{
+    if (isSolving) cancelSolve();
+    showReference=false;
+    refreshProfile();
+  },triggerDownload);
+  document.getElementById('referenceBtn').onclick = () => {
+    if (Object.keys(ruleMenu.current()).length) { showReference=!showReference; refreshProfile(); }
+    else ruleMenu.open();
+  };
   updatePreviewControl();
 
   const presetSelect = document.getElementById('cfPresetSelect');
@@ -189,7 +206,16 @@ export function initApp() {
     return adapted;
   }
 
+  const pickupSelect = document.getElementById('pickupSelect');
+  function syncPickup(draft) {
+    const title = getLang() === 'de' ? 'Auftakt' : 'Pickup';
+    pickupSelect.setAttribute('aria-label',title);
+    pickupSelect.replaceChildren(...Array.from({length:draftBarSteps(draft)},(_,i)=>
+      new Option(i ? title + ' ' + i + '/8' : title + ' –',String(i))));
+    pickupSelect.value = String(draft.pickupSteps || 0);
+  }
   const syncEditorContext = (draft) => {
+    syncPickup(draft);
     const meterId = draft.meter || '4/4';
     meterSelect.value = meterId;
     updateVoiceRoleLabels(meterId);
@@ -244,8 +270,13 @@ export function initApp() {
     presetSelect.value = id;
   }
 
+  pickupSelect.addEventListener('change', () => {
+    editor.setPickup(Number(pickupSelect.value));
+    syncPickup(editor.draft);
+  });
   meterSelect.addEventListener('change', () => {
     editor.setMeter(meterSelect.value);
+    meterSelect.value = editor.draft.meter || '4/4';
   });
 
   const handleTransposeSemitones = (semitones) => {
@@ -505,6 +536,19 @@ export function initApp() {
       editor.load(track.draft);
     });
   }
+  function canReplaceResult() {
+    return !lastResult?.revision || confirm(uiText('Die bearbeitete Partitur ersetzen?','Replace the edited score?'));
+  }
+  function clearFileResult() {
+    if (isSolving) cancelSolve();
+    player.stop();
+    closeIssuePopup();
+    resultEditor?.close();
+    resultEditor?.clearHistory();
+    lastResult = scoreView = focusedIssue = null;
+    setResultVisible(false);
+    setStatus('', 'info');
+  }
   melodyFile.addEventListener('change', async () => {
     const file = melodyFile.files?.[0];
     if (!file) return;
@@ -512,12 +556,27 @@ export function initApp() {
       const isMidi = /\.(?:mid|midi)$/i.test(file.name);
       const isAbc = /\.abc$/i.test(file.name);
       const isMusicXml = /\.(?:xml|musicxml|mxl)$/i.test(file.name);
-      if (isMusicXml) {
-        const buffer = await file.arrayBuffer();
+      if (isMusicXml || isMidi || isAbc) {
+        const buffer = isAbc ? await file.text() : await file.arrayBuffer();
+        const loadFile = opts => isMidi ? importMidi(buffer,opts) : isAbc ? importAbc(buffer,opts) : importMusicXML(buffer,file.name,opts);
         if (melodyFile.files?.[0] !== file) return;
-        const imported = await importMusicXML(buffer, file.name);
+        let imported;
+        try {
+          imported = await loadFile();
+        } catch (e) {
+          if (!e.tracks) throw e;
+          const list = e.tracks.map((name,i)=>(i+1)+' · '+name).join('\n');
+          const answer = prompt(uiText('Bis zu fünf Spuren wählen, mit Komma trennen','Select up to five tracks, separated by commas')+'\n'+list);
+          if (!answer) return;
+          const tracks = answer.split(',').map(n=>Number(n.trim())-1);
+          if (tracks.some(t=>!e.tracks[t]) || new Set(tracks).size!==tracks.length) throw new Error(uiText('Ungültige Spurauswahl','Invalid track selection'));
+          imported = await loadFile({tracks});
+        }
+        if (melodyFile.files?.[0] !== file || !canReplaceResult()) return;
+        if (isSolving) cancelSolve();
         textDirty = false;
         if (imported.kind === 'melody') {
+          clearFileResult();
           importedPolyphonyTracks = null;
           if (importVoiceSwitch) importVoiceSwitch.hidden = true;
           modeSelect.value = 'auto';
@@ -534,7 +593,8 @@ export function initApp() {
             const role = activePiece.voices[v]?.role || 'off';
             voiceSelects[v].value = role === 'melody' ? 'cantus' : role;
           }
-          lastCantusVoice = imported.cantusVoiceId;
+          lastCantusVoice = imported.cantusVoiceId ?? imported.importedTracks[0].voiceId;
+          voiceSelects[lastCantusVoice].value = 'cantus';
           editor.setVoice(lastCantusVoice);
           modeSelect.value = activePiece.keyCtx.mode;
           tonicSelect.value = String(activePiece.keyCtx.root);
@@ -553,11 +613,13 @@ export function initApp() {
           importStatus.className = 'editor-help muted';
           importStatus.textContent = t('loadedPolyphony', { name: file.name, voices: imported.importedTracks.length });
         }
+        if (imported.notices?.length) importStatus.textContent += ' · ' + imported.notices.join(' ');
       } else {
-        const contents = isMidi ? await file.arrayBuffer() : await file.text();
+        const contents = await file.text();
         if (melodyFile.files?.[0] !== file) return;
-        const draft = isMidi ? draftFromPitches(parseMidiBufferCantus(contents), meterSelect.value)
-          : isAbc ? draftFromPitches(parseABCCantus(contents), meterSelect.value) : parseMelodyDraft(contents);
+        const draft = parseMelodyDraft(contents);
+        if (!canReplaceResult()) return;
+        clearFileResult();
         textDirty = false;
         importedPolyphonyTracks = null;
         if (importVoiceSwitch) importVoiceSwitch.hidden = true;
@@ -566,7 +628,7 @@ export function initApp() {
         editor.load(draft);
         importStatus.hidden = false;
         importStatus.className = 'editor-help muted';
-        importStatus.textContent = t(isMidi || isAbc ? 'loadedCantus' : 'loadedFile', { name: file.name });
+        importStatus.textContent = t('loadedFile', { name: file.name });
       }
     } catch (error) {
       importStatus.hidden = false;
@@ -580,7 +642,7 @@ export function initApp() {
   melodyPlay.addEventListener('click', () => {
     if (melodyPlayingState) { player.stop(); return; }
     const { measures, stepsPerQuarter, notes } = editor.draft;
-    player.play({ totalSteps: measures * draftBarSteps(editor.draft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
+    player.play({ ...editor.draft, totalSteps: measures * draftBarSteps(editor.draft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
       voices: { [lastCantusVoice]: { role: 'melody', notes } } }, Number(bpmSlider.value), {
       onStepChange: step => {
         editor.setPlayback(step);
@@ -685,6 +747,9 @@ export function initApp() {
       else startResultPlayback(step);
     },
     onApplyResult: (nextData) => {
+      if (isSolving) cancelSolve();
+      player.stop();
+      focusedIssue = null;
       lastResult = nextData;
       refreshLocalizedResult(nextData);
     },
@@ -694,6 +759,7 @@ export function initApp() {
     },
   });
 
+  document.getElementById('editScoreBtn').addEventListener('click',()=>{player.stop();resultEditor.open();});
   document.getElementById('dlSatbBtn').addEventListener('click', () => {
     if (!lastResult) return;
     triggerDownload(lastResult.xmlSatb, 'counterpoint_satb.musicxml', 'application/vnd.recordare.musicxml+xml');
@@ -704,7 +770,7 @@ export function initApp() {
   });
   document.getElementById('dlMidiBtn').addEventListener('click', () => {
     if (!lastResult) return;
-    triggerDownload(lastResult.midiBytes, 'counterpoint.mid', 'audio/midi');
+    triggerDownload(exportMidiBytes(lastResult.piece, Number(bpmSlider.value)), 'counterpoint.mid', 'audio/midi');
   });
 
   solveBtn.addEventListener('click', async () => {
@@ -749,15 +815,18 @@ export function initApp() {
       tonic: tonicSelect.value === 'auto' ? 'auto' : parseInt(tonicSelect.value, 10),
       autoTransposeCf: autoTransposeCheck.checked,
       effort: effortSelect.value,
+      ruleProfile: ruleMenu.current(),
       bpm: parseInt(bpmSlider.value, 10),
     };
 
-    startSolve(payload);
+    if (canReplaceResult()) startSolve(payload);
   });
 
   function applyI18n() {
     const lang = getLang();
     document.documentElement.lang = lang;
+    ruleMenu.localize();
+    syncPickup(editor.draft);
     document.title = t('pageTitle');
     document.getElementById('appTitle').textContent = t('appHeading');
     langToggleBtn.setAttribute('aria-label', t('langToggleTitle'));
@@ -878,15 +947,15 @@ export function initApp() {
     document.getElementById('exportIcon').setAttribute('title', t('exportAria'));
     document.getElementById('dlSatbBtn').textContent = t('dlSatb');
     document.getElementById('dlPianoBtn').textContent = t('dlPiano');
+    document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
     document.getElementById('dlMidiBtn').textContent = t('dlMidi');
     document.getElementById('voiceMuteBar').setAttribute('aria-label', t('voiceMuteAria'));
     document.getElementById('ruleHeading').textContent = t('ruleHeading');
     document.getElementById('rulePillsGroup').setAttribute('aria-label', t('filterRulesAria'));
     document.getElementById('thSeverity').textContent = t('thSeverity');
-    document.getElementById('thRule').textContent = t('thRule');
     document.getElementById('thVoices').textContent = t('thVoices');
     document.getElementById('thPosition').textContent = t('thPosition');
-    document.getElementById('thDiagnosis').textContent = t('thDiagnosis');
+    document.getElementById('thDiagnosis').textContent = lang === 'de' ? 'Hinweis' : 'Details';
 
     updateVoiceRangeHints(lastAdaptedRanges);
     editor.refreshLocale();
@@ -997,33 +1066,7 @@ async function runOnMainThread(runId, payload) {
     });
     if (runId !== currentRunId) return;
 
-    const nctByVoice = {};
-    for (const [vId, arr] of result.validation.nctMap.entries()) nctByVoice[vId] = arr;
-
-    const data = {
-      piece: {
-        ...result.piece,
-        harmonies: result.piece.harmonies.map(h => ({
-          index: h.index,
-          startStep: h.startStep,
-          endStep: h.endStep,
-          label: h.chord.label,
-        })),
-        keyCtx: result.keyCtx,
-      },
-      validation: {
-        ...result.validation,
-        nctByVoice,
-      },
-      cantusTranspositionSemitones: result.cantusTranspositionSemitones,
-      fallbackTier: result.fallbackTier || 'strict',
-      musicalityPenalty: result.musicalityPenalty ?? 0,
-      elapsedMs: result.elapsedMs,
-      xmlSatb: exportMusicXML(result.piece, 'satb'),
-      xmlPiano: exportMusicXML(result.piece, 'piano'),
-      midiBytes: exportMidiBytes(result.piece, payload.bpm || 96),
-    };
-    presentResult(data);
+    presentResult(checkedResult(result.piece,result));
   } catch (err) {
     if (runId === currentRunId) {
       finishSolvingUI();
@@ -1041,7 +1084,7 @@ function handleWorkerMessage(event) {
   } else if (msg.type === 'preview') {
     queueSearchPreview(msg.frame);
   } else if (msg.type === 'result') {
-    presentResult(msg.data);
+    presentResult(checkedResult(msg.data.piece,msg.data));
   } else if (msg.type === 'error') {
     finishSolvingUI();
     setStatus(`${t('solverNoticePrefix')}${translateDiagnosticDetail(msg.error)}`, 'error');
@@ -1131,7 +1174,15 @@ function selectIssue(issue, scrollTable = false) {
 function updateScore() {
   const { piece, validation } = lastResult;
   try {
-    scoreView = renderScore(document.getElementById('scoreContainer'), piece, validation, issue => selectIssue(issue, true));
+    scoreView = renderScore(document.getElementById('scoreContainer'), piece, validation, issue => {
+      visibleSeverities.add(issue.severity);
+      document.querySelector('[data-sev="'+issue.severity+'"]')?.setAttribute('aria-pressed','true');
+      renderViolationTable(piece,validation);
+      selectIssue(issue,true);
+    }, null, ruleMenu.open, step=>{
+      player.stop();
+      openChordDialog(lastResult,step,next=>resultEditor.commitResult(next));
+    });
     scoreView.setPlayback(lastPlaybackStep, followPlayback);
     scoreView.showIssue(focusedIssue, false);
   } catch (err) {
@@ -1143,7 +1194,13 @@ function updateScore() {
 
 function refreshLocalizedResult(data) {
   const lang = getLang();
+  const custom = Object.keys(ruleMenu.current()).length>0;
+  data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());
   const { piece, validation, cantusTranspositionSemitones, elapsedMs, fallbackTier } = data;
+  const toggle = document.getElementById('referenceBtn');
+  const label = showReference ? uiText('Referenz','Reference') : ruleMenu.label();
+  toggle.textContent = custom ? label + ' · ' + (showReference ? uiText('Persönlich anzeigen','View custom') : uiText('Referenz anzeigen','View reference'))
+    : uiText('Regeln · Standard','Rules · Default');
   const melody = piece.activeVoiceIds.some(id => piece.voices[id].role === 'melody');
   const absShift = Math.abs(cantusTranspositionSemitones);
   const shiftTxt = cantusTranspositionSemitones !== 0
@@ -1153,14 +1210,17 @@ function refreshLocalizedResult(data) {
   const exceptions = validation.styleExceptions ?? [];
   const inputWarnings = validation.inputWarnings ?? [];
   const summary = [
+    label,
     `${validation.redCount} ${t('summaryRed')}`,
     `${validation.yellowCount} ${t('summaryYellow')}`,
     `${validation.greenCount} ${t('summaryGreen')}`,
   ];
   if (exceptions.length) summary.push(`${exceptions.length} ${t(exceptions.length === 1 ? 'extraHarmonySingular' : 'extraHarmonyPlural')}`);
   if (inputWarnings.length) summary.push(`${inputWarnings.length} ${t(inputWarnings.length === 1 ? 'inputWarningSingular' : 'inputWarningPlural')}`);
-  if (fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
-  summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
+  const checked = data.imported || data.revision>0;
+  if (checked) summary.unshift(uiText('Geprüft','Checked'));
+  if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
+  if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
   setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length || inputWarnings.length ? 'warn' : 'success');
 
   document.getElementById('resultKey').textContent = `${formatKeyLabel(piece.keyCtx, lang)}${shiftTxt}`;
@@ -1187,6 +1247,7 @@ function refreshLocalizedResult(data) {
     muteBar.appendChild(chip);
   }
 
+  renderAssignments(data,next=>resultEditor.commitResult(next));
   updateScore();
 
   document.getElementById('badgeRed').textContent = `${validation.redCount} ${t(validation.redCount === 1 ? 'redSingular' : 'redPlural')}`;
@@ -1203,6 +1264,7 @@ function presentResult(data) {
   resultEditor?.clearHistory();
   resultEditor?.close();
   lastResult = data;
+  showReference = false;
   focusedIssue = null;
   mutedVoices.clear();
 
@@ -1233,7 +1295,7 @@ function renderMelodyWarnings({ inputWarnings = [], styleExceptions = [] }) {
   document.getElementById('melodyWarningSummary').textContent = `${warnings.length} ${t('warningSummarySuffix')}`;
   document.getElementById('melodyWarningList').replaceChildren(...warnings.map(warning => {
     const item = document.createElement('li');
-    item.textContent = `${translateLocation({ location: warning.location })} · ${translateDiagnosticDetail(warning.detail)}`;
+    item.textContent = `${translateLocation({ location: warning.location })} · ${cleanDetail(warning.detail)}`;
     return item;
   }));
 }
@@ -1252,7 +1314,7 @@ function renderViolationTable(piece, validation) {
   if (validation.violations.length === 0) {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
-    td.colSpan = 5;
+    td.colSpan = 4;
     td.className = 'rule-empty';
     td.textContent = t('noViolations');
     tr.appendChild(td);
@@ -1260,7 +1322,7 @@ function renderViolationTable(piece, validation) {
   } else if (visible.length === 0) {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
-    td.colSpan = 5;
+    td.colSpan = 4;
     td.className = 'muted';
     td.textContent = t('noFilteredViolations');
     tr.appendChild(td);
@@ -1274,7 +1336,6 @@ function renderViolationTable(piece, validation) {
       tag.className = `sev-tag severity-${v.severity}`;
       tag.textContent = severityInfo(v.severity, lang).label;
       row.insertCell().append(tag);
-      row.insertCell().textContent = v.sec;
       const voicesCell = row.insertCell();
       voicesCell.className = 'rule-voices';
       voicesCell.textContent = formatViolationVoices(v.voices);
@@ -1283,22 +1344,16 @@ function renderViolationTable(piece, validation) {
         const jump = document.createElement('button');
         jump.type = 'button';
         jump.className = 'rule-position';
-        jump.textContent = translateLocation(v, lang);
+        jump.textContent = issuePosition(piece, v, lang);
         jump.addEventListener('click', () => selectIssue(v, false));
         location.append(jump);
       } else {
-        location.textContent = translateLocation(v, lang);
+        location.textContent = issuePosition(piece, v, lang);
       }
       const diagCell = row.insertCell();
-      if (v.title) {
-        const titleEl = document.createElement('span');
-        titleEl.className = 'rule-title';
-        titleEl.textContent = translateRuleTitle(v.code, v.title, lang);
-        diagCell.append(titleEl);
-      }
       const detailEl = document.createElement('span');
       detailEl.className = 'rule-detail';
-      detailEl.textContent = translateDiagnosticDetail(v.detail, lang);
+      detailEl.textContent = issueText(piece, v, lang);
       diagCell.append(detailEl);
     }
   }

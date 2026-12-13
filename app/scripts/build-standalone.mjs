@@ -5,6 +5,7 @@
  * Uses isolated per-module closures (eliminating any variable collisions) and validates syntax via `node:vm`.
  */
 import fs from 'node:fs';
+import './build-rules.mjs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -17,10 +18,13 @@ const ALL_MODULES = [
   'src/theory/meter.js',
   'src/theory/key.js',
   'src/theory/score.js',
+  'src/theory/checkedScore.js',
+  'src/theory/harmonyEdit.js',
   'src/theory/floridRhythm.js',
   'src/io/parsers.js',
   'src/io/musicxml.js',
   'src/io/musicxmlImport.js',
+  'src/io/timedImport.js',
   'src/validator/nct.js',
   'src/validator/validator.js',
   'src/solver/entryPlan.js',
@@ -30,6 +34,7 @@ const ALL_MODULES = [
   'src/solver/melodyHarmony.js',
   'src/solver/fixedMelody.js',
   'src/solver/speciesFive.js',
+  'src/solver/profileSearch.js',
   'src/solver/solver.js',
   'src/worker/solver.worker.js',
   'src/ui/i18n.js',
@@ -38,8 +43,13 @@ const ALL_MODULES = [
   'src/ui/staffInteraction.js',
   'src/ui/melodyDraft.js',
   'src/ui/melodyEditor.js',
+  'src/ui/diagnostics.js',
   'src/ui/scoreRenderer.js',
   'src/ui/resultEditor.js',
+  'src/ui/scoreControls.js',
+  'src/ui/ruleSource.js',
+  'src/ui/ruleMenu.js',
+  'src/validator/ruleProfile.js',
   'src/ui/main.js',
 ];
 

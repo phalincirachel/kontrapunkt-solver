@@ -3,12 +3,12 @@
  * Supports monophonic Cantus/fragments, multi-part chorales, 2-staff piano grand staves,
  * non-sequential MuseScore voice numbering, and polyphonic <chord/> de-interleaving.
  */
-import { VOICE_NAMES } from '../theory/constants.js';
-import { barStepsFor, quartersPerMeasure, resolveMeter } from '../theory/meter.js';
+import { VOICE_IDS, VOICE_NAMES } from '../theory/constants.js';
+import { barStepsFor, quartersPerMeasure, timeBounds } from '../theory/meter.js';
 import { buildKeyContext, detectKeyFromMelody, mod12, spellPitch } from '../theory/key.js';
 import { buildPiece } from '../theory/score.js';
-import { validatePiece } from '../validator/validator.js';
-import { exportMidiBytes, exportMusicXML } from './musicxml.js';
+import { checkedResult, inferHarmonies } from '../theory/checkedScore.js';
+import { changeHarmony, XML_KINDS, makeChord } from '../theory/harmonyEdit.js';
 
 const PC_MAP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const LETTERS = 'CDEFGAB';
@@ -200,7 +200,7 @@ function decomposeChordStream(events) {
   const maxPoly = Math.max(...groups.map(g => g.notes.length));
   if (maxPoly === 1) return [groups.map(g => g.notes[0])];
 
-  const k = Math.min(5, maxPoly);
+  const k = maxPoly;
   const tracks = Array.from({ length: k }, () => ({ lastEndQ: -1, lastPitch: null, notes: [] }));
 
   for (const group of groups) {
@@ -290,14 +290,14 @@ function quantizeAndMergeNotes(rawNotes, grid, barQuarters, pickupOffsetQ, total
   let held = null;
 
   for (const n of rawNotes) {
-    const adjOnsetQ = n.onsetQ + pickupOffsetQ;
+    const adjOnsetQ = n.onsetQ + (n.onsetQ < barQuarters ? pickupOffsetQ : 0);
     let startStep = Math.round(adjOnsetQ * grid);
     let durSteps = Math.max(1, Math.round(n.durQ * grid));
     if (startStep >= maxStep) continue;
     if (startStep + durSteps > maxStep) durSteps = Math.max(1, maxStep - startStep);
 
     const canMerge = (held && (n.tieStop || held.tieStart) && held.pitch === n.pitch
-      && Math.abs((held.startStep + held.durationSteps) - startStep) <= 1);
+      && held.startStep + held.durationSteps === startStep);
     if (canMerge) {
       held.durationSteps = Math.max(held.durationSteps, (startStep + durSteps) - held.startStep);
       held.tieStart = n.tieStart;
@@ -309,11 +309,8 @@ function quantizeAndMergeNotes(rawNotes, grid, barQuarters, pickupOffsetQ, total
         spelling: n.spelling,
         tieStart: n.tieStart,
       };
-      // Prevent overlap with previous quantized onset
-      if (held && held.startStep + held.durationSteps > span.startStep) {
-        held.durationSteps = Math.max(1, span.startStep - held.startStep);
-        if (held.startStep >= span.startStep) continue;
-      }
+      if (held && held.startStep + held.durationSteps > span.startStep)
+        throw new Error('Überlappende Noten in Takt ' + (1+Math.floor(startStep / (grid*barQuarters))) + '.');
       quantized.push(span);
       held = span;
     }
@@ -368,83 +365,8 @@ function resolveKeyFromHint(notes, measures, quarter, meterId, keyHint, bassNote
   return detectKeyFromMelody(notes, measures, quarter, mode, tonic, meterId);
 }
 
-/** Picks legal diatonic chords for candidate measures (or all measures) minimizing validation issues. */
 export function inferPieceHarmonies(piece, candidateMeasures = null) {
-  const keyCtx = buildKeyContext(piece.keyCtx.root, piece.keyCtx.mode);
-  const meterId = piece.meter || '4/4';
-  const quarter = piece.stepsPerQuarter ?? 1;
-  const barSteps = barStepsFor(meterId, quarter);
-  const baseHarmonies = (piece.harmonies && piece.harmonies.length)
-    ? piece.harmonies.map(h => ({ ...h, chord: keyCtx.chords.find(c => c.label === h.label || c.id === h.chord?.id) || h.chord || keyCtx.chords[0] }))
-    : Array.from({ length: piece.measures }, (_, m) => ({
-      index: m,
-      startStep: m * barSteps,
-      endStep: (m + 1) * barSteps,
-      chord: keyCtx.chords[0],
-    }));
-
-  const legalChords = keyCtx.chords.filter(c => c.quality !== 'aug' && (c.quality !== 'dim' || c.inversion === 1) && c.inversion < 2);
-  const targetMeasures = candidateMeasures || Array.from({ length: piece.measures }, (_, m) => m);
-  let bestPiece = buildPiece({
-    measures: piece.measures,
-    keyCtx,
-    voices: piece.voices,
-    harmonies: baseHarmonies,
-    stepsPerQuarter: quarter,
-    harmonicRhythm: piece.harmonicRhythm,
-    meter: meterId,
-    vocalRanges: piece.vocalRanges || null,
-  });
-  let bestVal = validatePiece(bestPiece);
-
-  for (const m of targetMeasures) {
-    const mHarmonies = bestPiece.harmonies.filter(h => h.startStep >= m * barSteps && h.startStep < (m + 1) * barSteps);
-    if (mHarmonies.length !== 1) continue;
-    const hIdx = bestPiece.harmonies.indexOf(mHarmonies[0]);
-    const isLast = m === piece.measures - 1;
-    const isPenult = m === piece.measures - 2;
-
-    const pool = legalChords.filter(c => {
-      if (isLast) return c.rootDeg === 0 && c.inversion === 0 && !c.isSeventh;
-      if (!isPenult && c.isSeventh) return false;
-      if (c.isSeventh && piece.numVoices < 4) return false;
-      return true;
-    });
-
-    // Rank pool by how many beat-1 / measure notes belong to chord pcsSet
-    const scoredPool = pool.map(c => {
-      let overlap = 0;
-      for (const vId of piece.activeVoiceIds) {
-        const st = bestPiece.voices[vId].atStep[m * barSteps];
-        if (st && c.pcsSet.has(mod12(st.pitch))) overlap += (vId === piece.activeVoiceIds.at(-1) && mod12(st.pitch) === c.bassPc ? 3 : 1);
-      }
-      return { c, overlap };
-    }).sort((a, b) => b.overlap - a.overlap).slice(0, 8);
-
-    for (const { c } of scoredPool) {
-      if (bestPiece.harmonies[hIdx]?.chord?.id === c.id) continue;
-      const nextHarmonies = bestPiece.harmonies.map((h, i) => (i === hIdx ? { ...h, chord: c } : h));
-      const candPiece = buildPiece({
-        measures: piece.measures,
-        keyCtx,
-        voices: piece.voices,
-        harmonies: nextHarmonies,
-        stepsPerQuarter: quarter,
-        harmonicRhythm: piece.harmonicRhythm,
-        meter: meterId,
-        vocalRanges: piece.vocalRanges || null,
-      });
-      const candVal = validatePiece(candPiece);
-      const better = candVal.redCount < bestVal.redCount
-        || (candVal.redCount === bestVal.redCount && candVal.yellowCount < bestVal.yellowCount)
-        || (candVal.redCount === bestVal.redCount && candVal.yellowCount === bestVal.yellowCount && candVal.totalCost < bestVal.totalCost);
-      if (better) {
-        bestPiece = candPiece;
-        bestVal = candVal;
-      }
-    }
-  }
-  return { piece: bestPiece, validation: bestVal };
+  return inferHarmonies(piece,candidateMeasures);
 }
 
 function assignVoiceSlots(tracks) {
@@ -483,7 +405,7 @@ function detectVoiceRole(track, barSteps, totalMeasures, isCantusCandidate, anyO
 }
 
 /** Imports XML string or ArrayBuffer/Uint8Array (supporting .mxl) into Cantus draft or full counterpoint piece. */
-export async function importMusicXML(xmlOrBytes, filename = '') {
+export async function importMusicXML(xmlOrBytes, filename = '', options = {}) {
   let xmlString;
   if (typeof xmlOrBytes === 'string') {
     xmlString = xmlOrBytes;
@@ -512,7 +434,20 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
   let meterId = '4/4';
   let keyHint = { fifths: null, mode: null };
   let maxBarCount = 0;
-  let bar0ElapsedQ = null;
+  const barLengths = [], notices = new Set(), chordEvents = [];
+  const voiceHints = new Map();
+  for (const field of findChildren(findDescendant(root,'miscellaneous'),'miscellaneous-field')) {
+    const id = field.attrs.name?.match(/^counterpoint-voice-([1-5])$/)?.[1];
+    if (id && /^(cantus|melody|sp[1-5])$/.test(field.text.trim())) voiceHints.set(Number(id),field.text.trim());
+  }
+  const times = parts.flatMap(part=>findChildren(part,'measure').flatMap((m,i)=>
+    findChildren(m,'attributes').flatMap(a=>findChildren(a,'time').map(t=>({
+      index:i, id:textOf(t,'beats')+'/'+textOf(t,'beat-type'),
+    })))));
+  meterId = times[0]?.id || '4/4';
+  for (const t of times) {
+    if (t.id !== meterId || !['4/4','3/4'].includes(t.id)) throw new Error('Takt ' + (t.index+1) + ' · ' + t.id + ' · Taktwechsel oder Taktart nicht unterstützt.');
+  }
   let seqCounter = 0;
 
   for (const [partIdx, partNode] of parts.entries()) {
@@ -524,7 +459,7 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
     let divisions = 1;
     let barStartQ = 0;
     let transposeSemi = 0;
-    let curBarQuarters = 4;
+    let curBarQuarters = quartersPerMeasure(meterId);
     const clefs = new Map();
 
     for (const [mIdx, mNode] of measures.entries()) {
@@ -566,6 +501,19 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
             const sNum = clefEl.attrs?.number || '1';
             clefs.set(sNum, textOf(clefEl, 'sign') || 'G');
           }
+        } else if (child.tag === 'harmony') {
+          const r = findChild(child,'root');
+          const rootStep = r && textOf(r,'root-step');
+          const kind = textOf(child,'kind');
+          const quality = Object.keys(XML_KINDS).find(key=>XML_KINDS[key]===kind);
+          const rootPc = mod12(PC_MAP[rootStep] + Number(r && textOf(r,'root-alter') || 0));
+          const inversion = Number(textOf(child,'inversion') || 0);
+          const onsetQ = (tick+Number(textOf(child,'offset') || 0))/divisions;
+          if (!quality || !Number.isInteger(rootPc) || !Number.isInteger(inversion) || inversion<0 ||
+              inversion>(quality==='dom7'?3:2) || !Number.isInteger(onsetQ*2) || onsetQ<0 || onsetQ>=curBarQuarters ||
+              findChild(child,'bass') || findChild(child,'degree')) {
+            notices.add('Takt '+(mIdx+1)+' · Akkord '+kind+' nicht darstellbar, Harmonie geschätzt.');
+          } else chordEvents.push({mIdx, onsetQ, rootPc, quality, inversion});
         } else if (child.tag === 'backup') {
           const dur = Number(textOf(child, 'duration') || 0);
           tick = Math.max(0, tick - dur);
@@ -582,6 +530,7 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
           const isRest = Boolean(findChild(child, 'rest'));
           const dur = Number(textOf(child, 'duration') || 0);
 
+          if (isGrace || isCue || isUnpitched || (isHidden && !isRest)) notices.add(partName+' · Takt '+(mIdx+1)+' · Vorschlag, Stichnote oder unsichtbare Note ausgelassen.');
           if (isGrace) continue;
           const noteOnsetTick = isChord ? prevNoteOnsetTick : tick;
           if (!isChord) {
@@ -589,6 +538,7 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
             tick += dur;
             if (tick > maxTickInBar) maxTickInBar = tick;
           }
+          maxTickInBar = Math.max(maxTickInBar, noteOnsetTick+dur);
           if (isCue || isUnpitched || isHidden || isRest || dur <= 0) continue;
 
           const pitchEl = findChild(child, 'pitch');
@@ -599,7 +549,7 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
           if (!PC_MAP.hasOwnProperty(step) || !Number.isFinite(octave)) continue;
 
           const soundingPitch = (octave + 1) * 12 + PC_MAP[step] + Math.round(alter) + transposeSemi;
-          if (soundingPitch < 12 || soundingPitch > 120) continue;
+          if (!Number.isInteger(alter) || soundingPitch < 0 || soundingPitch > 127) throw new Error(partName+' · Takt '+(mIdx+1)+' · Tonhöhe nicht darstellbar.');
 
           const staffNum = textOf(child, 'staff') || '1';
           const voiceNum = textOf(child, 'voice') || '1';
@@ -633,14 +583,21 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
         }
       }
 
-      const barActualQ = mIdx === 0 && maxTickInBar > 0 && maxTickInBar / divisions < curBarQuarters - 0.1
-        ? maxTickInBar / divisions
-        : curBarQuarters;
-      if (mIdx === 0 && barActualQ < curBarQuarters - 0.1) bar0ElapsedQ = barActualQ;
+      const actual = maxTickInBar / divisions;
+      if (actual > curBarQuarters+1e-6) throw new Error(partName+' · Takt '+(mIdx+1)+' ist überfüllt.');
+      if (barLengths[mIdx] && actual && Math.abs(barLengths[mIdx]-actual)>1e-6)
+        notices.add('Takt '+(mIdx+1)+' · unterschiedliche Längen der Stimmen.');
+      barLengths[mIdx] = Math.max(barLengths[mIdx] || 0,actual);
       barStartQ += curBarQuarters;
     }
   }
 
+  return assembleImport({rawStreams, meterId, maxBarCount, barLengths, keyHint, chordEvents, notices, voiceHints},options);
+}
+
+// MusicXML, ABC and MIDI use the same stream separation, grid checks and role inference.
+export function assembleImport({rawStreams, meterId, maxBarCount, barLengths, keyHint = {}, chordEvents = [],
+  notices = new Set(), voiceHints = new Map()}, options = {}) {
   // Decompose chordal sub-voices inside each stream
   const tracksRaw = [];
   for (const stream of rawStreams.values()) {
@@ -667,16 +624,26 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
   }
 
   const barQuarters = quartersPerMeasure(meterId);
-  const pickupOffsetQ = bar0ElapsedQ != null ? barQuarters - bar0ElapsedQ : 0;
-
-  // Guard against multi-voice orchestral scores (> 5 tracks): only pick explicitly named solo/cantus or reject
-  let selectedTracks = tracksRaw;
-  if (tracksRaw.length > 5) {
-    const soloMatches = tracksRaw.filter(tr => /\b(cantus|c\.?\s*f\.?|melod|solo)\b/i.test(tr.rawPartName));
-    if (soloMatches.length === 1) {
-      selectedTracks = soloMatches;
-    } else {
-      throw new Error(`File contains ${tracksRaw.length} independent voices (maximum 5 supported unless a single Solo/Cantus track is marked).`);
+  const pickupQ = maxBarCount>1 && barLengths[0] < barQuarters && options.pickup !== false ? barLengths[0] : 0;
+  const finalQ = maxBarCount>1 && barLengths.at(-1) < barQuarters ? barLengths.at(-1) : 0;
+  const pickupOffsetQ = pickupQ ? barQuarters - pickupQ : 0;
+  const lengths = grid => ({
+    ...(pickupQ ? {pickupSteps:pickupQ*grid} : {}),
+    ...(finalQ ? {finalSteps:finalQ*grid} : {}),
+  });
+  for (const [m,len] of barLengths.entries()) {
+    if (m>0 && m<maxBarCount-1 && len < barQuarters) notices.add('Takt '+(m+1)+' · unvollständig, freie Zeit als Pause gelesen.');
+  }
+  if (![pickupQ, finalQ].every(q=>Number.isInteger(q*2))) throw new Error('Auftakt oder Schlusstakt kürzer als das Achtelraster.');
+  const selectedTracks = options.tracks ? tracksRaw.filter((_,i)=>options.tracks.includes(i)) : tracksRaw;
+  if (!selectedTracks.length || selectedTracks.length>5) {
+    const err = new RangeError('File contains '+tracksRaw.length+' independent voices (maximum 5 supported).');
+    err.tracks = tracksRaw.map(tr=>tr.partName+' · '+tr.staffNum+'/'+tr.voiceNum);
+    throw err;
+  }
+  for (const tr of selectedTracks) for (const n of tr.notes) {
+    if (![n.durQ,n.onsetQ].every(q=>Math.abs(q*2-Math.round(q*2))<1e-6)) {
+      throw new RangeError(tr.partName+' · Takt '+(1+Math.floor(n.onsetQ/barQuarters))+' · Einsatz oder Dauer ('+n.durQ+' Viertel) außerhalb des Achtelrasters.');
     }
   }
 
@@ -689,12 +656,12 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
     const spelled = notes.map(n => ({ ...n, spelling: n.spelling || spellPitch(n.pitch, keyCtx) }));
     const draft = {
       measures: Math.max(1, maxBarCount),
-      stepsPerQuarter: grid,
+      stepsPerQuarter: grid, ...lengths(grid),
       ...(meterId !== '4/4' ? { meter: meterId } : {}),
       notes: spelled,
     };
     void barSteps;
-    return { kind: 'melody', draft, meter: meterId, keyHint, partName: tr.rawPartName };
+    return { kind: 'melody', notices:[...notices], draft, meter: meterId, keyHint, partName: tr.rawPartName };
   }
 
   // Case B: Polyphonic counterpoint (2..5 tracks)
@@ -705,14 +672,20 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
       return Math.abs(qOn - Math.round(qOn)) > 0.05 || Math.abs(qDur - Math.round(qDur)) > 0.05;
     })
   );
-  const grid = needsEighthGrid ? 2 : 1;
+  const grid = needsEighthGrid || !Number.isInteger(finalQ) || !Number.isInteger(pickupQ) || chordEvents.some(c=>!Number.isInteger(c.onsetQ)) ? 2 : 1;
   const barSteps = barStepsFor(meterId, grid);
 
   // Sort tracks top-to-bottom by meanPitch (break ties by staff, voiceNum, partIdx)
   const ordered = [...selectedTracks].sort((a, b) =>
     (b.meanPitch - a.meanPitch) || (a.staffNum - b.staffNum) || (a.voiceNum - b.voiceNum) || (a.partIdx - b.partIdx)
   );
-  const slots = assignVoiceSlots(ordered);
+  const named = ordered.map(tr=>{
+    if (voiceHints.has(tr.voiceNum)) return tr.voiceNum-1;
+    const name = tr.rawPartName.toLowerCase();
+    return VOICE_IDS.find(id=>name.startsWith(VOICE_NAMES[id].toLowerCase()) ||
+      name.startsWith(['sopran','alt','tenor','bass','mezzosopran'][id]));
+  });
+  const slots = named.every(id=>id!=null) && new Set(named).size===named.length ? named : assignVoiceSlots(ordered);
   const quantizedBySlot = ordered.map((tr, i) => ({
     ...tr,
     voiceId: slots[i],
@@ -722,42 +695,53 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
   // Detect roles
   const noteDensities = quantizedBySlot.map(tr => tr.qNotes.length / Math.max(1, maxBarCount));
   const anyMoving = noteDensities.some(d => d > 1.25);
-  let cantusIdx = quantizedBySlot.findIndex(tr => /\b(cantus|c\.?\s*f\.?)\b/i.test(tr.rawPartName));
-  if (cantusIdx < 0) {
-    cantusIdx = quantizedBySlot.findIndex(tr =>
-      tr.qNotes.length === maxBarCount && tr.qNotes.every((n, idx) => n.startStep === idx * barSteps && n.durationSteps === barSteps)
-    );
-  }
-  if (cantusIdx < 0) {
-    // Fallback to soprano (index 0) as reference melody/cantus
-    cantusIdx = 0;
-  }
-
+  const explicitRoles = quantizedBySlot.map(tr=>{
+    if (voiceHints.has(tr.voiceNum)) return voiceHints.get(tr.voiceNum);
+    const name = tr.rawPartName;
+    if (/\b(melodie|melody|solo)\b/i.test(name)) return 'melody';
+    if (/\b(cantus|c\.?\s*f)\b/i.test(name)) return 'cantus';
+    const sp = /\b(?:sp|species|spezies)\s*([1-5])\b/i.exec(name);
+    return sp ? 'sp'+sp[1] : null;
+  });
+  const whole = tr => tr.qNotes.length===maxBarCount && tr.qNotes.every((n,i)=>n.startStep===i*barSteps && n.durationSteps===barSteps);
+  const candidates = quantizedBySlot.map((tr,i)=>({i,role:explicitRoles[i],tr}));
+  const namedCf = candidates.filter(c=>['melody','cantus'].includes(c.role));
+  const possible = namedCf.length ? namedCf : candidates.filter(c=>!c.role && whole(c.tr));
+  const cantusIdx = possible.length===1 ? possible[0].i : -1;
+  const uncertain = explicitRoles.includes(null) || namedCf.length>1 || !keyHint.mode ||
+    (cantusIdx>=0 && explicitRoles[cantusIdx]==='cantus' && !whole(quantizedBySlot[cantusIdx]));
   const allNotes = quantizedBySlot.flatMap(tr => tr.qNotes);
-  const refTr = quantizedBySlot[cantusIdx];
-  const bassTr = quantizedBySlot.at(-1);
+  const refTr = quantizedBySlot[cantusIdx] ?? quantizedBySlot[0];
+  const bassTr = quantizedBySlot.find(tr=>tr.voiceId===VOICE_IDS.filter(id=>slots.includes(id)).at(-1));
   const keyCtx = resolveKeyFromHint(allNotes.length ? allNotes : refTr.qNotes, maxBarCount, grid, meterId, keyHint, bassTr?.qNotes);
 
   const voices = {};
   quantizedBySlot.forEach((tr, idx) => {
     const isCf = idx === cantusIdx;
-    const isWholeOnly = tr.qNotes.length === maxBarCount && tr.qNotes.every((n, i) => n.startStep === i * barSteps && n.durationSteps === barSteps);
-    const role = isCf ? (isWholeOnly ? 'cantus' : 'melody') : detectVoiceRole({ notes: tr.qNotes }, barSteps, maxBarCount, false, anyMoving);
+    const role = isCf ? (explicitRoles[idx] || (whole(tr) ? 'cantus' : 'melody'))
+      : explicitRoles[idx]?.startsWith('sp') ? explicitRoles[idx]
+      : detectVoiceRole({ notes: tr.qNotes },barSteps,maxBarCount,false,anyMoving);
     voices[tr.voiceId] = { role, notes: tr.qNotes };
   });
 
-  const initialPiece = buildPiece({
-    measures: maxBarCount,
-    keyCtx,
-    voices,
-    harmonies: [],
-    stepsPerQuarter: grid,
-    meter: meterId,
-  });
-  const { piece, validation } = inferPieceHarmonies(initialPiece);
-  const nctByVoice = {};
-  for (const [vId, arr] of validation.nctMap.entries()) nctByVoice[vId] = arr;
-
+  const initialPiece = buildPiece({measures:maxBarCount,keyCtx,voices,stepsPerQuarter:grid,meter:meterId,...lengths(grid)});
+  const {start,end} = timeBounds(initialPiece);
+  const byTime = new Map();
+  for (const c of chordEvents) {
+    const step = c.mIdx * barSteps + c.onsetQ * grid + (c.mIdx ? 0 : start);
+    const rootDeg = keyCtx.baseScalePcs.findIndex(pc=>pc===c.rootPc);
+    const degree = rootDeg>=0 ? rootDeg : spellPitch(60+c.rootPc,keyCtx).letterIdx;
+    const chord = makeChord(keyCtx,rootDeg>=0 ? degree : (degree-keyCtx.tonicLetterIdx+7)%7,c.quality,c.inversion,c.rootPc);
+    if (step < end) byTime.set(step,chord);
+  }
+  const spans = [];
+  for (let m=0;m<maxBarCount;m++) {
+    const lo = Math.max(start,m*barSteps), hi = Math.min(end,(m+1)*barSteps);
+    const times = [lo,...[...byTime.keys()].filter(s=>s>lo&&s<hi).sort((a,b)=>a-b)];
+    for (const [i,t] of times.entries()) spans.push({startStep:t,endStep:times[i+1]??hi,
+      source:byTime.has(t)?'file':'estimated',chord:byTime.get(t)});
+  }
+  const {piece,validation} = inferPieceHarmonies({...initialPiece,harmonies:spans});
   const toEditorDraft = (tr) => {
     const scale = 2 / grid;
     const notes = tr.qNotes.map(n => ({
@@ -768,7 +752,7 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
     }));
     return {
       measures: maxBarCount,
-      stepsPerQuarter: 2,
+      stepsPerQuarter: 2, ...lengths(2),
       ...(meterId !== '4/4' ? { meter: meterId } : {}),
       notes,
     };
@@ -781,45 +765,11 @@ export async function importMusicXML(xmlOrBytes, filename = '') {
     draft: toEditorDraft(tr),
   }));
 
-  const data = {
-    piece: {
-      ...piece,
-      harmonies: piece.harmonies.map(h => ({
-        index: h.index,
-        startStep: h.startStep,
-        endStep: h.endStep,
-        label: h.chord.label,
-        rootDeg: h.chord.rootDeg,
-        quality: h.chord.quality,
-        inversion: h.chord.inversion,
-      })),
-      keyCtx: {
-        root: keyCtx.root,
-        mode: keyCtx.mode,
-        fifths: keyCtx.fifths,
-        tonicLetterIdx: keyCtx.tonicLetterIdx,
-        label: keyCtx.label,
-        labelDe: keyCtx.labelDe,
-        pcToDegreeInfo: Array.from(keyCtx.pcToDegreeInfo.entries()),
-      },
-    },
-    validation: {
-      ...validation,
-      nctByVoice,
-    },
-    cantusTranspositionSemitones: 0,
-    fallbackTier: validation.redCount > 0 ? 'best_effort' : (validation.yellowCount > 0 ? 'expanded' : 'strict'),
-    musicalityPenalty: 0,
-    elapsedMs: 0,
-    xmlSatb: exportMusicXML(piece, 'satb'),
-    xmlPiano: exportMusicXML(piece, 'piano'),
-    midiBytes: exportMidiBytes(piece, 96),
-  };
-
+  const data = checkedResult(piece,{imported:true, uncertain, notices:[...notices]},96,validation);
   return {
-    kind: 'polyphony',
+    kind: 'polyphony', notices:[...notices],
     data,
-    cantusVoiceId: refTr.voiceId,
+    cantusVoiceId: cantusIdx<0 ? null : refTr.voiceId,
     cantusDraft: toEditorDraft(refTr),
     importedTracks,
     meter: meterId,

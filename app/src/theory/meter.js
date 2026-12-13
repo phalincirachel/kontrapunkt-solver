@@ -72,3 +72,29 @@ export function quartersPerMeasure(meter = '4/4') {
 export function barStepsFor(meter = '4/4', stepsPerQuarter = 1) {
   return Math.round(quartersPerMeasure(meter) * stepsPerQuarter);
 }
+
+// The grid stays bar-aligned. Only [start, end) is playable and editable.
+export function timeBounds(score) {
+  const bar = barStepsFor(score.meter, score.stepsPerQuarter ?? 1);
+  const start = score.pickupSteps ? bar - score.pickupSteps : 0;
+  const end = (score.measures ?? 0) * bar - (score.finalSteps ? bar - score.finalSteps : 0);
+  return { bar, start, end };
+}
+
+export function shortBars(score, scale = 1) {
+  const {bar} = timeBounds(score);
+  for (const length of [score.pickupSteps, score.finalSteps]) {
+    if (length != null && (!Number.isInteger(length * scale) || length < 0 || length >= bar)) {
+      throw new RangeError('Ungültige Länge für Auftakt oder Schlusstakt.');
+    }
+  }
+  return {
+    ...(score.pickupSteps ? { pickupSteps: score.pickupSteps * scale } : {}),
+    ...(score.finalSteps ? { finalSteps: score.finalSteps * scale } : {}),
+  };
+}
+
+export function barLabel(score, index, lang = 'de') {
+  if (score.pickupSteps && !index) return lang === 'de' ? 'Auftakt' : 'Pickup';
+  return String(index + (score.pickupSteps ? 0 : 1));
+}

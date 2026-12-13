@@ -3,7 +3,7 @@
  * Pure data structures & fast O(1) step-indexed accessors shared by Validator, Solver, and Exporters.
  */
 import { VOCAL_RANGES, VOICE_IDS, isHigherVoice } from './constants.js';
-import { barStepsFor, quartersPerMeasure, resolveMeter } from './meter.js';
+import { shortBars, timeBounds, barStepsFor, quartersPerMeasure, resolveMeter } from './meter.js';
 
 /**
  * Creates a VoiceTrack from an ordered list of NoteSpans in the score's time grid:
@@ -47,6 +47,7 @@ export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures, stepsPer
       index: idx,
       voiceId,
       pitch: n.pitch,
+      ...(n.spelling ? { spelling: n.spelling } : {}),
       startStep: n.startStep,
       durationSteps: n.durationSteps,
       endStep: n.startStep + n.durationSteps,
@@ -88,7 +89,7 @@ export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures, stepsPer
  * @param {Array}  params.harmonies - Array of HarmonySpan { startStep, endStep, chord } on the same grid as notes
  * @param {number} params.stepsPerQuarter - 1 for the quarter grid, 2 for the eighth grid
  */
-export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm, meter = '4/4', vocalRanges = null }) {
+export function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm, meter = '4/4', vocalRanges = null }) {
   const meterId = resolveMeter(meter).id;
   const totalSteps = measures * quartersPerMeasure(meterId) * stepsPerQuarter;
   const voiceTracks = {};
@@ -117,6 +118,8 @@ export function buildPiece({ measures, keyCtx, voices, harmonies = [], stepsPerQ
   return {
     measures,
     totalSteps,
+    ...(pickupSteps ? { pickupSteps } : {}),
+    ...(finalSteps ? { finalSteps } : {}),
     ...(stepsPerQuarter !== 1 ? { stepsPerQuarter } : {}),
     ...(meterId !== '4/4' ? { meter: meterId } : {}),
     ...(harmonicRhythm ? { harmonicRhythm } : {}),
@@ -148,10 +151,10 @@ export function normalizeFixedMelody(melody, { minMeasures = 3, allowEmpty = fal
     throw new RangeError(`Die Vorgabemelodie benötigt mindestens ${minMeasures} ${minMeasures === 1 ? `${meterId}-Takt` : `${meterId}-Takte`} im Viertel- oder Achtelraster.`);
   }
   if (!Array.isArray(notes) || (!allowEmpty && !notes.length)) throw new RangeError('Die Vorgabemelodie enthält keine Noten.');
-  const end = measures * qPerBar * stepsPerQuarter;
+  const { start, end } = timeBounds(melody);
   const sorted = notes.map(note => {
     const { pitch, startStep, durationSteps } = note ?? {};
-    if (!Number.isInteger(pitch) || pitch < 0 || pitch > 127 || !Number.isSafeInteger(startStep) || startStep < 0
+    if (!Number.isInteger(pitch) || pitch < 0 || pitch > 127 || !Number.isSafeInteger(startStep) || startStep < start
       || !Number.isSafeInteger(durationSteps) || durationSteps < 1 || startStep + durationSteps > end) {
       throw new RangeError('Ein Ton der Vorgabemelodie liegt außerhalb des Tonhöhen- oder Zeitrasters.');
     }
@@ -162,7 +165,7 @@ export function normalizeFixedMelody(melody, { minMeasures = 3, allowEmpty = fal
   if (sorted.some((note, i) => i > 0 && sorted[i - 1].startStep + sorted[i - 1].durationSteps > note.startStep)) {
     throw new RangeError('Die Töne der Vorgabemelodie dürfen sich nicht überlappen.');
   }
-  return { measures, stepsPerQuarter, ...(meterId !== '4/4' ? { meter: meterId } : {}), notes: sorted };
+  return { measures, stepsPerQuarter, ...shortBars(melody), ...(meterId !== '4/4' ? { meter: meterId } : {}), notes: sorted };
 }
 
 export function fitMelodyToVoiceRange(notes, targetVoiceId, allowTranspose = true, voiceRoles = null, vocalRanges = VOCAL_RANGES) {

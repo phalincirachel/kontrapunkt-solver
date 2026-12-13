@@ -134,7 +134,15 @@ function midiOnsets(score) {
     } while (byte & 128);
     tick += delta;
     const status = midi[position++];
-    if (status === 0xff) break;
+    if (status === 0xff) {
+      const type = midi[position++];
+      if (type === 0x2f) break;
+      assert.equal(type, 3, 'Expected a track name before the notes');
+      const length = midi[position++];
+      assert.ok(length < 128);
+      position += length;
+      continue;
+    }
     if ((status & 0xf0) === 0xc0) { position++; continue; }
     const pitch = midi[position++];
     const velocity = midi[position++];

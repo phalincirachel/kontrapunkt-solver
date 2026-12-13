@@ -1,7 +1,7 @@
 import { parseTextMelody, parseMusicXMLMelody } from '../io/parsers.js';
 import { defaultKeySigAlter, sliceVoiceIntoMeasures } from '../io/musicxml.js';
 import { STEPS_PER_MEASURE, FLORID_STEPS_PER_QUARTER } from '../theory/constants.js';
-import { barStepsFor, resolveMeter } from '../theory/meter.js';
+import { timeBounds, barStepsFor, resolveMeter } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
 import { buildVoiceTrack, normalizeFixedMelody } from '../theory/score.js';
 
@@ -89,14 +89,14 @@ export function parseMelodyDraft(text) {
 }
 
 export function formatMelodyDraft(draft) {
-  if (isWholeNoteCantus(draft)) return draft.notes.map(noteLabel).join(' ');
+  if (!draft.meter && isWholeNoteCantus(draft)) return draft.notes.map(noteLabel).join(' ');
   const meterId = resolveMeter(draft?.meter).id;
   const track = buildVoiceTrack(0, 'melody', draft.notes, draft.measures, EDITOR_QUARTER, meterId);
-  const body = sliceVoiceIntoMeasures(track, draft.measures, EDITOR_QUARTER, meterId).map(events => events.map(event => {
+  const body = sliceVoiceIntoMeasures(track, draft.measures, EDITOR_QUARTER, meterId, draft).map(events => events.map(event => {
     const pitch = event.isRest ? 'R' : noteLabel(draft.notes[event.noteIndex]);
     return `${pitch}:${TEXT_DURATIONS[event.type]}${event.dot ? '.' : ''}${event.tieStart ? '~' : ''}`;
   }).join(' ')).join(' | ');
-  return meterId !== '4/4' ? `${meterId} | ${body}` : body;
+  return (meterId !== '4/4' ? `${meterId} | ${body}` : body) + (draft.finalSteps ? ' [end]' : '');
 }
 
 export function noteAtStep(notes, step) {
@@ -111,6 +111,9 @@ export function endStep(note) {
 export function writeDraftEvent(draft, startStep, durationSteps, note) {
   const bar = draftBarSteps(draft);
   const end = startStep + durationSteps;
+  if (startStep < timeBounds(draft).start || (draft.finalSteps && end > timeBounds(draft).end)) {
+    throw new RangeError('Die Note liegt außerhalb des spielbaren Takts.');
+  }
   const retained = draft.notes.filter(span => span.startStep !== startStep);
   if (retained.some(span => span.startStep < end && endStep(span) > startStep)) {
     throw new Error('Dort liegt bereits eine Note. Wähle einen kürzeren Notenwert oder lösche sie zuerst.');
@@ -143,6 +146,8 @@ export function editTie(draft, step, length) {
 }
 
 export function insertDraftBar(draft, measure) {
+  if (draft.pickupSteps && !measure) measure = 1;
+  if (draft.finalSteps && measure >= draft.measures) measure = draft.measures - 1;
   const bar = draftBarSteps(draft);
   const start = measure * bar;
   const notes = draft.notes.flatMap(note => {
@@ -164,7 +169,10 @@ export function removeDraftBar(draft, measure) {
     const durationSteps = Math.max(0, start - note.startStep) + Math.max(0, endStep(note) - end);
     return durationSteps > 0 ? { ...note, startStep: Math.min(start, note.startStep), durationSteps } : [];
   });
-  return { ...draft, notes, measures: draft.measures - 1 };
+  const next = { ...draft, notes, measures: draft.measures - 1 };
+  if (!measure) delete next.pickupSteps;
+  if (measure === draft.measures - 1) delete next.finalSteps;
+  return next;
 }
 
 export function changeDraftMeter(draft, nextMeter) {
@@ -175,6 +183,7 @@ export function changeDraftMeter(draft, nextMeter) {
   const newBar = barStepsFor(targetMeter, EDITOR_QUARTER);
   const meterField = targetMeter !== '4/4' ? { meter: targetMeter } : {};
   const { meter: _dropped, ...rest } = draft;
+  if (draft.pickupSteps >= newBar || draft.finalSteps >= newBar) throw new RangeError('Kurztakt ist für die Taktart zu lang.');
   if (isWholeNoteCantus(draft)) {
     return {
       ...rest,
@@ -185,10 +194,10 @@ export function changeDraftMeter(draft, nextMeter) {
   const remapped = [];
   for (const note of draft.notes) {
     const barIdx = Math.floor(note.startStep / oldBar);
-    const offset = note.startStep - barIdx * oldBar;
+    const offset = note.startStep - barIdx * oldBar + (!barIdx && draft.pickupSteps ? newBar - oldBar : 0);
     if (offset >= newBar) continue;
     const isWholeOld = offset === 0 && note.durationSteps === oldBar;
-    const dur = isWholeOld ? newBar : Math.min(note.durationSteps, newBar - offset);
+    const dur = !barIdx && draft.pickupSteps ? note.durationSteps : isWholeOld ? newBar : Math.min(note.durationSteps, newBar - offset);
     if (dur > 0) remapped.push({ ...note, startStep: barIdx * newBar + offset, durationSteps: dur });
   }
   return { ...rest, ...meterField, notes: remapped };
@@ -260,9 +269,11 @@ export function clearDraftRange(draft, startStep, endStep) {
 /** Pastes a previously extracted clip at `insertStep`, expanding `measures` if needed. */
 export function pasteDraftRange(draft, insertStep, clip) {
   if (!clip || !clip.lengthSteps || clip.lengthSteps <= 0) return draft;
-  const at = Math.max(0, insertStep);
+  const bounds = timeBounds(draft);
+  const at = Math.max(bounds.start, insertStep);
   const bar = draftBarSteps(draft);
   const targetEnd = at + clip.lengthSteps;
+  if (draft.finalSteps && targetEnd > bounds.end) throw new RangeError('Der Ausschnitt reicht über den Schlusstakt hinaus.');
   const cleared = clearDraftRange(draft, at, targetEnd);
   const pasted = clip.notes.map(note => ({
     ...note,
@@ -302,7 +313,10 @@ export function removeDraftBars(draft, startMeasure, endMeasure = startMeasure) 
       }
     }
   }
-  return { ...draft, notes, measures: Math.max(0, draft.measures - count) };
+  const next = { ...draft, notes, measures: draft.measures - count };
+  if (!lo) delete next.pickupSteps;
+  if (hi === draft.measures - 1) delete next.finalSteps;
+  return next;
 }
 
 /** Transposes notes whose start falls in `[startStep, endStep)` by `semitones`. */
@@ -342,4 +356,19 @@ export function shiftDraftRangeDiatonic(draft, startStep, endStep, diatonicSteps
     return { ...note, ...nextNote };
   });
   return { ...draft, notes };
+}
+
+export function changePickup(draft, length) {
+  const bar = draftBarSteps(draft);
+  if (!Number.isInteger(length) || length < 0 || length >= bar) throw new RangeError('Ungültiger Auftakt.');
+  if (length === (draft.pickupSteps || 0)) return draft;
+  if (!draft.pickupSteps) return { ...insertDraftBar(draft, 0), pickupSteps: length };
+  if (!length) {
+    // Removing a populated pickup converts it to a full measure, retaining the notes.
+    if (!draft.notes.some(n=>n.startStep < bar)) return removeDraftBar(draft,0);
+    const {pickupSteps, ...full} = draft;
+    return full;
+  }
+  if (draft.notes.some(n=>n.startStep < bar-length)) throw new RangeError('Der kürzere Auftakt würde Noten abschneiden.');
+  return {...draft, pickupSteps:length};
 }

@@ -1,3 +1,4 @@
+import { timeBounds } from '../theory/meter.js';
 /**
  * Built-in Web Audio Polyphonic Player for Immediate Browser Playback
  * Synthesizes four related timbres with soft envelopes and subtle vibrato.
@@ -89,8 +90,9 @@ export class CounterpointAudioPlayer {
     this.onStepChange = onStepChange;
     this.onEnded = onEnded;
     this.secondsPerStep = 60 / Math.max(40, Math.min(200, bpm)) / (piece.stepsPerQuarter ?? 1);
-    this.totalSteps = piece.totalSteps;
-    const clampedStart = Math.max(0, Math.min(Math.max(0, this.totalSteps - 1), Math.floor(startStep)));
+    const {start, end} = timeBounds(piece);
+    this.totalSteps = piece.finalSteps ? end : piece.totalSteps;
+    const clampedStart = Math.max(start, Math.min(Math.max(0, this.totalSteps - 1), Math.floor(startStep)));
     this.startStep = clampedStart;
     this.currentStep = clampedStart;
     this.pausedStep = clampedStart;

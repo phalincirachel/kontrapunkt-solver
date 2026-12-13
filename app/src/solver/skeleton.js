@@ -149,7 +149,8 @@ export function solveStructuralSkeletons({
   const rawBridgeCache = new Map();
 
   for (let m = 1; m < measures; m++) {
-    const nextBeam = [];
+    let nextBeam = [];
+    let compactAt = 24000;
     const cfPitch = cantusPitches[m];
     const isLast = m === measures - 1;
     const isPenult = m === measures - 2;
@@ -189,6 +190,10 @@ export function solveStructuralSkeletons({
         });
 
         for (const exp of expansions) nextBeam.push(exp);
+        if (!isLast && nextBeam.length >= compactAt) {
+          nextBeam = compactEquivalentStates(nextBeam, activeVoiceIds);
+          compactAt = nextBeam.length + 24000;
+        }
       }
     }
 
@@ -1800,12 +1805,31 @@ function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, 
   return c;
 }
 
+const MAX_IDENTICAL_ENDINGS = 2;
+
+// Keep the first two in stable cost order only when ALL diversity keys
+// agree. These states consume the same chord, structural, prefix and
+// transition quotas, including during backfill. Never deduplicate the
+// cadence, which has a different progression-based selection policy.
+function compactEquivalentStates(states, activeIds) {
+  const count = new Map();
+  states.sort((a,b)=>a.cost-b.cost);
+  return states.filter(st=>{
+    let key = st.progPrefix + '/' + st.parent.chord.id + '/' + st.chord.id;
+    for (const id of activeIds) key += '/' + st.endPitches[id];
+    const seen = count.get(key) || 0;
+    if (seen >= MAX_IDENTICAL_ENDINGS) return false;
+    count.set(key,seen+1);
+    return true;
+  });
+}
+
 function pruneSkeletonBeam(sortedStates, maxKeep, activeVoiceIds, voiceRoles = null) {
   const fixedIds = voiceRoles
     ? activeVoiceIds.filter(v => voiceRoles[v] === 'cantus' || voiceRoles[v] === 'sp1' || voiceRoles[v] === 'sp4')
     : activeVoiceIds;
   const floridCount = activeVoiceIds.length - fixedIds.length;
-  const maxPerFull = 2; // Always keep up to 2 distinct histories per full state (crucial for leap/climax/SP4 chains!)
+  const maxPerFull = MAX_IDENTICAL_ENDINGS; // Always keep up to 2 distinct histories per full state (crucial for leap/climax/SP4 chains!)
   const maxPerStruct = floridCount === 0 ? 2 : (floridCount === 1 ? 4 : 7);
   const maxPerChord = Math.max(28, Math.ceil(maxKeep * 0.42));
   const maxPerPrefix = Math.max(18, Math.ceil(maxKeep * 0.25));

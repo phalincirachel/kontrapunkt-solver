@@ -300,12 +300,48 @@
       .editor-history { margin-left: 0; }
       .editor-footer { padding-inline: 7px; }
     }
+    .issue-popover { position:fixed; z-index:100; width:min(340px,calc(100vw - 16px)); max-height:60vh; overflow:auto;
+      background:white; color:var(--ink); box-shadow:0 6px 24px #172a2430; border:1px solid var(--border); border-radius:9px; font-size:.86rem }
+    .issue-popover article { padding:12px; border-bottom:1px solid var(--border) }
+    .issue-popover strong { color:var(--severity-ink) }
+    .issue-popover p { margin:5px 0 9px }
+    .issue-popover button { margin-right:6px }
+    .score-issue-chip:focus, .score-issue:focus, .score-harmony:focus { outline:2px solid var(--accent) }
+    .score-harmony[role=button] { cursor:pointer; text-decoration:underline; text-underline-offset:3px }
+    dialog { border:1px solid var(--border); border-radius:12px; color:var(--ink); width:min(94vw,620px); max-height:90dvh; padding:18px }
+    dialog::backdrop { background:#10231f55 }
+    .score-fields,.part-pair { display:flex; flex-wrap:wrap; gap:9px; align-items:end }
+    .score-fields { margin:12px 0 }
+    .score-fields label { display:grid; gap:4px; font-size:.8rem; color:var(--muted); min-width:0 }
+    .score-fields select { width:auto; max-width:100% }
+    .part-pair { background:var(--subtle); padding:7px; border-radius:6px; max-width:100% }
+    dialog button, #scoreAssignments button { margin:4px 6px 4px 0 }
+    #scoreAssignments { margin:10px 0 }
+    #chordHint { margin:5px 0; font-size:.8rem }
+    #ruleMenuBtn { margin-left:auto }
+    #ruleDialog { width:min(940px,96vw); padding-top:0; overscroll-behavior:contain }
+    .rule-menu-head { display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:white; padding:8px 0; z-index:1 }
+    .catalog h3 { margin:20px 0 7px; color:var(--accent); font-size:.96rem }
+    .catalog details { border-top:1px solid var(--border); padding:9px 0; font-size:.87rem }
+    .catalog summary { cursor:pointer; font-weight:550; line-height:1.55 }
+    .catalog details.source { border:0; color:var(--muted); font-size:.8rem }
+    .source-text { overflow:auto; max-width:100%; line-height:1.6 }
+    .source-text p { margin:8px 0 }
+    .weight-control { border-left:3px solid var(--severity-ink); padding:6px 10px; align-items:center }
+    .weight-control[data-changed=true] { background:var(--severity-bg) }
+    .weight-control div { flex:1 1 248px }
+    .weight-control small { display:block; margin-top:4px; color:var(--muted) }
+    .weight-control input[type=number] { width:80px }
+    .weight-control input[type=range] { width:115px; accent-color:var(--severity-ink) }
+    #ruleDialog input[type=search] { max-width:100% }
   </style>
 </head>
 <body>
   <main class="wrap">
     <header class="page-header">
       <h1 id="appTitle">Counterpoint</h1>
+      <button type="button" class="btn-sm" id="ruleMenuBtn">Rules</button>
+      <dialog id="ruleDialog" aria-label="Rules"></dialog>
       <button type="button" class="btn-sm lang-toggle" id="langToggleBtn" aria-label="Switch language (EN / DE)" title="Switch language (EN / DE)">
         <span class="lang-opt active" data-lang="en">EN</span><span class="lang-sep">/</span><span class="lang-opt" data-lang="de">DE</span>
       </button>
@@ -339,6 +375,7 @@
                 <option value="4/4">4/4</option>
                 <option value="3/4">3/4</option>
               </select>
+              <select id="pickupSelect" aria-label="Pickup" style="width:auto;font-size:.8rem"></select>
             </div>
             <div class="editor-tools" aria-label="Note values" role="group">
               <button type="button" class="editor-tool note-value" data-note-value="whole" aria-label="Whole (1)" aria-pressed="false" title="Whole (1)">
@@ -498,9 +535,11 @@
       <div class="section-heading">
         <h2 id="resultTitle">Score</h2>
         <p class="muted" id="resultKey"></p>
+        <button type="button" class="btn-sm" id="referenceBtn"></button>
       </div>
       <div class="toolbar">
         <div class="btn-group">
+          <button type="button" class="btn-sm" id="editScoreBtn">Edit</button>
           <button type="button" class="btn-sm btn-play" id="playBtn">▶ Play</button>
           <button type="button" class="btn-sm" id="pauseAudioBtn" disabled>⏸ Pause</button>
           <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stop</button>
@@ -521,6 +560,9 @@
           <button type="button" class="btn-sm" id="dlMidiBtn">MIDI</button>
         </div>
       </div>
+      <details class="input-options" id="scoreAssignments"></details>
+      <p class="muted" id="chordHint"></p>
+      <dialog id="chordDialog"></dialog>
       <div class="score-editor-drawer" id="scoreEditorDrawer" aria-hidden="true">
         <div class="score-editor-drawer-inner">
           <div class="editor-sheet score-editor-sheet">
@@ -577,7 +619,7 @@
       </div>
       <div class="rule-list">
         <table class="rule-table">
-          <thead><tr><th id="thSeverity">Level</th><th id="thRule">Rule</th><th id="thVoices">Voices</th><th id="thPosition">Position</th><th id="thDiagnosis">Rule &amp; Diagnosis</th></tr></thead>
+          <thead><tr><th id="thSeverity">Level</th><th id="thVoices">Voices</th><th id="thPosition">Position</th><th id="thDiagnosis">Rule &amp; Diagnosis</th></tr></thead>
           <tbody id="violationTableBody"></tbody>
         </table>
       </div>

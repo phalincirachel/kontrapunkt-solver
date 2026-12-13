@@ -2,12 +2,11 @@
  * Interactive Live Score Editor for Solved / Imported Counterpoint Results (Task 11)
  * Reuses shared marquee selection & clipboard from staffInteraction.js and draft helpers from melodyDraft.js.
  */
-import { buildKeyContext, mod12, spellPitch } from '../theory/key.js';
-import { barStepsFor, resolveMeter } from '../theory/meter.js';
+import { buildKeyContext, spellPitch } from '../theory/key.js';
+import { barStepsFor, timeBounds, shortBars, barLabel, resolveMeter } from '../theory/meter.js';
 import { buildPiece } from '../theory/score.js';
-import { validatePiece } from '../validator/validator.js';
-import { exportMidiBytes, exportMusicXML } from '../io/musicxml.js';
-import { formatSpelling, t } from './i18n.js';
+import { reviseScore, inferHarmonies } from '../theory/checkedScore.js';
+import { formatSpelling, getLang, t } from './i18n.js';
 import {
   clearDraftRange, EDITOR_DURATIONS, EDITOR_QUARTER, editTie, endStep, extractDraftRange,
   noteAtPosition, noteAtStep, pasteDraftRange, shiftDraftRangeDiatonic, staffPosition, tieBoundary,
@@ -23,182 +22,18 @@ function hydrateKeyCtx(rawKeyCtx) {
   return buildKeyContext(rawKeyCtx.root, rawKeyCtx.mode);
 }
 
-function resolveHarmonyChord(harmony, keyCtx) {
-  if (harmony.chord?.pcsSet) return harmony.chord;
-  return keyCtx.chords.find(c =>
-    (harmony.chord?.id && c.id === harmony.chord.id)
-    || (harmony.label && c.label === harmony.label)
-  ) || keyCtx.chords[0];
-}
-
-/**
- * Reconciles harmony symbols for `editedMeasures` so manual note edits re-evaluate
- * whether an existing chord still fits best or another legal degree reduces rule conflicts.
- */
 export function reconcileEditedHarmonies(piece, editedMeasures = []) {
-  const keyCtx = hydrateKeyCtx(piece.keyCtx);
-  const meterId = resolveMeter(piece.meter).id;
-  const quarter = piece.stepsPerQuarter ?? 1;
-  const barSteps = barStepsFor(meterId, quarter);
-
-  const hydratedHarmonies = (piece.harmonies || []).map((h, idx) => ({
-    index: h.index ?? idx,
-    startStep: h.startStep,
-    endStep: h.endStep,
-    chord: resolveHarmonyChord(h, keyCtx),
-  }));
-
-  const legalChords = keyCtx.chords.filter(c =>
-    c.quality !== 'aug' && (c.quality !== 'dim' || c.inversion === 1) && c.inversion < 2
-  );
-
-  let bestPiece = buildPiece({
-    measures: piece.measures,
-    keyCtx,
-    voices: piece.voices,
-    harmonies: hydratedHarmonies,
-    stepsPerQuarter: quarter,
-    harmonicRhythm: piece.harmonicRhythm,
-    meter: meterId,
-    vocalRanges: piece.vocalRanges || null,
-  });
-  let bestVal = validatePiece(bestPiece);
-
-  const uniqueMeasures = [...new Set((editedMeasures || []).filter(m => m >= 0 && m < piece.measures))];
-  for (const m of uniqueMeasures) {
-    const mStart = m * barSteps;
-    const mEnd = mStart + barSteps;
-    const mHarmonies = bestPiece.harmonies.filter(h => h.startStep >= mStart && h.startStep < mEnd);
-    if (!mHarmonies.length) continue;
-
-    // Keep tied/split chords intact on multi-harmony bars; update single-harmony bars
-    if (mHarmonies.length === 1) {
-      const hTarget = mHarmonies[0];
-      const hIdx = bestPiece.harmonies.indexOf(hTarget);
-      const isLast = m === piece.measures - 1;
-      const isPenult = m === piece.measures - 2;
-      const pool = legalChords.filter(c => {
-        if (isLast) return c.rootDeg === 0 && c.inversion === 0 && !c.isSeventh;
-        if (!isPenult && c.isSeventh) return false;
-        if (c.isSeventh && piece.numVoices < 4) return false;
-        return true;
-      });
-
-      const currentChord = hTarget.chord;
-      const candidates = pool
-        .map(c => {
-          let score = 0;
-          for (const vId of bestPiece.activeVoiceIds) {
-            const st = bestPiece.voices[vId].atStep[mStart];
-            if (st && c.pcsSet.has(mod12(st.pitch))) {
-              score += (vId === bestPiece.activeVoiceIds.at(-1) && mod12(st.pitch) === c.bassPc) ? 3 : 1;
-            }
-          }
-          if (c.id === currentChord.id) score += 0.5;
-          return { c, score };
-        })
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 7);
-
-      for (const { c } of candidates) {
-        if (c.id === bestPiece.harmonies[hIdx].chord.id) continue;
-        const nextHarmonies = bestPiece.harmonies.map((h, i) => (i === hIdx ? { ...h, chord: c } : h));
-        const candPiece = buildPiece({
-          measures: piece.measures,
-          keyCtx,
-          voices: bestPiece.voices,
-          harmonies: nextHarmonies,
-          stepsPerQuarter: quarter,
-          harmonicRhythm: piece.harmonicRhythm,
-          meter: meterId,
-          vocalRanges: piece.vocalRanges || null,
-        });
-        const candVal = validatePiece(candPiece);
-        const better = candVal.redCount < bestVal.redCount
-          || (candVal.redCount === bestVal.redCount && candVal.yellowCount < bestVal.yellowCount)
-          || (candVal.redCount === bestVal.redCount && candVal.yellowCount === bestVal.yellowCount && candVal.totalCost < bestVal.totalCost);
-        if (better) {
-          bestPiece = candPiece;
-          bestVal = candVal;
-        }
-      }
-    }
-  }
-
-  return { piece: bestPiece, validation: bestVal };
+  return inferHarmonies(piece,editedMeasures);
 }
 
-/**
- * Applies updated notes for `voiceId` (in `piece`'s grid), reconciles affected bar harmonies,
- * re-runs `validatePiece`, and rebuilds MusicXML/MIDI export payloads.
- */
 export function applyVoiceNotesToPiece(piece, voiceId, nextNotes, editedMeasures = [], bpm = 96, extras = {}) {
-  const keyCtx = hydrateKeyCtx(piece.keyCtx);
-  const meterId = resolveMeter(piece.meter).id;
-  const quarter = piece.stepsPerQuarter ?? 1;
+  const voices = {...piece.voices,[voiceId]:{ role:piece.voices[voiceId].role,notes:nextNotes }};
+  return reviseScore({ ...extrasMetadata(extras), piece }, {voices}, bpm);
+}
 
-  const updatedVoices = {};
-  for (const id of piece.activeVoiceIds) {
-    const tr = piece.voices[id];
-    updatedVoices[id] = id === voiceId
-      ? { role: tr.role, notes: nextNotes.map(({ pitch, startStep, durationSteps }) => ({ pitch, startStep, durationSteps })) }
-      : { role: tr.role, notes: tr.notes.map(({ pitch, startStep, durationSteps }) => ({ pitch, startStep, durationSteps })) };
-  }
-
-  const rebuilt = buildPiece({
-    measures: piece.measures,
-    keyCtx,
-    voices: updatedVoices,
-    harmonies: (piece.harmonies || []).map(h => ({
-      index: h.index,
-      startStep: h.startStep,
-      endStep: h.endStep,
-      chord: resolveHarmonyChord(h, keyCtx),
-    })),
-    stepsPerQuarter: quarter,
-    harmonicRhythm: piece.harmonicRhythm,
-    meter: meterId,
-    vocalRanges: piece.vocalRanges || null,
-  });
-
-  const { piece: finalPiece, validation } = reconcileEditedHarmonies(rebuilt, editedMeasures);
-  const nctByVoice = {};
-  for (const [vId, arr] of validation.nctMap.entries()) nctByVoice[vId] = arr;
-
-  return {
-    piece: {
-      ...finalPiece,
-      harmonies: finalPiece.harmonies.map(h => ({
-        index: h.index,
-        startStep: h.startStep,
-        endStep: h.endStep,
-        label: h.chord.label,
-        rootDeg: h.chord.rootDeg,
-        quality: h.chord.quality,
-        inversion: h.chord.inversion,
-      })),
-      keyCtx: {
-        root: keyCtx.root,
-        mode: keyCtx.mode,
-        fifths: keyCtx.fifths,
-        tonicLetterIdx: keyCtx.tonicLetterIdx,
-        label: keyCtx.label,
-        labelDe: keyCtx.labelDe,
-        pcToDegreeInfo: Array.from(keyCtx.pcToDegreeInfo.entries()),
-      },
-    },
-    validation: {
-      ...validation,
-      nctByVoice,
-    },
-    cantusTranspositionSemitones: extras.cantusTranspositionSemitones ?? 0,
-    fallbackTier: validation.redCount > 0 ? 'best_effort' : (validation.yellowCount > 0 ? 'expanded' : 'strict'),
-    musicalityPenalty: extras.musicalityPenalty ?? 0,
-    elapsedMs: extras.elapsedMs ?? 0,
-    xmlSatb: exportMusicXML(finalPiece, 'satb'),
-    xmlPiano: exportMusicXML(finalPiece, 'piano'),
-    midiBytes: exportMidiBytes(finalPiece, bpm || 96),
-  };
+// Never spread an editor result: that would invoke every download getter.
+function extrasMetadata({revision, imported, uncertain, notices, elapsedMs, cantusTranspositionSemitones}) {
+  return {revision,imported,uncertain,notices,elapsedMs,cantusTranspositionSemitones};
 }
 
 function applyVoiceDraftEighthNotes(resultData, voiceId, draftNotes, editedMeasures, bpm) {
@@ -212,7 +47,7 @@ function applyVoiceDraftEighthNotes(resultData, voiceId, draftNotes, editedMeasu
   }
   if (targetQuarter === 1 && curQuarter === 1) {
     const downNotes = draftNotes.map(n => ({
-      pitch: n.pitch,
+      ...n,
       startStep: Math.round(n.startStep / 2),
       durationSteps: Math.max(1, Math.round(n.durationSteps / 2)),
     }));
@@ -226,18 +61,19 @@ function applyVoiceDraftEighthNotes(resultData, voiceId, draftNotes, editedMeasu
     const tr = piece.voices[id];
     liftedVoices[id] = id === voiceId
       ? { role: tr.role, notes: draftNotes }
-      : { role: tr.role, notes: tr.notes.map(n => ({ pitch: n.pitch, startStep: n.startStep * 2, durationSteps: n.durationSteps * 2 })) };
+      : { role: tr.role, notes: tr.notes.map(n => ({ ...n, startStep: n.startStep * 2, durationSteps: n.durationSteps * 2 })) };
   }
   const liftedHarmonies = (piece.harmonies || []).map(h => ({
-    index: h.index,
+    ...h,
     startStep: h.startStep * 2,
     endStep: h.endStep * 2,
-    chord: resolveHarmonyChord(h, keyCtx),
+
   }));
   const liftedPiece = buildPiece({
     measures: piece.measures,
     keyCtx,
     voices: liftedVoices,
+    ...shortBars(piece,2),
     harmonies: liftedHarmonies,
     stepsPerQuarter: 2,
     harmonicRhythm: piece.harmonicRhythm,
@@ -301,11 +137,13 @@ export function initResultEditor({
     const keyCtx = hydrateKeyCtx(piece.keyCtx);
     return {
       measures: piece.measures,
+      ...shortBars(piece,scale),
       stepsPerQuarter: EDITOR_QUARTER,
       meter: piece.meter || '4/4',
       keyCtx,
       notes: tr.notes.map(n => ({
         pitch: n.pitch,
+        ...(n.spelling ? { spelling:n.spelling } : {}),
         startStep: n.startStep * scale,
         durationSteps: n.durationSteps * scale,
       })),
@@ -324,13 +162,14 @@ export function initResultEditor({
 
   function setRange(a, b, anchor = a) {
     const draft = getPieceDraft();
-    const maxStep = draft ? draft.measures * barStepsFor(draft.meter, EDITOR_QUARTER) : 0;
-    const lo = Math.max(0, Math.min(maxStep, Math.min(a, b)));
-    const hi = Math.max(0, Math.min(maxStep, Math.max(a, b)));
+    if (!draft) return;
+    const {start,end} = timeBounds(draft);
+    const lo = Math.max(start, Math.min(end, Math.min(a, b)));
+    const hi = Math.max(start, Math.min(end, Math.max(a, b)));
     if (hi <= lo) { clearRange(); return; }
     selStart = lo;
     selEnd = hi;
-    selAnchor = Math.max(0, Math.min(maxStep, anchor));
+    selAnchor = Math.max(start, Math.min(end, anchor));
   }
 
   function effectiveRange() {
@@ -410,14 +249,14 @@ export function initResultEditor({
           if (selStart % bar === 0 && selEnd % bar === 0) {
             const m1 = selStart / bar;
             const m2 = selEnd / bar - 1;
-            readout.textContent = m1 === m2 ? `${t('barWord')} ${m1 + 1}` : `${t('barsWord')} ${m1 + 1}–${m2 + 1}`;
+            readout.textContent = m1 === m2 ? `${barLabel(draft,m1,getLang())}` : `${barLabel(draft,m1,getLang())}–${barLabel(draft,m2,getLang())}`;
           } else {
-            readout.textContent = `${t('barWord')} ${mCur + 1} · ${t('beatWord')} ${beatStr}`;
+            readout.textContent = `${barLabel(draft,mCur,getLang())} · ${t('beatWord')} ${beatStr}`;
           }
         } else {
           readout.textContent = note
-            ? `${t('barWord')} ${mCur + 1} · ${t('beatWord')} ${beatStr} · ${formatSpelling(spellPitch(note.pitch, draft.keyCtx))}`
-            : `${t('barWord')} ${mCur + 1} · ${t('beatWord')} ${beatStr}`;
+            ? `${barLabel(draft,mCur,getLang())} · ${t('beatWord')} ${beatStr} · ${formatSpelling(spellPitch(note.pitch, draft.keyCtx))}`
+            : `${barLabel(draft,mCur,getLang())} · ${t('beatWord')} ${beatStr}`;
         }
       }
     }
@@ -435,7 +274,7 @@ export function initResultEditor({
 
   function openDrawerFor(voiceId, nextStep) {
     activeVoiceId = voiceId;
-    step = nextStep;
+    step = Math.max(timeBounds(getPieceDraft()).start,nextStep);
     drawer.classList.add('open');
     drawer.setAttribute('aria-hidden', 'false');
     syncToolsFromSelection();
@@ -455,14 +294,14 @@ export function initResultEditor({
   function commitNotes(nextDraft, affectedMeasures, nextStep = step, keepRange = false) {
     const curResult = getResult();
     if (!curResult) return;
+    const nextData = applyVoiceDraftEighthNotes(curResult, activeVoiceId, nextDraft.notes, affectedMeasures, getBpm());
     past.push({ data: curResult, voiceId: activeVoiceId, step, selStart, selEnd, selAnchor });
     if (past.length > 80) past.shift();
     future.length = 0;
     if (!keepRange) clearRange();
-    step = Math.max(0, Math.min(nextDraft.measures * barStepsFor(nextDraft.meter, EDITOR_QUARTER) - 1, nextStep));
+    step = Math.max(timeBounds(nextDraft).start, Math.min(timeBounds(nextDraft).end - 1,nextStep));
     keyboardPosition = null;
     errorMsg = '';
-    const nextData = applyVoiceDraftEighthNotes(curResult, activeVoiceId, nextDraft.notes, affectedMeasures, getBpm());
     onApplyResult(nextData);
     syncToolsFromSelection();
     paint();
@@ -592,9 +431,8 @@ export function initResultEditor({
     const draft = getPieceDraft();
     const clip = clipOverride || getStaffClipboard();
     if (!draft || !clip) return;
-    const bar = barStepsFor(draft.meter, EDITOR_QUARTER);
-    const maxStep = draft.measures * bar;
-    const target = atOverride ?? (hasRange() ? selStart : step);
+    const {start, end:maxStep} = timeBounds(draft);
+    const target = Math.max(start, atOverride ?? (hasRange() ? selStart : step));
     if (target >= maxStep) return;
     const clipped = {
       ...clip,
@@ -711,7 +549,12 @@ export function initResultEditor({
       }
       if (key === 'a') {
         event.preventDefault();
-        act(() => { setRange(0, draft.measures * bar, 0); step = 0; paint(); });
+        act(() => {
+          const bounds = timeBounds(draft);
+          setRange(bounds.start, bounds.end, bounds.start);
+          step = bounds.start;
+          paint();
+        });
         return;
       }
       if (key === 'c') { event.preventDefault(); act(() => copySelection()); return; }
@@ -742,7 +585,7 @@ export function initResultEditor({
       if (key === 'arrowleft' || key === 'arrowright') {
         event.preventDefault();
         clearRange();
-        step = Math.max(0, Math.min(draft.measures * bar - 1, step + (key === 'arrowleft' ? -bar : bar)));
+        step = Math.max(timeBounds(draft).start, Math.min(timeBounds(draft).end - 1, step + (key === 'arrowleft' ? -bar : bar)));
         syncToolsFromSelection();
         paint();
         return;
@@ -796,7 +639,7 @@ export function initResultEditor({
       else if (key === 'delete' || key === 'backspace') insertRest();
       else if (key === 'home' || key === 'end') {
         clearRange();
-        step = key === 'home' ? 0 : Math.max(0, draft.measures * bar - EDITOR_QUARTER);
+        step = key === 'home' ? timeBounds(draft).start : Math.max(timeBounds(draft).start, timeBounds(draft).end - EDITOR_QUARTER);
         syncToolsFromSelection();
         paint();
       } else if (key === 'arrowleft' || key === 'arrowright') {
@@ -810,7 +653,7 @@ export function initResultEditor({
           paint();
         } else {
           clearRange();
-          step = Math.max(0, Math.min(draft.measures * bar - 1, step + delta));
+          step = Math.max(timeBounds(draft).start, Math.min(timeBounds(draft).end - 1, step + delta));
           syncToolsFromSelection();
           paint();
         }
@@ -864,6 +707,25 @@ export function initResultEditor({
 
   return {
     paint,
+    open() {
+      const p = getResult()?.piece;
+      if (!p || isPlaying()) return;
+      openDrawerFor(activeVoiceId ?? p.activeVoiceIds[0], activeVoiceId == null ? 0 : step);
+      container.focus({preventScroll:true});
+    },
+    commitResult(nextData) {
+      if (activeVoiceId==null) openDrawerFor(getResult().piece.activeVoiceIds[0],0);
+      past.push({data:getResult(), voiceId:activeVoiceId, step, selStart, selEnd, selAnchor});
+      if (past.length>80) past.shift();
+      future.length=0;
+      const origin = p => timeBounds(p).start * EDITOR_QUARTER / (p.stepsPerQuarter ?? 1);
+      const offset = Math.max(0,step - origin(getResult().piece));
+      step = origin(nextData.piece) + offset;
+      if (!nextData.piece.activeVoiceIds.includes(activeVoiceId)) activeVoiceId=nextData.piece.activeVoiceIds[0];
+      clearRange();
+      onApplyResult(nextData);
+      paint();
+    },
     close: closeDrawer,
     clearHistory() { past.length = 0; future.length = 0; },
     isOpen() { return drawer.classList.contains('open'); },

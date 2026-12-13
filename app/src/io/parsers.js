@@ -200,6 +200,10 @@ export function parseTextMelody(rawText, { draft = false, meter = '4/4' } = {}) 
   }
   const barEighths = barStepsFor(effectiveMeter, 2);
   const bars = rawBars;
+  let pickupSteps = 0;
+  const shortEnd = /\s*\[end\]\s*$/i.test(bars.at(-1));
+  if (shortEnd) bars[bars.length - 1] = bars.at(-1).replace(/\s*\[end\]\s*$/i,'');
+  let finalSteps = 0;
   const spans = [];
   for (const [measure, bar] of bars.entries()) {
     let offset = 0;
@@ -219,12 +223,17 @@ export function parseTextMelody(rawText, { draft = false, meter = '4/4' } = {}) 
       const pitch = (Number(octave) + 1) * 12 + MELODY_PITCH_CLASSES[letter.toUpperCase()] + alter;
       spans.push({ pitch, startStep, durationSteps, tieStart: Boolean(tieStart) });
     }
-    if (offset > barEighths || (!draft && offset !== barEighths)) {
+    if (!measure && bars.length > 1 && offset && offset < barEighths) {
+      pickupSteps = offset;
+      for (const span of spans) span.startStep += barEighths - offset;
+    } else if (shortEnd && measure === bars.length - 1 && offset && offset < barEighths) {
+      finalSteps = offset;
+    } else if (offset > barEighths || (!draft && offset !== barEighths)) {
       const barDesc = effectiveMeter === '3/4' ? 'drei Viertel' : 'vier Viertel';
       throw new Error(`Takt ${measure + 1}: Noten und Pausen müssen zusammen ${barDesc} füllen.`);
     }
   }
-  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, meter: effectiveMeter, notes: mergeMelodyTies(spans, true) },
+  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, meter: effectiveMeter, pickupSteps, finalSteps, notes: mergeMelodyTies(spans, true) },
     draft ? { minMeasures: 1, allowEmpty: true } : undefined);
 }
 
@@ -238,6 +247,7 @@ export function parseMusicXMLMelody(xmlString, { draft = false } = {}) {
   let divisions = 1;
   let meterId = '4/4';
   let barEighths = barStepsFor(meterId, 2);
+  let pickupSteps = 0, finalSteps = 0;
   for (const [measure, [, bar]] of bars.entries()) {
     const time = bar.match(/<time\b[^>]*>([\s\S]*?)<\/time>/)?.[1];
     if (time) {
@@ -277,9 +287,11 @@ export function parseMusicXMLMelody(xmlString, { draft = false } = {}) {
       offset += durationSteps;
     }
     const pickup = measure === 0 && offset > 0 ? barEighths - offset : 0;
+    if (pickup) pickupSteps = offset;
+    if (measure && measure === bars.length - 1 && offset < barEighths) finalSteps = offset;
     for (const span of inBar) spans.push({ ...span, startStep: span.startStep + measure * barEighths + pickup });
   }
-  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, meter: meterId, notes: mergeMelodyTies(spans) },
+  return normalizeFixedMelody({ measures: bars.length, stepsPerQuarter: 2, meter: meterId, pickupSteps, finalSteps, notes: mergeMelodyTies(spans) },
     draft ? { minMeasures: 1, allowEmpty: true } : undefined);
 }
 

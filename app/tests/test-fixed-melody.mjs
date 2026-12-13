@@ -69,7 +69,8 @@ const partialPickup = `<score-partwise><part id="P1">
   <measure number="2"><note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration></note></measure>
   <measure number="3"><note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration></note></measure>
 </part></score-partwise>`;
-assert.deepEqual(parseMusicXMLMelody(partialPickup), parseTextMelody('R:H. G4:Q | C5:W | D5:W | C5:W'));
+assert.deepEqual(parseMusicXMLMelody(partialPickup), { ...parseTextMelody('R:H. G4:Q | C5:W | D5:W | C5:W'), pickupSteps: 2 });
+assert.deepEqual(parseMusicXMLMelody(partialPickup), parseTextMelody('G4:Q | C5:W | D5:W | C5:W'));
 
 const acrossMidpoint = buildVoiceTrack(0, 'melody', [{ pitch: 72, startStep: 3, durationSteps: 3 }], 1, 2);
 const notes = sliceVoiceIntoMeasures(acrossMidpoint, 1)[0].filter(event => !event.isRest);

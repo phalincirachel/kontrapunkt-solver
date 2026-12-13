@@ -21,6 +21,7 @@ import { solveStructuralSkeletons } from './skeleton.js';
 import { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } from './figures.js';
 import { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { solveSpeciesFive } from './speciesFive.js';
+import { searchWithProfile } from './profileSearch.js';
 import { solveFixedMelody } from './fixedMelody.js';
 
 const SEARCH_PROFILES = {
@@ -95,7 +96,13 @@ function makeFeedbackPenalty({ piece, validation }, allowYellowFeedback = true) 
   };
 }
 
-export async function solveCounterpoint({
+export async function solveCounterpoint(options, plannedEntries = null) {
+  if (options.ruleProfile && Object.keys(options.ruleProfile).length)
+    return searchWithProfile(options, input=>solveBase(input,plannedEntries));
+  return solveBase(options,plannedEntries);
+}
+
+async function solveBase({
   cantusPitches,
   fixedMelody,
   voiceRoles,
@@ -109,6 +116,7 @@ export async function solveCounterpoint({
   onProgress = null,
   onPreview = null,
   shouldCancel = null,
+  onCandidate = null,
 }, plannedEntries = null) {
   const startTimeMs = Date.now();
   const report = (phase, percent, message) => {
@@ -130,13 +138,13 @@ export async function solveCounterpoint({
   const cantusVoiceId = cantusVoiceIds[0];
 
   if (fixedMelody != null) {
-    fixedMelody = normalizeFixedMelody(fixedMelody);
+    fixedMelody = normalizeFixedMelody(fixedMelody,{preserveSpelling:true});
     if (harmonicRhythm != null && !['strict', 'half-bars'].includes(harmonicRhythm)) {
       throw new RangeError('Unbekannter Harmonierhythmus für die Vorgabemelodie.');
     }
     const options = { fixedMelody, voiceRoles: { ...voiceRoles, [cantusVoiceId]: 'melody' }, harmonicRhythm,
       meter: fixedMelody.meter || meterId, vocalRanges: ranges, mode, tonic,
-      autoTransposeCf, effort, onProgress, onPreview, shouldCancel };
+      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate };
     return activeVoiceIds.some(id => voiceRoles[id] === 'sp5')
       ? solveSpeciesFive(options, solveCounterpoint) : solveFixedMelody({ ...options, melodyId: cantusVoiceId });
   }
@@ -144,7 +152,7 @@ export async function solveCounterpoint({
 
   if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
     return solveSpeciesFive({
-      cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, autoTransposeCf, effort, onProgress, onPreview, shouldCancel,
+      cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate,
     }, solveCounterpoint);
   }
 
@@ -313,6 +321,7 @@ export async function solveCounterpoint({
       }
 
       if (!result) return null;
+      onCandidate?.(result.validation,result.piece,result.music,effectiveShift,tier);
       const candidate = { ...result, skeleton: skel, tier, entrySteps: activeEntrySteps };
       const previous = candidates.get(skel);
       if (!previous || compareCandidates(candidate, previous) < 0) candidates.set(skel, candidate);
@@ -777,6 +786,15 @@ function solveFloridForSkeleton({
     };
 
     const nextBeam = [];
+    // The rank and the two diversity signatures use only cost, pNext and
+    // newHist. Delay copying the complete line and pair histories until
+    // pruning. Recompute the large pair snapshot only for surviving states.
+    const coupling = (state, picked, snapshot) => checkAndScoreMeasureCoupling({
+      m, measures, mStart, isFirstBar, isNextLast, chord, nextChord, state, picked,
+      floridVoiceIds, fixedPiece, activeVoiceIds, voiceRoles, topVoiceId, botVoiceId,
+      numVoices, keyCtx, intervalBetween, scratch, allowSoftFallback, isBestEffort,
+      qPerBar, vocalRanges, snapshot,
+    });
 
     for (const st of beam) {
       const perVoiceChoices = {};
@@ -869,59 +887,11 @@ function solveFloridForSkeleton({
       const picked = {};
       const combineDfs = (idx, accCost) => {
         if (idx === floridVoiceIds.length) {
-          const coup = checkAndScoreMeasureCoupling({
-            m,
-            measures,
-            mStart,
-            isFirstBar,
-            isNextLast,
-            chord,
-            nextChord,
-            state: st,
-            picked,
-            floridVoiceIds,
-            fixedPiece,
-            activeVoiceIds,
-            voiceRoles,
-            topVoiceId,
-            botVoiceId,
-            numVoices,
-            keyCtx,
-            intervalBetween,
-            scratch,
-            allowSoftFallback,
-            isBestEffort,
-            qPerBar,
-            vocalRanges,
-          });
+          const snapshot = nextBeam.length < beamWidth;
+          const coup = coupling(st,picked,snapshot);
           if (!coup) return;
-
-          const nextBeat1 = { ...st.currBeat1 };
-          const nextSpans = { ...st.spansByVoice };
-          const nextHist = { ...st.history };
-          const nextMaxP = { ...st.maxPitch };
-          const nextMaxC = { ...st.maxCount };
-
-          for (const vId of floridVoiceIds) {
-            const ch = picked[vId];
-            nextBeat1[vId] = ch.pNext;
-            nextSpans[vId] = st.spansByVoice[vId].concat(ch.fig.spans);
-            nextHist[vId] = ch.newHist;
-            nextMaxP[vId] = ch.newMaxPitch;
-            nextMaxC[vId] = ch.newMaxCount;
-          }
-
-          nextBeam.push({
-            currBeat1: nextBeat1,
-            spansByVoice: nextSpans,
-            history: nextHist,
-            maxPitch: nextMaxP,
-            maxCount: nextMaxC,
-            lastPerf: coup.nextLastPerf,
-            prevStepPitches: coup.endStepPitches,
-            disbalRun: coup.nextDisbalRun,
-            cost: st.cost + accCost + coup.cost,
-          });
+          nextBeam.push({ parent:st, choices:{...picked}, snapshot:snapshot ? coup : null,
+            cost:st.cost+accCost+coup.cost });
           return;
         }
 
@@ -965,7 +935,23 @@ function solveFloridForSkeleton({
     }
 
     nextBeam.sort((a, b) => a.cost - b.cost);
-    beam = pruneFloridBeam(nextBeam, beamWidth, floridVoiceIds);
+    beam = pruneFloridBeam(nextBeam, beamWidth, floridVoiceIds).map(({parent,choices,snapshot,cost})=>{
+      const coup = snapshot || coupling(parent,choices,true);
+      const next = {
+        currBeat1:{...parent.currBeat1}, spansByVoice:{...parent.spansByVoice}, history:{...parent.history},
+        maxPitch:{...parent.maxPitch}, maxCount:{...parent.maxCount}, cost,
+        lastPerf:coup.nextLastPerf, prevStepPitches:coup.endStepPitches, disbalRun:coup.nextDisbalRun,
+      };
+      for (const v of floridVoiceIds) {
+        const ch = choices[v];
+        next.currBeat1[v] = ch.pNext;
+        next.spansByVoice[v] = parent.spansByVoice[v].concat(ch.fig.spans);
+        next.history[v] = ch.newHist;
+        next.maxPitch[v] = ch.newMaxPitch;
+        next.maxCount[v] = ch.newMaxCount;
+      }
+      return next;
+    });
     if (preview) previewBeam(m);
   }
 
@@ -1627,6 +1613,7 @@ function checkAndScoreCrossBarHistory(
 }
 
 function checkAndScoreMeasureCoupling({
+  snapshot,
   m,
   measures,
   mStart,
@@ -2196,6 +2183,7 @@ function checkAndScoreMeasureCoupling({
   }
 
   void allowSoftFallback;
+  if (!snapshot) return { cost };
   return {
     cost,
     nextLastPerf: { ...state.lastPerf, ...perfUpdates },
@@ -2215,9 +2203,9 @@ function pruneFloridBeam(sortedBeam, maxKeep, floridVoiceIds) {
     let sig = '';
     let deepSig = '';
     for (const v of floridVoiceIds) {
-      const h = st.history[v];
-      sig += `${st.currBeat1[v]}[${h.slice(-2).join(',')}]|`;
-      deepSig += `${st.currBeat1[v]}[${h.slice(-5).join(',')}]|`;
+      const {newHist:h, pNext} = st.choices[v];
+      sig += `${pNext}[${h.slice(-2).join(',')}]|`;
+      deepSig += `${pNext}[${h.slice(-5).join(',')}]|`;
     }
     const dc = deepSeen.get(deepSig) || 0;
     if (dc >= 2) continue;

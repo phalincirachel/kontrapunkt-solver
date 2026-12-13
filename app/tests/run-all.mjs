@@ -1,4 +1,5 @@
 import './test-theory.mjs';
+import './test-checker.mjs';
 import './test-validator.mjs';
 import './test-fixed-melody.mjs';
 import './test-melody-draft.mjs';

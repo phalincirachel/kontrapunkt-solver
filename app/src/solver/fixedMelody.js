@@ -1,6 +1,7 @@
 import { FLORID_STEPS_PER_QUARTER as QUARTER, VOCAL_RANGES, VOICE_IDS, isHigherVoice } from '../theory/constants.js';
 import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
 import { analyzeInterval, detectKeyFromMelody, mod12 } from '../theory/key.js';
+import { shortBars, timeBounds } from '../theory/meter.js';
 import { buildPiece, buildVoiceTrack, fitMelodyToVoiceRange } from '../theory/score.js';
 import { isChordToneAtStep } from '../validator/nct.js';
 import { validatePiece } from '../validator/validator.js';
@@ -16,7 +17,7 @@ const POLISH_PASSES = { fast: 1, standard: 2, thorough: 3, deep: 5 };
 
 /** Joint harmony and accompaniment search for a supplied, immutable rhythmic line. */
 export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/4', vocalRanges = VOCAL_RANGES, mode, tonic, autoTransposeCf, effort,
-  harmonicRhythm, onProgress, onPreview, shouldCancel }) {
+  harmonicRhythm, onProgress, onPreview, shouldCancel, onCandidate }) {
   const started = Date.now();
   const report = (phase, percent, message) => onProgress?.({ phase, percent, message, elapsedMs: Date.now() - started });
   const checkCancelled = () => { if (shouldCancel?.()) throw new Error('Abgebrochen.'); };
@@ -30,7 +31,9 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
   const companionIds = activeIds.filter(id => id !== melodyId);
   const bassId = activeIds.at(-1);
   const scale = QUARTER / fixedMelody.stepsPerQuarter;
-  const fixedNotes = fixedMelody.notes.map(note => ({ pitch: note.pitch, startStep: note.startStep * scale, durationSteps: note.durationSteps * scale }));
+  const timing = shortBars(fixedMelody,scale);
+  const bounds = timeBounds({...timing,meter:meterId,stepsPerQuarter:QUARTER,measures});
+  const fixedNotes = fixedMelody.notes.map(note => ({ ...note, startStep: note.startStep * scale, durationSteps: note.durationSteps * scale }));
   const fit = fitMelodyToVoiceRange(fixedNotes, melodyId, autoTransposeCf, voiceRoles, ranges);
   const range = ranges[melodyId];
   const registrations = [0, ...(autoTransposeCf ? [-12, 12].filter(offset => fit.notes.every(note =>
@@ -42,19 +45,20 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
 
   const makeContext = offset => {
     const shift = fit.shiftSemitones + offset;
-    const notes = fit.notes.map(note => ({ ...note, pitch: note.pitch + offset }));
+    const notes = fit.notes.map(note => ({ ...note, ...(shift ? {spelling:undefined} : {}), pitch: note.pitch + offset }));
     const track = buildVoiceTrack(melodyId, 'melody', notes, measures, QUARTER, meterId);
     const root = tonic == null || tonic === 'auto' ? tonic : mod12(Number(tonic) + shift);
     const keyCtx = detectKeyFromMelody(notes, measures, QUARTER, mode, root, meterId);
     const entrySteps = computeMelodyEntrySteps(voiceRoles, melodyId, track.firstOnsetStep, QUARTER,
       !keyCtx.allowedPcs.has(mod12(notes[0].pitch)), meterId);
+    for (const id of companionIds) entrySteps[id] = Math.max(bounds.start,entrySteps[id]);
     const scalePitches = companionIds.map(id => getAllScalePitchesInRange(id, keyCtx, ranges));
     const pitchDomains = keyCtx.chords.reduce((domains, chord) => {
       domains.set(chord.id, companionIds.map(id => getPitchesInRangeForPcs(id, chord.pcsSet, ranges)));
       return domains;
     }, new Map());
     const evaluateHarmony = createMelodyHarmonyEvaluator(track, measures, QUARTER, keyCtx, bassId, meterId);
-    return { measures, meterId, barSteps, qPerBar, ranges, customRanges, track, keyCtx, shift, voiceRoles, activeIds, companionIds, melodyId, bassId, harmonicRhythm,
+    return { timing, bounds, onCandidate, measures, meterId, barSteps, qPerBar, ranges, customRanges, track, keyCtx, shift, voiceRoles, activeIds, companionIds, melodyId, bassId, harmonicRhythm,
       entrySteps, scalePitches, pitchDomains, evaluateHarmony };
   };
 
@@ -62,7 +66,7 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
     if (!onPreview || Date.now() < nextPreview) return;
     nextPreview = Date.now() + 300;
     onPreview({ phase, outcome, focus: [measure, measure], piece: {
-      measures, stepsPerQuarter: QUARTER, ...(meterId !== '4/4' ? { meter: meterId } : {}), activeVoiceIds: activeIds, keyCtx: piece.keyCtx,
+      ...timing, measures, stepsPerQuarter: QUARTER, ...(meterId !== '4/4' ? { meter: meterId } : {}), activeVoiceIds: activeIds, keyCtx: piece.keyCtx,
       voices: Object.fromEntries(activeIds.map(id => [id, {
         role: piece.voices[id].role, notes: id === melodyId ? melodyNotes : piece.voices[id].notes,
         availableMeasures: id === melodyId ? measures : measure + 1,
@@ -109,7 +113,7 @@ function alternateEntries(context) {
   const moving = companionIds.filter(id => voiceRoles[id] !== 'sp1');
   const options = [];
   const first = moving.find(id => entrySteps[id] > 0);
-  if (first != null) options.push({ ...context, entrySteps: { ...entrySteps, [first]: 0 } });
+  if (first != null) options.push({ ...context, entrySteps: { ...entrySteps, [first]: context.bounds.start } });
   const quarterVoice = moving.find(id => voiceRoles[id] === 'sp3' && entrySteps[id] === QUARTER);
   if (quarterVoice != null && !Object.values(entrySteps).includes(3 * QUARTER)) {
     options.push({ ...context, entrySteps: { ...entrySteps, [quarterVoice]: 3 * QUARTER } });
@@ -172,6 +176,7 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       const validation = validatePiece(piece, { throughStep });
       if (final) {
         const candidate = { piece, validation, music: computeMusicalityPenalty(piece, validation), plans: state.plans };
+        context.onCandidate?.(validation,piece,candidate.music,context.shift,tier);
         if (betterCandidate(candidate, best)) best = candidate;
       } else {
         const frontier = throughStep - barSteps;
@@ -231,10 +236,11 @@ function searchMeasure(context, measure, plan, states, tier, width) {
     const note = track.atStep[step];
     if (note?.isOnset || (!note && track.atStep[step - 1])) steps.add(step);
   }
-  const events = [...steps].sort((a, b) => a - b).slice(0, -1).map((step, index, activeSteps) => {
+  if (measure===0) steps.add(context.bounds.start);
+  const events = [...steps].filter(s=>s>=context.bounds.start && s<context.bounds.end && s<end).sort((a, b) => a - b).map((step, index, activeSteps) => {
     const harmony = plan.harmonies.find(item => step < item.endStep);
-    return { step, duration: (activeSteps[index + 1] ?? end) - step, offset: step - start, measure, harmony,
-      atHarmonyStart: harmony.startStep === step, final, finalSplitOffset, fixed: track.atStep[step],
+    return { step, duration: (activeSteps[index + 1] ?? Math.min(end,context.bounds.end)) - step, offset: step - start, measure, harmony,
+      atHarmonyStart: harmony.startStep === step || step===context.bounds.start, final, finalSplitOffset, fixed: track.atStep[step],
       midBarHarmony: plan.harmonies.find(item => start + HALF < item.endStep) };
   });
   let beam = pruneStates(states, width);
@@ -570,6 +576,25 @@ function pruneStates(states, width, keepHarmonyPrefixes = false) {
   return selected.concat(deferred.slice(0, width - selected.length));
 }
 
+function timedPiece(context, voices, harmonies) {
+  const {measures,keyCtx,meterId,customRanges,harmonicRhythm,bounds,timing} = context;
+  if (timing.pickupSteps || timing.finalSteps) {
+    harmonies = harmonies.filter(h=>h.endStep>bounds.start && h.startStep<bounds.end).map(h=>({
+      ...h,startStep:Math.max(h.startStep,bounds.start),endStep:Math.min(h.endStep,bounds.end),
+    }));
+    if (timing.finalSteps) {
+      voices={...voices};
+      for (const id of context.companionIds) {
+        const tr = voices[id];
+        voices[id]={...tr,notes:tr.notes.filter(n=>n.startStep<bounds.end).map(n=>({
+          ...n,durationSteps:Math.min(n.durationSteps,bounds.end-n.startStep),
+        }))};
+      }
+    }
+  }
+  return buildPiece({ ...timing,measures,keyCtx,voices,harmonies,stepsPerQuarter:QUARTER,harmonicRhythm,meter:meterId,vocalRanges:customRanges });
+}
+
 function materialize(context, state) {
   const { measures, meterId, customRanges, track, keyCtx, companionIds, voiceRoles, harmonicRhythm, melodyId } = context;
   const end = state.plans.at(-1).harmonies.at(-1).endStep;
@@ -584,7 +609,7 @@ function materialize(context, state) {
     voices[id] = { role: voiceRoles[id], notes: spans.reverse() };
   }
   const harmonies = state.plans.flatMap(plan => plan.harmonies.map(harmony => ({ ...harmony })));
-  return buildPiece({ measures, keyCtx, voices, harmonies, stepsPerQuarter: QUARTER, harmonicRhythm, meter: meterId, vocalRanges: customRanges });
+  return timedPiece(context, voices, harmonies);
 }
 
 function countMelodyNctRed(val) {
@@ -607,7 +632,7 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onImpr
   const harmonyOptions = melodyHarmonyPlans(track, measures, QUARTER, keyCtx, activeIds.length, harmonicRhythm, false, meterId);
   const attempt = (voices, plans, measure) => {
     const harmonies = plans.flatMap(plan => plan.harmonies.map(harmony => ({ ...harmony })));
-    const piece = buildPiece({ measures, keyCtx, voices, harmonies, stepsPerQuarter: QUARTER, harmonicRhythm, meter: meterId, vocalRanges: customRanges });
+    const piece = timedPiece(context, voices, harmonies);
     const validation = validatePiece(piece);
     if (validation.redCount > best.validation.redCount) return;
     const candidate = { ...best, piece, validation, plans, music: computeMusicalityPenalty(piece, validation) };

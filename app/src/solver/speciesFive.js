@@ -1,6 +1,6 @@
 import { FLORID_STEPS_PER_QUARTER as QUARTER, VOCAL_RANGES, VOICE_IDS } from '../theory/constants.js';
 import { floridEntriesForMeter, floridRhythmsForMeasure, floridWholeForMeter, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
-import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
+import { shortBars, timeBounds, barStepsFor, quartersPerMeasure } from '../theory/meter.js';
 import { analyzeInterval, mod12 } from '../theory/key.js';
 import { buildPiece, fitCantusToVoiceRange } from '../theory/score.js';
 import { isChordTonePitch } from '../validator/nct.js';
@@ -63,7 +63,7 @@ export async function solveSpeciesFive(options, solveFoundation) {
     const foundation = await solveFoundation({
       ...options, ...registration, voiceRoles: foundationRoles,
       effort: primary ? effort : 'fast',
-      onProgress: null, onPreview: null,
+      onProgress: null, onPreview: null, onCandidate:null,
     }, plannedEntries);
 
     let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles));
@@ -73,6 +73,7 @@ export async function solveSpeciesFive(options, solveFoundation) {
     if (candidate.validation.redCount > 0) {
       candidate = repairAccompaniment(candidate);
     }
+    options.onCandidate?.(candidate.validation,candidate.piece,candidate.music,(plan.shift ?? 0)+foundation.cantusTranspositionSemitones,foundation.fallbackTier);
     return { ...candidate, cantusShift: (plan.shift ?? 0) + foundation.cantusTranspositionSemitones };
   };
 
@@ -168,7 +169,8 @@ function liftToEighthGrid(piece, voiceRoles) {
   for (const id of piece.activeVoiceIds) {
     voices[id] = {
       role: piece.voices[id].role === 'melody' ? 'melody' : voiceRoles[id],
-      notes: piece.voices[id].notes.map(({ pitch, startStep, durationSteps }) => ({
+      notes: piece.voices[id].notes.map(({ pitch, startStep, durationSteps, spelling }) => ({
+        ...(spelling ? { spelling } : {}),
         pitch, startStep: startStep * scale, durationSteps: durationSteps * scale,
       })),
     };
@@ -176,7 +178,7 @@ function liftToEighthGrid(piece, voiceRoles) {
   const harmonies = piece.harmonies.map(harmony => ({
     ...harmony, startStep: harmony.startStep * scale, endStep: harmony.endStep * scale,
   }));
-  return buildPiece({ measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER,
+  return buildPiece({ ...shortBars(piece,scale), measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER,
     harmonicRhythm: piece.harmonicRhythm, meter: piece.meter || '4/4', vocalRanges: piece.vocalRanges || null });
 }
 
@@ -407,7 +409,7 @@ function voiceLeadingCosts({ piece, validation, music }) {
 function rebuild(piece, voiceId, notes, harmonies = piece.harmonies) {
   const voices = { ...piece.voices };
   if (voiceId != null) voices[voiceId] = { role: piece.voices[voiceId].role, notes };
-  return buildPiece({ measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER,
+  return buildPiece({ ...shortBars(piece), measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER,
     harmonicRhythm: piece.harmonicRhythm, meter: piece.meter || '4/4', vocalRanges: piece.vocalRanges || null });
 }
 
@@ -548,7 +550,7 @@ async function repairYellowsInSpeciesFive(incumbent, options, shouldCancel) {
             voices[ca.id] = { role: piece.voices[ca.id].role, notes: piece.voices[ca.id].notes.map((n, i) => i === ca.index ? { ...n, pitch: pa } : n) };
             voices[cb.id] = { role: piece.voices[cb.id].role, notes: piece.voices[cb.id].notes.map((n, i) => i === cb.index ? { ...n, pitch: pb } : n) };
             const candPiece = buildPiece({
-              measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies: piece.harmonies,
+              ...shortBars(piece), measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies: piece.harmonies,
               stepsPerQuarter: QUARTER, harmonicRhythm: piece.harmonicRhythm, meter: meterId, vocalRanges: piece.vocalRanges || null,
             });
             const cand = evaluate(candPiece);
@@ -600,6 +602,7 @@ function searchPenultimateHarmony(incumbent) {
 }
 
 function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClearVoicing = false) {
+  if ((!measure && rhythm.rest < timeBounds(piece).start) || (piece.finalSteps && measure===piece.measures-1)) return [];
   const { keyCtx, voices } = piece;
   const barSteps = barStepsFor(piece.meter, QUARTER);
   const qPerBar = quartersPerMeasure(piece.meter);

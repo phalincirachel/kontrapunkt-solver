@@ -11,6 +11,7 @@
     "test:melody": "node tests/fixed-melody-matrix.mjs",
     "quality": "node tests/quality-loop.mjs",
     "loop": "node tests/smart-loop.mjs",
+    "compare": "node tests/short-comparison.mjs",
     "benchmark": "node tests/benchmark-suite.mjs",
     "bundle": "node scripts/build-standalone.mjs"
   }

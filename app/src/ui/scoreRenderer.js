@@ -1,8 +1,8 @@
-import { barStepsFor } from '../theory/meter.js';
+import { barStepsFor, timeBounds, barLabel } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
 import { defaultKeySigAlter, sliceVoiceIntoMeasures } from '../io/musicxml.js';
 import {
-  getLang, nctLabel, severityInfo, t, translateDiagnosticDetail, translateLocation, translateRuleTitle, voiceName,
+  getLang, nctLabel, t, voiceName,
 } from './i18n.js';
 import { CLEFS, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } from './notation.js';
 
@@ -14,28 +14,25 @@ export const SEVERITIES = {
   green: { label: 'Stilhinweis', order: 2 },
 };
 
-function shortRuleSec(sec = '') {
-  const parts = sec.match(/§\d+[A-Za-z]?/g);
-  return parts ? parts[parts.length - 1] : sec.slice(0, 5);
-}
+import { bindIssueMarker, closeIssuePopup, issueAbbr } from './diagnostics.js';
 
 function prepareMeasures(piece, key, nctByVoice, lang) {
   const tracks = piece.activeVoiceIds.map(id => {
     const voice = piece.voices[id];
-    return sliceVoiceIntoMeasures(voice, voice.availableMeasures ?? piece.measures, piece.stepsPerQuarter ?? 1, piece.meter || '4/4');
+    return sliceVoiceIntoMeasures(voice, voice.availableMeasures ?? piece.measures, piece.stepsPerQuarter ?? 1, piece.meter || '4/4', piece);
   });
   return Array.from({ length: piece.measures }, (_, index) => {
     const accidentalBeats = new Set();
     const beats = new Set();
     const voices = tracks.map((track, voiceIndex) => {
-      let beat = 0;
+      let beat = index ? 0 : timeBounds(piece).start;
       const accidentals = new Map();
       return (track[index] ?? []).map(event => {
         const start = beat;
         beats.add(start);
         beat += event.dur;
         if (event.isRest) return { event, start };
-        const pitch = spellPitch(event.pitch, key);
+        const pitch = event.spelling ?? spellPitch(event.pitch, key);
         const letter = `${pitch.step}${pitch.octave}`;
         const previous = accidentals.get(letter) ?? defaultKeySigAlter(pitch.letterIdx, key.fifths);
         const accidental = !event.tieStop && pitch.alter !== previous ? pitch.alter : null;
@@ -75,7 +72,9 @@ function moveCursor(cursor, x) {
   cursor.removeAttribute('visibility');
 }
 
-export function renderScore(container, piece, validation, onSelectIssue = null, preview = null) {
+export function renderScore(container, piece, validation, onSelectIssue = null, preview = null, openRule = null, editChord = null) {
+  if (!preview) closeIssuePopup();
+  const marker = (node, list) => bindIssueMarker(node, piece, list, onSelectIssue, openRule);
   const { StaveTie, StaveConnector, Barline, Voice } = globalThis.Vex.Flow;
   const lang = getLang();
   const meterId = piece.meter || '4/4';
@@ -96,7 +95,8 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   for (const list of issuesAtStep.values()) {
     list.sort((a, b) => SEVERITIES[a.severity].order - SEVERITIES[b.severity].order);
   }
-  const harmonies = new Map((piece.harmonies || []).map(harmony => [harmony.startStep, harmony.label]));
+  const bounds = timeBounds(piece);
+  const harmonies = new Map((piece.harmonies || []).map(h=>[Math.max(bounds.start,h.startStep),h.chord?.label ?? h.label]));
   const innerWidth = Math.max(275, container.clientWidth - 2);
   const labelWidth = 72;
   const headerWidth = 63 + (preview ? 6 : Math.abs(key.fifths)) * 11;
@@ -139,17 +139,18 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     const baseBottomY = 114 + (voiceIds.length - 1) * STAFF_GAP;
     const height = baseBottomY + 8 + (maxIssueStack > 0 ? 6 + maxIssueStack * 16 : 0);
     const { context, svg } = createNotationSurface(system, Math.max(staffWidth, used) + labelWidth + rightMargin, height);
-    svg.setAttribute('role', 'img');
+    svg.setAttribute('role', preview ? 'img' : 'group');
     svg.setAttribute('aria-label', t(preview ? 'scoreAriaPreview' : 'scoreAriaSingle', { first: first + 1, last: last + 1 }, lang));
     const overlayHeight = baseBottomY - 29;
     const focus = svgElement('rect', { y: 20, width: 23, height: overlayHeight, rx: 4, class: 'score-focus', visibility: 'hidden' });
+    const origin = focus.cloneNode(false);
     const playback = svgElement('rect', { y: 20, width: 23, height: overlayHeight, rx: 4, class: 'score-playback', visibility: 'hidden' });
     const editRangeLayer = !preview ? svgElement('g', { class: 'editor-range-layer' }) : null;
     const editSelection = !preview ? svgElement('rect', { rx: 4, class: 'editor-selection', visibility: 'hidden' }) : null;
     const editCaret = !preview ? svgElement('line', { class: 'editor-caret', visibility: 'hidden' }) : null;
     const editGhost = !preview ? svgElement('ellipse', { rx: 6, ry: 4.2, class: 'editor-ghost', visibility: 'hidden' }) : null;
     if (!preview) {
-      svg.prepend(editRangeLayer, editSelection, focus, playback);
+      svg.prepend(editRangeLayer, editSelection, focus, origin, playback);
       svg.append(editCaret, editGhost);
     }
 
@@ -208,7 +209,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
       const stavesWithNotes = [];
       notes.forEach((tickables, i) => {
         if (!tickables.length) return;
-        voices.push(new Voice(meterId).addTickables(tickables));
+        voices.push(new Voice(meterId).setStrict(false).addTickables(tickables));
         stavesWithNotes.push(staves[i]);
       });
       formatVoices(voices, stavesWithNotes, context);
@@ -244,13 +245,14 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
           }
         });
       });
-      const firstNote = beatPositions.get(0);
-      addText(svg, firstNote + 6, 14, measure.index + 1, 'score-measure');
+      const firstBeat = measure.index ? 0 : bounds.start;
+      const firstNote = beatPositions.get(firstBeat);
+      addText(svg, firstNote + 6, 14, barLabel(piece,measure.index,lang), 'score-measure');
       // A sustained texture may have no glyph at a beat. Interpolate between engraved onsets for the cursor.
       beatPositions.set(barSteps, x + width - 8);
-      let previousBeat = 0;
-      const stepX = [];
-      for (let beat = 0; beat < barSteps; beat++) {
+      let previousBeat = firstBeat;
+      const stepX = Array(firstBeat).fill(firstNote);
+      for (let beat = firstBeat; beat < barSteps; beat++) {
         if (beatPositions.has(beat)) previousBeat = beat;
         let nextBeat = beat + 1;
         while (!beatPositions.has(nextBeat)) nextBeat++;
@@ -258,20 +260,29 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
         const beatX = beatPositions.get(previousBeat) + fraction * (beatPositions.get(nextBeat) - beatPositions.get(previousBeat));
         stepX.push(beatX);
         const step = measure.index * barSteps + beat;
-        locations[step] = { x: beatX, system, focus, playback };
+        if (step >= bounds.end) continue;
+        locations[step] = { x: beatX, system, focus, origin, playback };
         const harmony = harmonies.get(step);
-        if (harmony) addText(svg, beatX + 6, baseBottomY - 4, harmony, 'score-harmony');
+        if (harmony) {
+          const label = svgElement('text',{x:beatX+6,y:baseBottomY-4,class:'score-harmony'},harmony);
+          if (editChord) {
+            label.setAttribute('role','button');
+            label.setAttribute('tabindex','0');
+            label.setAttribute('aria-label',(lang==='de'?'Akkord bearbeiten · ':'Edit chord · ')+harmony);
+            label.onpointerdown = e=>e.stopPropagation();
+            label.onclick = e=>{ e.stopPropagation(); editChord(step); };
+            label.onkeydown = e=>{
+              e.stopPropagation();
+              if (e.key==='Enter'||e.key===' ') { e.preventDefault(); editChord(step); }
+            };
+          }
+          svg.append(label);
+        }
         const stepIssues = issuesAtStep.get(step);
         if (stepIssues && stepIssues.length > 0) {
           const topSeverity = stepIssues[0].severity;
           const dot = svgElement('circle', { cx: beatX + 6, cy: 25, r: 3.2, class: `score-issue severity-${topSeverity}` });
-          const fullTip = stepIssues.map(is => {
-            const sevLabel = severityInfo(is.severity, lang).label;
-            const ruleTitle = translateRuleTitle(is.code, is.title, lang);
-            return `${sevLabel} (${is.sec}${ruleTitle ? ` · ${ruleTitle}` : ''}): ${translateDiagnosticDetail(is.detail, lang)}`;
-          }).join('\n');
-          dot.append(svgElement('title', {}, fullTip));
-          if (onSelectIssue) dot.addEventListener('click', e => { e.stopPropagation(); onSelectIssue(stepIssues[0]); });
+          marker(dot, stepIssues);
           svg.append(dot);
 
           // Mark affected voices directly under their staff line
@@ -293,28 +304,21 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
               r: 2.6,
               class: `score-issue severity-${vIssue.severity}`,
             });
-            const vSev = severityInfo(vIssue.severity, lang).label;
-            const vTitle = translateRuleTitle(vIssue.code, vIssue.title, lang);
-            vDot.append(svgElement('title', {}, `${vSev} (${vIssue.sec}${vTitle ? ` · ${vTitle}` : ''}) · ${translateDiagnosticDetail(vIssue.detail, lang)}`));
-            if (onSelectIssue) vDot.addEventListener('click', e => { e.stopPropagation(); onSelectIssue(vIssue); });
+            marker(vDot, stepIssues.filter(issue => issue.voices.includes(vId)));
             svg.append(vDot);
           }
 
           // Render ALL violations at this beat directly below the notes/harmony row (never overwriting!)
           stepIssues.forEach((issue, rowIdx) => {
             const chipY = baseBottomY + 4 + rowIdx * 16;
-            const labelTxt = shortRuleSec(issue.sec);
+            const labelTxt = issueAbbr(issue,lang);
             const chipW = Math.max(20, labelTxt.length * 5.6 + 6);
             const g = svgElement('g', { class: `score-issue-chip severity-${issue.severity}` });
-            const issueSev = severityInfo(issue.severity, lang).label;
-            const issueTitle = translateRuleTitle(issue.code, issue.title, lang);
-            const issueLoc = translateLocation(issue, lang);
             g.append(
               svgElement('rect', { x: beatX + 6 - chipW / 2, y: chipY, width: chipW, height: 13, rx: 3 }),
               svgElement('text', { x: beatX + 6, y: chipY + 9.5 }, labelTxt),
-              svgElement('title', {}, `${issueSev} (${issue.sec}${issueTitle ? ` · ${issueTitle}` : ''}) · ${issueLoc}\n${translateDiagnosticDetail(issue.detail, lang)}`),
             );
-            if (onSelectIssue) g.addEventListener('click', e => { e.stopPropagation(); onSelectIssue(issue); });
+            marker(g, [issue]);
             svg.append(g);
           });
         }
@@ -403,7 +407,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     } else {
       offset = cell.stepX.reduce((best, mark, i, all) => (Math.abs(mark - pt.x) < Math.abs(all[best] - pt.x) ? i : best), 0);
     }
-    const step = Math.max(0, Math.min(piece.totalSteps - 1, cell.measure * barSteps + offset));
+    const step = Math.max(bounds.start, Math.min(bounds.end - 1, cell.measure * barSteps + offset));
     return { systemGeom: sys, cell, voiceRow, voiceId: voiceRow.voiceId, measure: cell.measure, offset, step, position, hitNote };
   }
 
@@ -496,13 +500,16 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   }
 
   let playbackLocation;
-  let focusLocation;
+  let focusLocation, originLocation;
   return {
     setPlayback(step, follow = false) {
       playbackLocation = updateCursor('playback', playbackLocation, step, false);
       if (follow) playbackLocation?.playback.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
-    showIssue(issue, follow = true) { focusLocation = updateCursor('focus', focusLocation, issue?.step, follow, issue?.severity); },
+    showIssue(issue, follow = true) {
+      focusLocation = updateCursor('focus', focusLocation, issue?.step, follow, issue?.severity);
+      originLocation = updateCursor('origin', originLocation, issue?.fromStep, false, issue?.severity);
+    },
     getSystems() { return systemGeomList; },
     getBarSteps() { return barSteps; },
     hitTest,

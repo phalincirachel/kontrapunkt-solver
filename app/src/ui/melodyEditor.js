@@ -1,13 +1,13 @@
 import { defaultKeySigAlter, sliceVoiceIntoMeasures } from '../io/musicxml.js';
 import { VOCAL_RANGES } from '../theory/constants.js';
-import { barStepsFor } from '../theory/meter.js';
+import { barLabel, timeBounds, barStepsFor } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
 import { buildVoiceTrack } from '../theory/score.js';
 import { formatSpelling, getLang, t } from './i18n.js';
 import { CLEFS, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } from './notation.js';
 import { createMarqueeDrag, getStaffClipboard, selectStepRangeFromMarquee, setStaffClipboard } from './staffInteraction.js';
 import {
-  EDITOR_QUARTER, EDITOR_DURATIONS, changeDraftMeter, clearDraftRange, draftBarSteps, draftFromPitches,
+  EDITOR_QUARTER, EDITOR_DURATIONS, changePickup, changeDraftMeter, clearDraftRange, draftBarSteps, draftFromPitches,
   editTie, endStep, extractDraftRange, insertDraftBar, isWholeNoteCantus, noteAtPosition, noteAtStep, noteLabel,
   pasteDraftRange, removeDraftBars, shiftDraftRangeDiatonic, staffPosition, tieBoundary, transposeDraft,
   transposeDraftRange, writtenPitch, writeDraftEvent,
@@ -49,7 +49,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
   const rowHeight = topPadding + 97 + Math.max(0, (clef.bottom - bottom) * 5 - 10);
   const totalMeasures = draft.measures + 1;
   const track = buildVoiceTrack(voiceId, 'melody', draft.notes, totalMeasures, EDITOR_QUARTER, meterId);
-  const measures = sliceVoiceIntoMeasures(track, totalMeasures, EDITOR_QUARTER, meterId).map((events, index) => ({
+  const measures = sliceVoiceIntoMeasures(track, totalMeasures, EDITOR_QUARTER, meterId, draft).map((events, index) => ({
     events, index, width: Math.max(124, 54 + events.length * 22),
   }));
   const width = Math.max(staff.clientWidth, ...measures.map(bar => bar.width + headerW + 2 * LEFT));
@@ -94,7 +94,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
       const left = stave.getNoteStartX();
       const right = x + barWidth;
       const pitchY = position => baseline - (position - clef.bottom) * stepHeight;
-      let offset = 0;
+      let offset = !bar.index ? timeBounds(draft).start : 0;
       const alterations = new Map();
       const drawn = bar.events.map(event => {
         const spelling = event.isRest ? null : writtenPitch(draft.notes[event.noteIndex], keyCtx);
@@ -108,7 +108,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
         offset += event.dur;
         return entry;
       });
-      formatVoices([new Voice(meterId).addTickables(drawn.map(entry => entry.tick))], [stave], context);
+      formatVoices([new Voice(meterId).setStrict(false).addTickables(drawn.map(entry => entry.tick))], [stave], context);
       const anchors = [];
       for (const { event, offset: beat, position, tick } of drawn) {
         const center = tick.getAbsoluteX() + tick.getGlyphWidth() / 2;
@@ -120,17 +120,18 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
       }
       anchors.push({ step: barSteps, x: Math.max(right - 10, anchors.at(-1).x + 5) });
       const stepX = Array.from({ length: barSteps }, (_, step) => {
+        if (step <= anchors[0].step) return anchors[0].x;
         const upper = anchors.findIndex(anchor => anchor.step > step);
         const a = anchors[upper - 1];
         const b = anchors[upper];
         return a.x + (b.x - a.x) * (step - a.step) / (b.step - a.step);
       });
       svg.append(svgElement('text', { x: left + 6, y: baseline - 58, class: placeholder ? 'editor-measure editor-add-measure' : 'editor-measure' },
-        placeholder ? '+' : String(bar.index + 1)));
+        placeholder ? '+' : barLabel(draft,bar.index,getLang())));
       if (placeholder) svg.append(svgElement('rect', {
         x: left - 3, y: baseline - 47, width: right - left - 4, height: 54, rx: 5, class: 'editor-empty',
       }));
-      for (let beat = 0; beat < barSteps; beat += EDITOR_QUARTER) {
+      for (let beat = !bar.index ? timeBounds(draft).start : 0; beat < barSteps; beat += EDITOR_QUARTER) {
         const mark = stepX[beat];
         svg.append(svgElement('line', { x1: mark, x2: mark, y1: baseline + 9, y2: baseline + 12, class: 'editor-beat' }));
       }
@@ -288,10 +289,10 @@ export function initMelodyEditor(onChange, options = {}) {
   }
 
   function formatBeatPos(stepPos, bar) {
-    const barNum = Math.floor(stepPos / bar) + 1;
+    const barNum = barLabel(draft,Math.floor(stepPos / bar),getLang());
     const beat = (stepPos % bar) / EDITOR_QUARTER;
     const beatStr = `${Math.floor(beat) + 1}${beat % 1 ? ' +' : ''}`;
-    return `${t('barWord')} ${barNum} · ${t('beatWord')} ${beatStr}`;
+    return `${barNum} · ${t('beatWord')} ${beatStr}`;
   }
 
   function paint() {
@@ -327,7 +328,7 @@ export function initMelodyEditor(onChange, options = {}) {
       if (selStart % bar === 0 && selEnd % bar === 0) {
         const m1 = selStart / bar;
         const m2 = selEnd / bar - 1;
-        readout.textContent = m1 === m2 ? `${t('barWord')} ${m1 + 1}` : `${t('barsWord')} ${m1 + 1}–${m2 + 1}`;
+        readout.textContent = m1 === m2 ? `${barLabel(draft,m1,getLang())}` : `${barLabel(draft,m1,getLang())}–${barLabel(draft,m2,getLang())}`;
       } else {
         readout.textContent = `${formatBeatPos(selStart, bar)} – ${formatBeatPos(selEnd - 1, bar)}`;
       }
@@ -335,8 +336,8 @@ export function initMelodyEditor(onChange, options = {}) {
       const beat = (step % bar) / EDITOR_QUARTER;
       const beatStr = `${Math.floor(beat) + 1}${beat % 1 ? ' +' : ''}`;
       readout.textContent = note
-        ? `${t('barWord')} ${measureAtCursor() + 1} · ${t('beatWord')} ${beatStr} · ${formatSpelling(writtenPitch(note, keyCtx))}`
-        : `${t('barWord')} ${measureAtCursor() + 1} · ${t('beatWord')} ${beatStr}`;
+        ? `${barLabel(draft,measureAtCursor(),getLang())} · ${t('beatWord')} ${beatStr} · ${formatSpelling(writtenPitch(note, keyCtx))}`
+        : `${barLabel(draft,measureAtCursor(),getLang())} · ${t('beatWord')} ${beatStr}`;
     }
 
     staff.dataset.position = String(step);
@@ -364,7 +365,7 @@ export function initMelodyEditor(onChange, options = {}) {
   }
 
   function select(at, updateTools = true, keepRange = false) {
-    step = Math.max(0, Math.min((draft.measures + 1) * editorBar() - 1, at));
+    step = Math.max(timeBounds(draft).start, Math.min((draft.measures + 1) * editorBar() - 1, at));
     if (!keepRange) clearRange();
     keyboardPosition = undefined;
     if (updateTools) syncTools();
@@ -375,7 +376,7 @@ export function initMelodyEditor(onChange, options = {}) {
   function replace(next, at, nextClef) {
     draft = next;
     clef = nextClef;
-    step = Math.max(0, Math.min((draft.measures + 1) * editorBar() - 1, at));
+    step = Math.max(timeBounds(draft).start, Math.min((draft.measures + 1) * editorBar() - 1, at));
     keyboardPosition = undefined;
     reportError('');
     render();
@@ -543,6 +544,9 @@ export function initMelodyEditor(onChange, options = {}) {
     else if (cell.hasNotes || value !== 'whole') {
       offset = cell.stepX.reduce((nearest, mark, i, all) => Math.abs(mark - x) < Math.abs(all[nearest] - x) ? i : nearest, 0);
     }
+    const bounds = timeBounds(draft);
+    if (!cell.measure) offset = Math.max(bounds.start, offset);
+    if (draft.finalSteps && cell.measure === draft.measures-1) offset = Math.min(draft.finalSteps-1,offset);
     return { cell, offset, position, hitNote };
   }
 
@@ -634,8 +638,9 @@ export function initMelodyEditor(onChange, options = {}) {
       if (key === 'a') {
         event.preventDefault();
         act(() => {
-          setRange(0, draft.measures * editorBar(), 0);
-          step = 0;
+          const bounds = timeBounds(draft);
+          setRange(bounds.start, bounds.end, bounds.start);
+          step = bounds.start;
           paint();
         }, false);
         return;
@@ -826,6 +831,16 @@ export function initMelodyEditor(onChange, options = {}) {
       else { value = 'quarter'; dotted = false; }
       alter = 0;
       commit(next, 0, clefForMelody(next, voiceId));
+    },
+    setPickup(length) {
+      act(() => {
+        const next = changePickup(draft, length);
+        if (next !== draft) {
+          value = length % 2 ? 'eighth' : 'quarter';
+          dotted = false;
+          commit(next, timeBounds(next).start);
+        }
+      }, false);
     },
     setMeter(nextMeter) {
       act(() => {

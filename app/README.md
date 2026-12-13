@@ -1,6 +1,6 @@
-# Strikter Kontrapunkt-Generator (Spezies 1–5 · Artinfuser-Regelwerk)
+# Kontrapunkt schreiben und prüfen
 
-Clientseitiger Kontrapunkt-Generator für zwei bis vier Stimmen im 4/4-Takt nach Artinfuser §§1–71. Der Cantus Firmus kann im Sopran, Alt, Tenor oder Bass liegen. Im Stimmenmenü steht **Spezies 5 · Florid** auch für Mischbesetzungen zur Wahl. [Artinfuser-Regelwerk](../Artinfuser_Counterpoint_rules.md)
+Die Anwendung berechnet und prüft zwei- bis fünfstimmige Sätze in 3/4 und 4/4. Die fünf Stimmlagen reichen vom Sopran über Mezzosopran, Alt und Tenor bis zum Bass. Du kannst Spezies 1–5 kombinieren. Die Berechnung läuft lokal. [Regelquelle](../Artinfuser_Counterpoint_rules.md)
 
 ## Zwei Möglichkeiten zur Nutzung & Weitergabe
 
@@ -14,23 +14,40 @@ Clientseitiger Kontrapunkt-Generator für zwei bis vier Stimmen im 4/4-Takt nach
 
 ## Vorgabemelodie schreiben
 
-Cantus firmi und floride Melodien liegen in demselben 4/4-Notensystem. Wähle einen Notenwert und klicke auf eine Notenlinie oder einen Zwischenraum. Die Einfügemarke rückt mit jeder neuen Note vor. Ein Klick auf eine vorhandene Note wählt sie für die Bearbeitung aus. Der freie Takt am Ende ist die nächste Eingabeposition. **+ Takt** fügt einen leeren Takt an der Einfügemarke ein.
+Cantus firmi und floride Melodien liegen in demselben Notensystem. Wähle einen Notenwert und klicke auf eine Notenlinie oder einen Zwischenraum. Die Einfügemarke rückt mit jeder neuen Note vor. Ein Klick auf eine vorhandene Note wählt sie für die Bearbeitung aus. Der freie Takt am Ende ist die nächste Eingabeposition. **+ Takt** fügt einen leeren Takt an der Einfügemarke ein.
 
 Mit **Pause** setzt du eine Pause, mit **Punkt** punktierst du Halbe oder Viertel, und mit **Bindung** verbindest du gleiche Töne oder führst eine Note weiter. Eine über den Taktstrich gehaltene Note erscheint mit Haltebogen. Die Leiste und die Tastatur steuern dieselben Notenwerte. Unter **Tastaturbefehle** stehen die Kürzel.
 
-**Datei laden** übernimmt die Stimmenrhythmik aus dem ersten einstimmigen MusicXML-Part. MIDI und ABC liefern eine Ganze pro erkanntem Ton. Unter **Notentext** lassen sich sowohl eine einfache Tonfolge wie `D4 F4 E4` als auch Takte mit Rhythmus eingeben.
+**Datei laden** übernimmt eine Einzelstimme oben und öffnet einen mehrstimmigen Satz zur Prüfung unten. Unter **Notentext** lassen sich sowohl eine einfache Tonfolge wie `D4 F4 E4` als auch Takte mit Rhythmus eingeben.
 
 ```text
 C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5:W | C5:W
 ```
 
-`W`, `H`, `Q` und `E` stehen für Ganze, Halbe, Viertel und Achtel. Punktierte Halbe (`H.`) und Viertel (`Q.`), Pausen wie `R:H` und Bindungen `~` sind möglich. `|` trennt 4/4-Takte. Freie Zeit nach der letzten Note eines Takts erscheint als Pause. Ein Auftakt lässt sich durch Pausen am Taktanfang eingeben.
+`W`, `H`, `Q` und `E` stehen für Ganze, Halbe, Viertel und Achtel. Punktierte Halbe (`H.`) und Viertel (`Q.`), Pausen wie `R:H` und Bindungen `~` sind möglich. `|` trennt Takte. Für einen Auftakt wählst du die Länge neben der Taktart oder schreibst einen kurzen ersten Takt wie `G4:Q | C5:W | D5:W | C5:W`. Eine ausgeschriebene Pause wie in `R:H. G4:Q` gehört dagegen zu einem vollen Takt. Der erste Volltakt trägt die Nummer 1.
 
 Ab drei Takten kann der Solver die Begleitstimmen berechnen. Eine Ganze auf jedem Taktbeginn verwendet die Cantus-Suche. Die floride Suche übernimmt das Achtelraster samt Pausen und Bindungen. Die Besetzung legt die Lage der Vorgabe und die Spezies der Begleitstimmen fest. Beim Transponieren werden alle Tonhöhen gemeinsam verschoben.
 
 Das Regelwerk erlaubt zwei Harmonien in der Penultima, wenn die zweite auf Schlag 3 oder 4 beginnt. Die Option für zusätzliche Harmoniewechsel erlaubt auch in früheren Takten einen Akkordwechsel auf Schlag 3. Solche Wechsel erscheinen als Abweichungen von §57/§59 im Ergebnis. Unveränderliche Eingabeeigenschaften wie Binnenpausen und Chromatik erscheinen als Hinweise zur Vorgabe. Eine ungeeignete Harmonisierung diatonischer Töne zählt weiterhin zur Regelprüfung.
 
 Die JavaScript-Schnittstelle `solveCounterpoint` akzeptiert `fixedMelody: { measures, stepsPerQuarter, notes }` mit `pitch`, `startStep` und `durationSteps` pro Note. Die Eingabe verwendet `stepsPerQuarter: 1` oder `2`. Pausen sind Lücken zwischen Spans. Überbindungen sind ein durchgehender Span. Die vorgegebene Stimme wird über die Rolle `melody` oder `cantus` ausgewählt. `harmonicRhythm: 'half-bars'` aktiviert die zusätzlichen Akkordwechsel. Der Ganze-Noten-Eingang verwendet `cantusPitches`.
+
+## Einen vorhandenen Satz prüfen
+
+1. Lade MusicXML, MXL, MIDI (Format 0 oder 1) oder eine einfache ABC-Datei. Partitur und Befunde erscheinen unten. Oben bleibt eine getrennte Kopie einer einzelnen Stimme für die nächste Berechnung.
+2. Prüfe bei einer vorläufigen Analyse die Stimmen, Spezies und Tonart im aufklappbaren Bereich. Du kannst einen Cantus, eine freie Vorgabe oder **Kein Cantus** wählen. Bei unmarkiertem Auftakt im MIDI verschiebt die Auswahl unten die Taktstriche und bewahrt die klingenden Dauern. Oben fügst du mit der Auswahl einen Auftakt zum Schreiben hinzu.
+3. Zeige auf ein farbiges Zeichen oder tippe darauf. Du kannst vom Hinweis zur Liste und direkt zur zugehörigen Regel wechseln. Escape oder ein Klick außerhalb schließt ihn.
+4. Über **Bearbeiten** oder die Auswahl einer Note erreichst du die Werkzeuge. Klicke einen Akkord an, um Stufe, Qualität, Umkehrung und Zeitraum zu ändern. Du kannst die Harmonie auch neu schätzen lassen. Eine Notenänderung lässt manuelle Akkorde stehen. Rückgängig und Wiederholen umfassen den gesamten Satz und seine Bewertung.
+
+MusicXML mit getrennten Stimmen enthält die meisten Informationen. Das Raster reicht bis zur Achtel. MIDI-Zeiten werden gerundet und die Anwendung meldet Abweichungen. Bei gemeinsam gespeicherten Stimmen ist die Aufteilung eine Schätzung. In ABC werden unter anderem einfache Einzelnoten, Pausen, Bindungen und getrennte Stimmen unterstützt. Komplexe ABC-Syntax und Taktwechsel sind nicht abgedeckt.
+
+## Regeln einstellen
+
+Unter **Regeln** findest du alle 71 Abschnitte mit deutscher Kurzbeschreibung und englischem Original. **Nur Befunde im Satz** zeigt die betroffenen Prüfungen mit Anzahl und Punktwert. Manche Abschnitte beschreiben Grundlagen oder teilen sich eine Prüfung. Die verfügbaren Regler beziehen sich auf die automatisch erkannten Befunde.
+
+Die erste Änderung von Farbe oder Gewicht aktiviert das persönliche Profil. Die Anwendung bewertet die vorhandenen Noten sofort neu. Mit **Referenz anzeigen** vergleichst du den Satz mit dem Standard. **Sichern** und **Laden** übertragen das Profil als JSON. Je nach Browser bleibt ein lokal gespeichertes Profil an die geöffnete Datei gebunden.
+
+Bei der Berechnung beeinflusst das persönliche Profil die Rangfolge vollständiger Vorschläge und die anschließende Suche nach besseren Noten und Akkorden. Die Vorauswahl von Gerüsten und Figuren verwendet weiterhin die Standardregeln. Eine Herabstufung öffnet daher noch nicht jeden denkbaren Lösungsweg.
 
 ## Tests & Standalone-Build lokal ausführen (Node.js)
 
@@ -40,13 +57,20 @@ npm test            # Musiktheorie-, Validator- und 4-Stimmen-Integrationstests
 npm run test:presets # Alle Cantus-Vorlagen mit allen Besetzungen für Spezies 1–4
 npm run test:sp5     # Spezies 5 in verschiedenen Lagen und Modi
 npm run test:melody  # Floride Vorgaben in sieben Modi und wechselnder Besetzung
+npm run compare -- smoke 2 fixed # zwei kurze Paare mit simulierter Solver-Uhr
 npm run benchmark   # 110-Läufe-Benchmark über 15 Cantus Firmi (Dur, Melodisch Moll, Kirchentonarten)
 npm run bundle      # Aktualisiert standalone.html aus index.html + src/
 ```
 
+### Gründlich und Gründlich+ vergleichen
+
+`npm run compare -- all 6 real .checks/vergleich.jsonl` rechnet die nächsten sechs Paare. Derselbe Befehl setzt die Messreihe fort. Mit Limit 0 wertest du nur vorhandene Ergebnisse aus. Für einen anderen Programmstand einen neuen Dateinamen wählen. Für Zeitmessungen die Läufe einzeln ohne parallele Rechenlast starten.
+
+Der Katalog enthält 336 Kombinationen der Vorlagen und 96 zusätzliche Fälle mit höchstens acht Takten. Die Datei mit der Endung `.summary.json` enthält den Vergleich der beiden Stufen, Laufzeiten, Zeit bis zum ersten Vorschlag ohne Rot, Abdeckung und auffällige Fälle. Die JSONL-Datei enthält Noten und Details für die musikalische Nachprüfung. Bei `fixed` wird die Uhr für interne Abbruchgrenzen simuliert. Die Zahlen eignen sich dann vor allem zum Vergleichen der Suchergebnisse.
+
 ## Architektur-Überblick (`src/`)
 - `src/theory/` – Stimmumfänge & Register (§11), Modi (§4), diatonisch korrekte Notenschreibweise (inkl. Melodisch Moll VI#/VII#) und Akkordvorrat (§8).
-- `src/validator/` – Unabhängige, eingefrorene Artinfuser-Prüfinstanz (§§1–71), streng getrennt in **Rot (Verboten)**, **Gelb (Ausnahmefall)** und **Grün (Stilqualität)**.
+- `src/validator/` – Referenzprüfung mit getrennter persönlicher Bewertung in **Rot (Verboten)**, **Gelb (Ausnahmefall)** und **Grün (Stilqualität)**.
 - `src/solver/` – Dreistufiger Solver:
   1. `skeleton.js`: Harmonie-, Kadenz- und Strukturgerüst-CSP (inkl. Spezies-4-Vorhalten & Brückenprüfung für bewegte Stimmen).
   2. `figures.js`: *Correct-by-Construction*-Figurengrammatik für Spezies 2 & 3 (Durchgänge, Wechselnoten, Doppelwechselnoten §68, Nota Cambiata §69).

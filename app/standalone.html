@@ -1896,7 +1896,7 @@ function checkedResult(piece, metadata = {}, bpm = 96, reference = validatePiece
     get midiBytes() { return exportMidiBytes(piece, bpm); },
   };
 }
-function reviseScore(result, changes, bpm = 96) {
+function reviseScore(result, changes, bpm = 96, refreshEstimates = false) {
   const next = { ...result.piece, ...changes };
   const {start,end} = timeBounds(next);
   for (const id of next.activeVoiceIds) {
@@ -1909,7 +1909,13 @@ function reviseScore(result, changes, bpm = 96) {
   }
   // buildPiece assigns indices to harmony spans. Isolate old revisions.
   next.harmonies = next.harmonies.map(h=>({...h}));
-  return checkedResult(buildPiece(next), result, bpm);
+  const piece = buildPiece(next);
+  if (refreshEstimates && piece.harmonies.some(h=>h.source==='estimated')) {
+    const harmonies = piece.harmonies.map(h=>h.source==='estimated'
+      ? {...h,chord:suggestChord(piece,h.startStep,h.endStep)} : h);
+    return checkedResult(buildPiece({...piece,harmonies}), result, bpm);
+  }
+  return checkedResult(piece, result, bpm);
 }
 
 // Estimate from the actual sounding pitches. Never trade a manual chord for fewer warnings.
@@ -1946,10 +1952,50 @@ function inferHarmonies(piece, measures = null) {
   return {piece:result,validation:validatePiece(result)};
 }
 
+// Reinterpret barlines without inserting time, deleting rests or rearticulating ties.
+// The user chooses the pickup length in eighth notes, even for quarter-grid files.
+function rebarScore(piece, eighths) {
+  const scale = 2 / (piece.stepsPerQuarter ?? 1);
+  const old = timeBounds(piece);
+  const bar = old.bar * scale;
+  if (!Number.isInteger(eighths) || eighths < 0 || eighths >= bar)
+    throw new RangeError('Ungültiger Auftakt.');
+  if (eighths === (piece.pickupSteps || 0) * scale) return piece;
+  const start = eighths ? bar - eighths : 0;
+  const shift = step => start + (step - old.start) * scale;
+  const end = shift(old.end);
+  if (end <= bar && start) throw new RangeError('Der erste Volltakt fehlt.');
+  const voices = Object.fromEntries(piece.activeVoiceIds.map(id => {
+    const {role, notes} = piece.voices[id];
+    return [id, { role, notes: notes.map(n => ({
+      ...n, startStep: shift(n.startStep), durationSteps: n.durationSteps * scale,
+    })) }];
+  }));
+  const base = buildPiece({...piece, stepsPerQuarter: 2, measures: Math.ceil(end/bar),
+    pickupSteps: eighths, finalSteps: end % bar, voices, harmonies: []});
+  // Estimated chords can be inferred again. Preserve file, manual and generated
+  // chord changes at the original sounding instants, including across barlines.
+  const fixed = piece.harmonies.filter(h => h.source !== 'estimated').map(h => ({
+    ...h, startStep: Math.max(start,shift(h.startStep)), endStep: Math.min(end,shift(h.endStep)),
+  })).filter(h => h.startStep < h.endStep);
+  const cuts = new Set([start,end]);
+  for (let i=bar; i<end; i+=bar) cuts.add(i);
+  for (const h of fixed) { cuts.add(h.startStep); cuts.add(h.endStep); }
+  const times = [...cuts].sort((a,b)=>a-b);
+  const harmonies = times.slice(0,-1).map((startStep,i) => {
+    const endStep = times[i+1];
+    const h = fixed.find(c=>c.startStep<=startStep && c.endStep>startStep);
+    return h ? {...h,startStep,endStep}
+      : {startStep,endStep,source:'estimated',chord:suggestChord(base,startStep,endStep)};
+  });
+  return buildPiece({...base,harmonies});
+}
+
 __exports.checkedResult = checkedResult;
 __exports.reviseScore = reviseScore;
 __exports.suggestChord = suggestChord;
 __exports.inferHarmonies = inferHarmonies;
+__exports.rebarScore = rebarScore;
 },
 "src/theory/harmonyEdit.js": function(__exports, __require) {
 const { mod12 } = __require("src/theory/key.js");
@@ -3197,10 +3243,15 @@ function decomposeChordStream(events) {
       groups.push({ onsetQ: ev.onsetQ, notes: [ev] });
     }
   }
-  const maxPoly = Math.max(...groups.map(g => g.notes.length));
-  if (maxPoly === 1) return [groups.map(g => g.notes[0])];
-
-  const k = maxPoly;
+  // MIDI often packs sustained bass and later melodic entries into one channel.
+  // Count simultaneously sounding notes, including earlier attacks still held.
+  let ends = [], k = 0;
+  for (const group of groups) {
+    ends = ends.filter(t=>t > group.onsetQ + 1e-5);
+    for (const note of group.notes) ends.push(note.onsetQ + note.durQ);
+    k = Math.max(k,ends.length);
+  }
+  if (k === 1) return [groups.map(g => g.notes[0])];
   const tracks = Array.from({ length: k }, () => ({ lastEndQ: -1, lastPitch: null, notes: [] }));
 
   for (const group of groups) {
@@ -3230,7 +3281,7 @@ function decomposeChordStream(events) {
     const unIdx = [];
     for (let i = 0; i < rem.length; i++) if (matched[i] < 0) unIdx.push(i);
     const availTracks = [];
-    for (let t = 0; t < k; t++) if (!usedTrack[t]) availTracks.push(t);
+    for (let t = 0; t < k; t++) if (!usedTrack[t] && tracks[t].lastEndQ <= group.onsetQ + 1e-5) availTracks.push(t);
 
     if (unIdx.length > 0) {
       let bestAssign = null;
@@ -3252,7 +3303,12 @@ function decomposeChordStream(events) {
           // Prefer top-to-bottom slot ordering (no artificial voice swap)
           let stepCost = tIdx * 0.01;
           for (let prev = 0; prev < pos; prev++) {
-            if (cur[prev] > tIdx) stepCost += 40; // crossing penalty against upper note in same chord
+            // A bass may have entered first. Track index alone is not voice order.
+            const higher = tracks[cur[prev]].lastPitch;
+            const lower = tracks[tIdx].lastPitch;
+            if (higher != null && lower != null) {
+              if (higher < lower) stepCost += 4;
+            } else if (cur[prev] > tIdx) stepCost += 2;
           }
           if (tracks[tIdx].lastPitch != null) {
             stepCost += Math.abs(note.pitch - tracks[tIdx].lastPitch);
@@ -3265,7 +3321,9 @@ function decomposeChordStream(events) {
           taken[j] = false;
         }
       };
-      search(0, 0);
+      // Avoid factorial work before the track picker for dense chordal files.
+      if (availTracks.length <= 5) search(0, 0);
+      else bestAssign = availTracks.slice(0,unIdx.length);
       if (bestAssign) {
         bestAssign.forEach((tIdx, pos) => { matched[unIdx[pos]] = tIdx; });
       }
@@ -3601,6 +3659,7 @@ function assembleImport({rawStreams, meterId, maxBarCount, barLengths, keyHint =
   const tracksRaw = [];
   for (const stream of rawStreams.values()) {
     const subStreams = decomposeChordStream(stream.events);
+    if (subStreams.length>1) notices.add(stream.partName+' · '+subStreams.length+' Stimmen aus einer Spur abgeleitet. Bitte Stimmverlauf prüfen.');
     subStreams.forEach((notes, subIdx) => {
       if (!notes.length) return;
       const meanPitch = notes.reduce((s, n) => s + n.pitch, 0) / notes.length;
@@ -3707,7 +3766,7 @@ function assembleImport({rawStreams, meterId, maxBarCount, barLengths, keyHint =
   const namedCf = candidates.filter(c=>['melody','cantus'].includes(c.role));
   const possible = namedCf.length ? namedCf : candidates.filter(c=>!c.role && whole(c.tr));
   const cantusIdx = possible.length===1 ? possible[0].i : -1;
-  const uncertain = explicitRoles.includes(null) || namedCf.length>1 || !keyHint.mode ||
+  const uncertain = selectedTracks.some(t=>t.subIdx>0) || explicitRoles.includes(null) || namedCf.length>1 || !keyHint.mode ||
     (cantusIdx>=0 && explicitRoles[cantusIdx]==='cantus' && !whole(quantizedBySlot[cantusIdx]));
   const allNotes = quantizedBySlot.flatMap(tr => tr.qNotes);
   const refTr = quantizedBySlot[cantusIdx] ?? quantizedBySlot[0];
@@ -3728,6 +3787,10 @@ function assembleImport({rawStreams, meterId, maxBarCount, barLengths, keyHint =
   const byTime = new Map();
   for (const c of chordEvents) {
     const step = c.mIdx * barSteps + c.onsetQ * grid + (c.mIdx ? 0 : start);
+    if (!Number.isInteger(step) || step<start || step>=end) {
+      notices.add('Takt '+(c.mIdx+1)+' · Akkord außerhalb des Achtelrasters oder der Partitur ausgelassen.');
+      continue;
+    }
     const rootDeg = keyCtx.baseScalePcs.findIndex(pc=>pc===c.rootPc);
     const degree = rootDeg>=0 ? rootDeg : spellPitch(60+c.rootPc,keyCtx).letterIdx;
     const chord = makeChord(keyCtx,rootDeg>=0 ? degree : (degree-keyCtx.tonicLetterIdx+7)%7,c.quality,c.inversion,c.rootPc);
@@ -19258,13 +19321,14 @@ function initResultEditor({
 
   function setRange(a, b, anchor = a) {
     const draft = getPieceDraft();
-    const maxStep = draft ? draft.measures * barStepsFor(draft.meter, EDITOR_QUARTER) : 0;
-    const lo = Math.max(0, Math.min(maxStep, Math.min(a, b)));
-    const hi = Math.max(0, Math.min(maxStep, Math.max(a, b)));
+    if (!draft) return;
+    const {start,end} = timeBounds(draft);
+    const lo = Math.max(start, Math.min(end, Math.min(a, b)));
+    const hi = Math.max(start, Math.min(end, Math.max(a, b)));
     if (hi <= lo) { clearRange(); return; }
     selStart = lo;
     selEnd = hi;
-    selAnchor = Math.max(0, Math.min(maxStep, anchor));
+    selAnchor = Math.max(start, Math.min(end, anchor));
   }
 
   function effectiveRange() {
@@ -19813,6 +19877,9 @@ function initResultEditor({
       past.push({data:getResult(), voiceId:activeVoiceId, step, selStart, selEnd, selAnchor});
       if (past.length>80) past.shift();
       future.length=0;
+      const origin = p => timeBounds(p).start * EDITOR_QUARTER / (p.stepsPerQuarter ?? 1);
+      const offset = Math.max(0,step - origin(getResult().piece));
+      step = origin(nextData.piece) + offset;
       if (!nextData.piece.activeVoiceIds.includes(activeVoiceId)) activeVoiceId=nextData.piece.activeVoiceIds[0];
       clearRange();
       onApplyResult(nextData);
@@ -19833,7 +19900,7 @@ const { getLang, MODE_LABELS, TONIC_NAMES, voiceName, voiceRoleLabel } = __requi
 const { buildKeyContext, mod12 } = __require("src/theory/key.js");
 const { VOICE_IDS } = __require("src/theory/constants.js");
 const { barLabel, timeBounds } = __require("src/theory/meter.js");
-const { reviseScore, suggestChord } = __require("src/theory/checkedScore.js");
+const { rebarScore, reviseScore, suggestChord } = __require("src/theory/checkedScore.js");
 const { changeHarmony, makeChord } = __require("src/theory/harmonyEdit.js");
 function uiText(de,en) { return getLang()==='de' ? de : en; }
 function element(type, text, cls) {
@@ -19858,8 +19925,8 @@ function choice(parent, title, values, current) {
   return select;
 }
 const tr = uiText;
-function assignParts(result, parts, root, mode) {
-  const p = result.piece;
+function assignParts(result, parts, root, mode, pickup) {
+  const p = pickup == null ? result.piece : rebarScore(result.piece,pickup);
   if (new Set(parts.map(x=>x.target)).size !== p.numVoices) throw new Error(tr('Jede Lage nur einmal wählen.', 'Use each voice slot once.'));
   if (parts.filter(x=>['melody','cantus'].includes(x.role)).length>1)
     throw new Error(tr('Höchstens eine Vorgabestimme wählen.', 'Select at most one given voice.'));
@@ -19872,7 +19939,8 @@ function assignParts(result, parts, root, mode) {
     const closest = deg<0 ? keyCtx.baseScalePcs.findIndex(pc=>[1,11].includes(mod12(pc-c.rootPc))) : deg;
     return {...h,chord:makeChord(keyCtx,closest,c.quality,c.inversion,c.rootPc)};
   });
-  const next = reviseScore(result,{ voices, activeVoiceIds:parts.map(x=>x.target),keyCtx,harmonies });
+  const reanalyze = p.keyCtx.mode!==mode || p.keyCtx.root!==root || parts.some(c=>c.id!==c.target);
+  const next = reviseScore(result,{...p,pickupSteps:p.pickupSteps,finalSteps:p.finalSteps,voices,activeVoiceIds:parts.map(x=>x.target),keyCtx,harmonies},undefined,reanalyze);
   next.uncertain = false;
   return next;
 }
@@ -19881,11 +19949,15 @@ function renderAssignments(result, apply) {
   const p = result.piece;
   const lang = getLang();
   const summary = element('summary', result.uncertain
-    ? tr('Vorläufige Analyse · Stimmen und Tonart prüfen','Provisional analysis · Check parts and key')
-    : tr('Stimmen, Spezies und Tonart prüfen','Check parts, species and key'));
+    ? tr('Vorläufige Analyse · Stimmen, Tonart und Auftakt prüfen','Provisional analysis · Check parts, key and pickup')
+    : tr('Stimmen, Spezies, Tonart und Auftakt prüfen','Check parts, species, key and pickup'));
   const box = element('div',null,'score-fields');
   const root = choice(box,tr('Grundton','Tonic'),TONIC_NAMES[lang].map((n,i)=>[i,n]),p.keyCtx.root);
   const mode = choice(box,tr('Modus','Mode'),Object.keys(MODE_LABELS).filter(m=>m!=='auto').map(m=>[m,MODE_LABELS[m][lang]]),p.keyCtx.mode);
+  const eighths = 2/(p.stepsPerQuarter ?? 1);
+  const pickup = choice(box,tr('Auftakt','Pickup'),
+    Array.from({length:timeBounds(p).bar*eighths},(_,i)=>[i,i ? i+'/8' : tr('Keiner','None')]),
+    (p.pickupSteps||0)*eighths);
   const roles = ['cantus','melody','sp1','sp2','sp3','sp4','sp5'];
   const controls = p.activeVoiceIds.map(id=>{
     const pair = element('div',null,'part-pair');
@@ -19904,11 +19976,11 @@ function renderAssignments(result, apply) {
   const submit = action(tr('Zuordnung prüfen','Apply and check'),()=>{
     try {
       const parts = controls.map(c=>({id:c.id,target:Number(c.target.value),role:c.role.value}));
-      apply(assignParts(result,parts,Number(root.value),mode.value));
+      apply(assignParts(result,parts,Number(root.value),mode.value,Number(pickup.value)));
     } catch (e) { error.textContent = e.message; }
   });
-  const info = element('p',tr('Die Zuordnung gilt für die untere Partitur. Oben bleibt eine eigene Kopie für die nächste Berechnung.',
-    'These settings apply to the lower score. The melody above remains a separate copy for the next search.'),'muted');
+  const info = element('p',tr('Die Zuordnung gilt für die untere Partitur. Der Auftakt verschiebt hier nur die Taktstriche. Oben bleibt eine eigene Kopie für die nächste Berechnung.',
+    'These settings apply to the lower score. Changing the pickup moves the barlines. The melody above remains a separate copy for the next search.'),'muted');
   section.replaceChildren(summary,info,box,none,submit,error);
   if (result.uncertain && !result.revision) section.open = true;
   if (!result.imported && !result.revision) section.open = false;
@@ -20447,7 +20519,7 @@ function sourceText(body) {
   }
   return box;
 }
-function initRuleMenu(onChange, saveFile) {
+function initRuleMenu(onChange, saveFile, getReference = () => null) {
   const dialog=document.getElementById('ruleDialog');
   let custom={}, active=false;
   try {
@@ -20474,9 +20546,22 @@ function initRuleMenu(onChange, saveFile) {
     filters.append(search);
     const colors=[['red',tr('Rot','Red')],['yellow',tr('Gelb','Yellow')],['green',tr('Grün','Green')]];
     const all=['',tr('Alle','All')];
+    const counts = new Map();
+    for (const v of getReference()?.violations || []) {
+      const id = v.ruleId || v.code;
+      counts.set(id, (counts.get(id) || 0) + 1);
+    }
+    const showHits = element('input');
+    showHits.type = 'checkbox';
+    const onlyHits = element('label');
+    onlyHits.append(showHits,tr(' Nur Befunde im Satz',' Only issues in score'));
     const color=choice(filters,tr('Stufe','Level'),[all,...colors,['changed',tr('Geändert','Changed')]],'');
     const species=choice(filters,tr('Spezies','Species'),[all,...[1,2,3,4,5].map(n=>[n,n])],'');
     const voices=choice(filters,tr('Stimmen','Voices'),[all,...[2,3,4,5].map(n=>[n,n])],'');
+    if (getReference()) {
+      filters.append(onlyHits);
+      showHits.onchange=render;
+    }
     const profile=choice(controls,tr('Profil','Profile'),[['0',tr('Standard','Default')],['1',tr('Persönlich','Custom')]],Number(active));
     const input=element('input');
     input.type='file'; input.accept='.json'; input.hidden=true;
@@ -20511,6 +20596,9 @@ function initRuleMenu(onChange, saveFile) {
       const caption=element('div',name);
       const original=element('small',tr('Standard','Default')+' · '+colors.find(([c])=>c===rule.severity)[1]+' · '+rule.cost);
       caption.append(original);
+      const impact = element('small');
+      const count = counts.get(rule.id);
+      if (count) caption.append(impact);
       row.append(caption);
       const level=choice(row,tr('Stufe','Level'),colors,rule.severity);
       const range=element('input'),number=element('input');
@@ -20522,6 +20610,7 @@ function initRuleMenu(onChange, saveFile) {
       function sync() {
         const value=current()[rule.id] || rule;
         range.value=number.value=value.cost;
+        if (count) impact.textContent=tr('Im Satz','In score')+' · '+count+' × '+value.cost+' = '+(count*value.cost)+' '+tr('Punkte','points');
         level.value=value.severity;
         row.className='score-fields weight-control severity-'+value.severity;
         row.dataset.changed=String(!!custom[rule.id]);
@@ -20557,8 +20646,9 @@ function initRuleMenu(onChange, saveFile) {
         if (species.value && !new RegExp('(?:species |sp|spezies )'+species.value+'\\b').test(text)) continue;
         const n=Number(voices.value);
         if (n && !new RegExp('(?:'+n+'|'+['','','two','three','four','five'][n]+')[- ](?:voices?|parts?|stimm)').test(text)) continue;
-        const shown=rules.filter(r=>!color.value || (color.value==='changed' ? custom[r.id] : (current()[r.id]||r).severity===color.value));
-        if (color.value && !shown.length) continue;
+        const relevant = showHits.checked ? rules.filter(r=>counts.has(r.id)) : rules;
+        const shown=relevant.filter(r=>!color.value || (color.value==='changed' ? custom[r.id] : (current()[r.id]||r).severity===color.value));
+        if ((color.value || showHits.checked) && !shown.length) continue;
         if (chapter!==section.chapter) {
           chapter=section.chapter;
           list.append(element('h3',chapter[lang==='de'?1:2]));
@@ -20571,7 +20661,7 @@ function initRuleMenu(onChange, saveFile) {
         source.append(element('summary',tr('Originaltext und Ausnahmen (Englisch)','Source and exceptions')));
         source.ontoggle=()=>{ if (source.open && source.children.length===1) source.append(sourceText(body)); };
         item.append(source);
-        item.open=!!query || !!color.value || !!target && shown.some(r=>r.id===target.id);
+        item.open=showHits.checked || !!query || !!color.value || !!target && shown.some(r=>r.id===target.id);
         list.append(item);
       }
       if (!list.childElementCount) list.append(element('p',tr('Keine Treffer','No matches')));
@@ -20775,7 +20865,7 @@ function initApp() {
     if (isSolving) cancelSolve();
     showReference=false;
     refreshProfile();
-  },triggerDownload);
+  },triggerDownload,()=>lastResult?.reference);
   document.getElementById('referenceBtn').onclick = () => {
     if (Object.keys(ruleMenu.current()).length) { showReference=!showReference; refreshProfile(); }
     else ruleMenu.open();
@@ -21874,9 +21964,11 @@ function refreshLocalizedResult(data) {
   const inputWarnings = validation.inputWarnings ?? [];
   const summary = [
     label,
-    `${validation.redCount} ${t('summaryRed')}`,
-    `${validation.yellowCount} ${t('summaryYellow')}`,
-    `${validation.greenCount} ${t('summaryGreen')}`,
+    ...['red','yellow','green'].map((level,i)=>{
+      const count = validation[level+'Count'];
+      const points = custom && count ? ' ('+validation[level+'Cost']+' '+uiText('Pkt.','pts')+')' : '';
+      return count+' '+t(['summaryRed','summaryYellow','summaryGreen'][i])+points;
+    }),
   ];
   if (exceptions.length) summary.push(`${exceptions.length} ${t(exceptions.length === 1 ? 'extraHarmonySingular' : 'extraHarmonyPlural')}`);
   if (inputWarnings.length) summary.push(`${inputWarnings.length} ${t(inputWarnings.length === 1 ? 'inputWarningSingular' : 'inputWarningPlural')}`);

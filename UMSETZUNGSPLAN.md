@@ -1,6 +1,21 @@
 # Kontrapunkt Standalone – Arbeitsplan
 
-Stand 13. Dezember 2026 · Untersuchte Fassung `a36d26f` · Die Arbeitspakete sind Vorschläge. Der Abschnitt „Bestandsaufnahme“ und die Messwerte im Anhang beschreiben den heutigen Stand.
+Stand 13. Dezember 2026 · Bestandsaufnahme und Vorversuch im Anhang beziehen sich auf die Ausgangsfassung `a36d26f`.
+
+## Aktueller Arbeitsstand
+
+[Lokale Anwendung](app/standalone.html) · [Bedienung und Vergleichsläufe](app/README.md)
+
+| Paket | Umgesetzt | Offen |
+|---|---|---|
+| 1 · Vergleich | 432 kurze Fälle definiert, paarweise Ausführung mit Fortsetzung und automatischer Kurzbilanz. | Breite Messreihe und Hörvergleich. Die zwei neuen Kurzpaare mit simulierter Solver-Uhr lieferten in beiden Stufen dieselben Noten und Akkorde. |
+| 2 · Befunde | Gemeinsame Erklärung für Liste und Vignetten, Bedienung per Maus, Tastatur und Touch, Sprung zur Regel. | Weitere Meldungen um den Ausgangston und die konkrete Bewegung ergänzen. |
+| 3 · Auftakte | Eingabe, Import, Begleitung, Prüfung, Wiedergabe und Export. Unten lassen sich die Taktstriche korrigieren. | Taktwechsel und feinere Unterteilungen als Achtel bleiben außerhalb des unterstützten Rasters. |
+| 4 · Regelprüfer | Ein- und Mehrstimmigkeit unterscheiden, Stimmen zuordnen, Noten und Akkorde ändern, neu prüfen und Änderungen rückgängig machen. | Mehr unabhängige Referenzdateien mit überlappenden und sich kreuzenden Stimmen auswerten. |
+| 5 · Regelmenü | Alle 71 Abschnitte nachschlagbar, 90 Prüfungen einstellbar. Persönliche Bewertung, Standardvergleich und Profiltransfer. | Frühe Suchfilter verwenden weiterhin die Standardregeln. Abdeckung der Einzelbedingungen weiter mit der Markdown-Quelle abgleichen. |
+| 8 · Fortlaufend | Weniger Zwischendaten bei der Suche, Exporte bei Bedarf. Alle 80 Vorlagenkombinationen der Spezies 1–4 behielten ihre Fehlerwerte und musikalischen Bewertungen. | Im 110er-Vergleich weiterhin kein Rot, aber durchschnittlich 2,44 statt 2,42 gelbe Befunde. Drei veränderte Fälle gezielt untersuchen. Für lange fünfstimmige Sätze mit Spezies 5 bleiben Rechenzeit und Speicherverbrauch offen. Zwei Zusatzläufe wurden vorzeitig beendet. |
+
+Eine allgemeine Verbesserung der Geschwindigkeit oder der musikalischen Qualität ist noch nicht belegt. Die Vorgabe für die Suchstufe bleibt unverändert. Die Pakete 6 und 7 sind weiterhin geplant.
 
 **Erstes nutzbares Ziel ist ein verlässlicher Regelprüfer.** Wer eine Partitur lädt, soll eine markierte Stelle verstehen, die Note oder den Akkord ändern und die Wirkung sofort sehen können. Danach folgt die gezielte Überarbeitung eines Satzes mit geschützten Stellen. Für die Imitation verwenden wir dieselbe Technik, um ein Motiv und seine zeitversetzte Antwort zu erhalten.
 

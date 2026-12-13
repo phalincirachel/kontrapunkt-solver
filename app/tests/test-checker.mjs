@@ -6,7 +6,7 @@ import { timeBounds } from '../src/theory/meter.js';
 import { makeChord, changeHarmony } from '../src/theory/harmonyEdit.js';
 import { reviseScore, checkedResult } from '../src/theory/checkedScore.js';
 import { exportMusicXML, exportMidiBytes } from '../src/io/musicxml.js';
-import { importMusicXML } from '../src/io/musicxmlImport.js';
+import { importMusicXML, assembleImport } from '../src/io/musicxmlImport.js';
 import { importMidi, importAbc } from '../src/io/timedImport.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { parseMelodyDraft, formatMelodyDraft, changePickup, insertDraftBar, removeDraftBars, pasteDraftRange } from '../src/ui/melodyDraft.js';
@@ -19,6 +19,14 @@ import { RULE_SOURCE } from '../src/ui/ruleSource.js';
 
 const keyCtx = buildKeyContext(0,'major');
 const tonic = keyCtx.chords[0];
+const packed = assembleImport({
+  meterId:'4/4',maxBarCount:2,barLengths:[4,4],
+  rawStreams:new Map([[0,{partName:'Piano',partIdx:0,staffNum:1,voiceNum:1,
+    events:[[48,0,4],[67,1,1],[69,2,2],[50,4,4],[71,4,4]].map(([pitch,onsetQ,durQ],seq)=>({pitch,onsetQ,durQ,seq}))}]]),
+});
+assert.equal(packed.kind,'polyphony');
+assert.equal(packed.data.uncertain,true);
+assert.deepEqual(packed.importedTracks.map(t=>t.draft.notes.map(n=>n.pitch)),[[67,69,71],[48,50]]);
 const signature = piece=>piece.activeVoiceIds.map(id=>[id,piece.voices[id].role,piece.voices[id].notes.map(n=>
   [n.pitch,n.startStep*2/(piece.stepsPerQuarter||1),n.durationSteps*2/(piece.stepsPerQuarter||1)])]);
 

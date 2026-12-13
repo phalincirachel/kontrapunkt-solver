@@ -1,6 +1,6 @@
 // Run from app/. Each JSON line is a complete pair. Resume by reusing the same output file.
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { ENSEMBLE_PRESETS } from '../src/ui/main.js';
 import { MODES, VOICE_IDS, VOCAL_RANGES, buildVocalRange } from '../src/theory/constants.js';
@@ -146,19 +146,44 @@ for (const item of pending) {
   }
   appendFileSync(output, JSON.stringify(row)+'\n');
   rows.push(row);
-  console.log(item.id, row.verdict, a.error ?? a.ms, b.error ?? b.ms);
+  if (process.env.VERBOSE) console.log(item.id, row.verdict, a.error ?? a.ms, b.error ?? b.ms);
 }
-console.log({measured:rows.length, coverage:coverage(rows), results:Object.fromEntries(['win','tie','same','loss','error'].map(v=>[v,rows.filter(r=>r.verdict===v).length]))});
-for (const effort of ['thorough','deep']) {
-  const sorted = rows.filter(r=>!r[effort].error).sort((a,b)=>a[effort].ms-b[effort].ms);
-  if (!sorted.length) continue;
-  const at = p => sorted[Math.ceil(sorted.length*p)-1]?.[effort].ms;
-  console.log(effort,{medianMs: (at(.5) + sorted[Math.floor(sorted.length/2)]?.[effort].ms)/2, p95Ms:at(.95), slowest:sorted.at(-1)?.id});
+// One compact terminal verdict. Details stay with the data for follow-up.
+const valid = rows.filter(r=>r.verdict!=='error');
+function median(values) {
+  const x = [...values].sort((a,b)=>a-b);
+  return x.length ? +((x[Math.floor((x.length-1)/2)]+x[Math.floor(x.length/2)])/2).toFixed(2) : null;
 }
-for (const r of rows) {
-  if (r.verdict==='error' || !r.deep.inputPreserved || !r.thorough.inputPreserved || r.verdict==='loss' ||
-      (r.deep.tier==='best_effort' && r.thorough.tier!=='best_effort')) {
-    console.warn('Check', r.id, r.thorough.error || r.thorough.score, r.deep.error || r.deep.score);
-    if (r.verdict==='error' || !r.deep.inputPreserved || !r.thorough.inputPreserved) process.exitCode = 1;
+function timing(key) {
+  const sorted = [...valid].sort((a,b)=>a[key].ms-b[key].ms);
+  if (!sorted.length) return null;
+  return {medianMs:median(sorted.map(r=>r[key].ms)),
+    p95Ms:sorted[Math.ceil(sorted.length*.95)-1][key].ms,
+    firstCleanMedianMs:median(sorted.map(r=>r[key].firstCleanMs).filter(Number.isFinite)),
+    slowest:sorted.at(-1).id};
+}
+const alerts = [];
+for (const {id, repeat, verdict, thorough:a, deep:b} of rows) {
+  const why = [];
+  if (verdict==='error') why.push(a.error || b.error);
+  else {
+    if (!a.inputPreserved || !b.inputPreserved) why.push('input');
+    if (verdict==='loss') why.push('score');
+    if (b.tier==='best_effort' && a.tier!=='best_effort') why.push('best_effort');
+    if (b.extraHarmonies>a.extraHarmonies) why.push('harmony');
+    if (b.rhythmWarnings>a.rhythmWarnings) why.push('rhythm');
+    if (b.music>a.music) why.push('musicality');
   }
+  if (why.length) alerts.push({id,repeat,why,thorough:a.score,deep:b.score});
+  if (verdict==='error' || why.includes('input')) process.exitCode = 1;
 }
+const aggregate = list => Object.fromEntries(['win','tie','same','loss','error'].map(v=>[v,list.filter(r=>r.verdict===v).length]));
+const stats = {pairs:rows.length, cases:new Set(rows.map(r=>r.id)).size, clock, results:aggregate(rows),
+  thorough:timing('thorough'), deep:timing('deep'), medianDeltaPercent:median(valid.filter(r=>r.thorough.ms>0)
+    .map(r=>100*(r.deep.ms/r.thorough.ms-1))), alerts:alerts.length};
+if (rows.length) {
+  const byVoices = Object.fromEntries([2,3,4,5].map(n=>[n,aggregate(rows.filter(r=>
+    VOICE_IDS.filter(i=>r.input.voiceRoles[i] && r.input.voiceRoles[i]!=='off').length===n))]));
+  writeFileSync(output+'.summary.json', JSON.stringify({...stats,coverage:coverage(rows),byVoices,details:alerts},null,2));
+}
+console.log(JSON.stringify(stats));

@@ -197,10 +197,15 @@ function decomposeChordStream(events) {
       groups.push({ onsetQ: ev.onsetQ, notes: [ev] });
     }
   }
-  const maxPoly = Math.max(...groups.map(g => g.notes.length));
-  if (maxPoly === 1) return [groups.map(g => g.notes[0])];
-
-  const k = maxPoly;
+  // MIDI often packs sustained bass and later melodic entries into one channel.
+  // Count simultaneously sounding notes, including earlier attacks still held.
+  let ends = [], k = 0;
+  for (const group of groups) {
+    ends = ends.filter(t=>t > group.onsetQ + 1e-5);
+    for (const note of group.notes) ends.push(note.onsetQ + note.durQ);
+    k = Math.max(k,ends.length);
+  }
+  if (k === 1) return [groups.map(g => g.notes[0])];
   const tracks = Array.from({ length: k }, () => ({ lastEndQ: -1, lastPitch: null, notes: [] }));
 
   for (const group of groups) {
@@ -230,7 +235,7 @@ function decomposeChordStream(events) {
     const unIdx = [];
     for (let i = 0; i < rem.length; i++) if (matched[i] < 0) unIdx.push(i);
     const availTracks = [];
-    for (let t = 0; t < k; t++) if (!usedTrack[t]) availTracks.push(t);
+    for (let t = 0; t < k; t++) if (!usedTrack[t] && tracks[t].lastEndQ <= group.onsetQ + 1e-5) availTracks.push(t);
 
     if (unIdx.length > 0) {
       let bestAssign = null;
@@ -252,7 +257,12 @@ function decomposeChordStream(events) {
           // Prefer top-to-bottom slot ordering (no artificial voice swap)
           let stepCost = tIdx * 0.01;
           for (let prev = 0; prev < pos; prev++) {
-            if (cur[prev] > tIdx) stepCost += 40; // crossing penalty against upper note in same chord
+            // A bass may have entered first. Track index alone is not voice order.
+            const higher = tracks[cur[prev]].lastPitch;
+            const lower = tracks[tIdx].lastPitch;
+            if (higher != null && lower != null) {
+              if (higher < lower) stepCost += 4;
+            } else if (cur[prev] > tIdx) stepCost += 2;
           }
           if (tracks[tIdx].lastPitch != null) {
             stepCost += Math.abs(note.pitch - tracks[tIdx].lastPitch);
@@ -265,7 +275,9 @@ function decomposeChordStream(events) {
           taken[j] = false;
         }
       };
-      search(0, 0);
+      // Avoid factorial work before the track picker for dense chordal files.
+      if (availTracks.length <= 5) search(0, 0);
+      else bestAssign = availTracks.slice(0,unIdx.length);
       if (bestAssign) {
         bestAssign.forEach((tIdx, pos) => { matched[unIdx[pos]] = tIdx; });
       }
@@ -602,6 +614,7 @@ export function assembleImport({rawStreams, meterId, maxBarCount, barLengths, ke
   const tracksRaw = [];
   for (const stream of rawStreams.values()) {
     const subStreams = decomposeChordStream(stream.events);
+    if (subStreams.length>1) notices.add(stream.partName+' · '+subStreams.length+' Stimmen aus einer Spur abgeleitet. Bitte Stimmverlauf prüfen.');
     subStreams.forEach((notes, subIdx) => {
       if (!notes.length) return;
       const meanPitch = notes.reduce((s, n) => s + n.pitch, 0) / notes.length;
@@ -708,7 +721,7 @@ export function assembleImport({rawStreams, meterId, maxBarCount, barLengths, ke
   const namedCf = candidates.filter(c=>['melody','cantus'].includes(c.role));
   const possible = namedCf.length ? namedCf : candidates.filter(c=>!c.role && whole(c.tr));
   const cantusIdx = possible.length===1 ? possible[0].i : -1;
-  const uncertain = explicitRoles.includes(null) || namedCf.length>1 || !keyHint.mode ||
+  const uncertain = selectedTracks.some(t=>t.subIdx>0) || explicitRoles.includes(null) || namedCf.length>1 || !keyHint.mode ||
     (cantusIdx>=0 && explicitRoles[cantusIdx]==='cantus' && !whole(quantizedBySlot[cantusIdx]));
   const allNotes = quantizedBySlot.flatMap(tr => tr.qNotes);
   const refTr = quantizedBySlot[cantusIdx] ?? quantizedBySlot[0];
@@ -729,6 +742,10 @@ export function assembleImport({rawStreams, meterId, maxBarCount, barLengths, ke
   const byTime = new Map();
   for (const c of chordEvents) {
     const step = c.mIdx * barSteps + c.onsetQ * grid + (c.mIdx ? 0 : start);
+    if (!Number.isInteger(step) || step<start || step>=end) {
+      notices.add('Takt '+(c.mIdx+1)+' · Akkord außerhalb des Achtelrasters oder der Partitur ausgelassen.');
+      continue;
+    }
     const rootDeg = keyCtx.baseScalePcs.findIndex(pc=>pc===c.rootPc);
     const degree = rootDeg>=0 ? rootDeg : spellPitch(60+c.rootPc,keyCtx).letterIdx;
     const chord = makeChord(keyCtx,rootDeg>=0 ? degree : (degree-keyCtx.tonicLetterIdx+7)%7,c.quality,c.inversion,c.rootPc);

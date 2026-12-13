@@ -114,7 +114,7 @@ function sourceText(body) {
   return box;
 }
 
-export function initRuleMenu(onChange, saveFile) {
+export function initRuleMenu(onChange, saveFile, getReference = () => null) {
   const dialog=document.getElementById('ruleDialog');
   let custom={}, active=false;
   try {
@@ -141,9 +141,22 @@ export function initRuleMenu(onChange, saveFile) {
     filters.append(search);
     const colors=[['red',tr('Rot','Red')],['yellow',tr('Gelb','Yellow')],['green',tr('Grün','Green')]];
     const all=['',tr('Alle','All')];
+    const counts = new Map();
+    for (const v of getReference()?.violations || []) {
+      const id = v.ruleId || v.code;
+      counts.set(id, (counts.get(id) || 0) + 1);
+    }
+    const showHits = element('input');
+    showHits.type = 'checkbox';
+    const onlyHits = element('label');
+    onlyHits.append(showHits,tr(' Nur Befunde im Satz',' Only issues in score'));
     const color=choice(filters,tr('Stufe','Level'),[all,...colors,['changed',tr('Geändert','Changed')]],'');
     const species=choice(filters,tr('Spezies','Species'),[all,...[1,2,3,4,5].map(n=>[n,n])],'');
     const voices=choice(filters,tr('Stimmen','Voices'),[all,...[2,3,4,5].map(n=>[n,n])],'');
+    if (getReference()) {
+      filters.append(onlyHits);
+      showHits.onchange=render;
+    }
     const profile=choice(controls,tr('Profil','Profile'),[['0',tr('Standard','Default')],['1',tr('Persönlich','Custom')]],Number(active));
     const input=element('input');
     input.type='file'; input.accept='.json'; input.hidden=true;
@@ -178,6 +191,9 @@ export function initRuleMenu(onChange, saveFile) {
       const caption=element('div',name);
       const original=element('small',tr('Standard','Default')+' · '+colors.find(([c])=>c===rule.severity)[1]+' · '+rule.cost);
       caption.append(original);
+      const impact = element('small');
+      const count = counts.get(rule.id);
+      if (count) caption.append(impact);
       row.append(caption);
       const level=choice(row,tr('Stufe','Level'),colors,rule.severity);
       const range=element('input'),number=element('input');
@@ -189,6 +205,7 @@ export function initRuleMenu(onChange, saveFile) {
       function sync() {
         const value=current()[rule.id] || rule;
         range.value=number.value=value.cost;
+        if (count) impact.textContent=tr('Im Satz','In score')+' · '+count+' × '+value.cost+' = '+(count*value.cost)+' '+tr('Punkte','points');
         level.value=value.severity;
         row.className='score-fields weight-control severity-'+value.severity;
         row.dataset.changed=String(!!custom[rule.id]);
@@ -224,8 +241,9 @@ export function initRuleMenu(onChange, saveFile) {
         if (species.value && !new RegExp('(?:species |sp|spezies )'+species.value+'\\b').test(text)) continue;
         const n=Number(voices.value);
         if (n && !new RegExp('(?:'+n+'|'+['','','two','three','four','five'][n]+')[- ](?:voices?|parts?|stimm)').test(text)) continue;
-        const shown=rules.filter(r=>!color.value || (color.value==='changed' ? custom[r.id] : (current()[r.id]||r).severity===color.value));
-        if (color.value && !shown.length) continue;
+        const relevant = showHits.checked ? rules.filter(r=>counts.has(r.id)) : rules;
+        const shown=relevant.filter(r=>!color.value || (color.value==='changed' ? custom[r.id] : (current()[r.id]||r).severity===color.value));
+        if ((color.value || showHits.checked) && !shown.length) continue;
         if (chapter!==section.chapter) {
           chapter=section.chapter;
           list.append(element('h3',chapter[lang==='de'?1:2]));
@@ -238,7 +256,7 @@ export function initRuleMenu(onChange, saveFile) {
         source.append(element('summary',tr('Originaltext und Ausnahmen (Englisch)','Source and exceptions')));
         source.ontoggle=()=>{ if (source.open && source.children.length===1) source.append(sourceText(body)); };
         item.append(source);
-        item.open=!!query || !!color.value || !!target && shown.some(r=>r.id===target.id);
+        item.open=showHits.checked || !!query || !!color.value || !!target && shown.some(r=>r.id===target.id);
         list.append(item);
       }
       if (!list.childElementCount) list.append(element('p',tr('Keine Treffer','No matches')));

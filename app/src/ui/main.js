@@ -112,7 +112,7 @@ export function initApp() {
     if (isSolving) cancelSolve();
     showReference=false;
     refreshProfile();
-  },triggerDownload);
+  },triggerDownload,()=>lastResult?.reference);
   document.getElementById('referenceBtn').onclick = () => {
     if (Object.keys(ruleMenu.current()).length) { showReference=!showReference; refreshProfile(); }
     else ruleMenu.open();
@@ -1211,9 +1211,11 @@ function refreshLocalizedResult(data) {
   const inputWarnings = validation.inputWarnings ?? [];
   const summary = [
     label,
-    `${validation.redCount} ${t('summaryRed')}`,
-    `${validation.yellowCount} ${t('summaryYellow')}`,
-    `${validation.greenCount} ${t('summaryGreen')}`,
+    ...['red','yellow','green'].map((level,i)=>{
+      const count = validation[level+'Count'];
+      const points = custom && count ? ' ('+validation[level+'Cost']+' '+uiText('Pkt.','pts')+')' : '';
+      return count+' '+t(['summaryRed','summaryYellow','summaryGreen'][i])+points;
+    }),
   ];
   if (exceptions.length) summary.push(`${exceptions.length} ${t(exceptions.length === 1 ? 'extraHarmonySingular' : 'extraHarmonyPlural')}`);
   if (inputWarnings.length) summary.push(`${inputWarnings.length} ${t(inputWarnings.length === 1 ? 'inputWarningSingular' : 'inputWarningPlural')}`);

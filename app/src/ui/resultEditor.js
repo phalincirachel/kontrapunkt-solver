@@ -2,6 +2,8 @@
  * Interactive Live Score Editor for Solved / Imported Counterpoint Results (Task 11)
  * Reuses shared marquee selection & clipboard from staffInteraction.js and draft helpers from melodyDraft.js.
  */
+import { defaultKeySigAlter } from '../io/musicxml.js';
+import { assertLocks, intersects, lockWindow, toggleLock } from '../theory/locks.js';
 import { buildKeyContext, spellPitch } from '../theory/key.js';
 import { barStepsFor, timeBounds, shortBars, barLabel, resolveMeter } from '../theory/meter.js';
 import { buildPiece } from '../theory/score.js';
@@ -32,8 +34,8 @@ export function applyVoiceNotesToPiece(piece, voiceId, nextNotes, editedMeasures
 }
 
 // Never spread an editor result: that would invoke every download getter.
-function extrasMetadata({revision, imported, uncertain, notices, elapsedMs, cantusTranspositionSemitones}) {
-  return {revision,imported,uncertain,notices,elapsedMs,cantusTranspositionSemitones};
+function extrasMetadata({locks,revision, imported, uncertain, notices, elapsedMs, cantusTranspositionSemitones}) {
+  return {locks,revision,imported,uncertain,notices,elapsedMs,cantusTranspositionSemitones};
 }
 
 function applyVoiceDraftEighthNotes(resultData, voiceId, draftNotes, editedMeasures, bpm) {
@@ -97,6 +99,7 @@ export function initResultEditor({
   onApplyResult,
   onTogglePlay,
 }) {
+  const lockButton=document.getElementById('selectionLock');
   const modeToggle = toolbar.querySelector('[data-se-action="mode"]');
   const durations = [...toolbar.querySelectorAll('[data-se-note-value]')];
   const accidentals = [...toolbar.querySelectorAll('[data-se-accidental]')];
@@ -199,17 +202,45 @@ export function initResultEditor({
     alter = spellPitch(note.pitch, draft.keyCtx).alter;
   }
 
+  function selectionLock() {
+    const draft=getPieceDraft();
+    if (!draft) return null;
+    const span=effectiveRange();
+    if (!span) return null;
+    const bounds=timeBounds(draft);
+    return lockWindow(draft,activeVoiceId,Math.max(span[0],bounds.start),Math.min(span[1],bounds.end));
+  }
+
+  lockButton.onclick=()=>act(()=>{
+    const cur=getResult(), span=selectionLock();
+    if (!cur || !span) return;
+    const next=reviseScore(cur,{},getBpm());
+    next.locks=toggleLock(cur.locks,span);
+    past.push({data:cur,voiceId:activeVoiceId,step,selStart,selEnd,selAnchor});
+    if (past.length>80) past.shift();
+    future.length=0;
+    errorMsg='';
+    onApplyResult(next);
+    paint();
+  });
+
   function paint() {
     const scoreView = getScoreView();
     const res = getResult();
     const playing = isPlaying();
+    const span=selectionLock();
+    const locked=span && res.locks.some(l=>intersects(l,span));
+    lockButton.disabled=playing || !span;
+    lockButton.setAttribute('aria-pressed',String(!!locked));
+    lockButton.textContent=(getLang()==='de' ? (locked?'Fixierung lösen':'Auswahl fixieren') :
+      (locked?'Unlock selection':'Lock selection'))+(res?.locks?.length?' · '+res.locks.length:'');
     container.dataset.playing = playing ? 'true' : 'false';
     container.dataset.mode = activeVoiceId != null && !playing ? mode : '';
 
     const isSelect = mode === 'select';
     if (modeToggle) {
       modeToggle.innerHTML = isSelect ? PENCIL_ICON_SVG : HAND_ICON_SVG;
-      modeToggle.setAttribute('aria-pressed', String(isSelect));
+      modeToggle.setAttribute('aria-pressed', String(!isSelect));
       const lbl = isSelect ? t('modeToWrite') : t('modeToSelect');
       modeToggle.setAttribute('aria-label', lbl);
       modeToggle.setAttribute('title', lbl);
@@ -261,6 +292,8 @@ export function initResultEditor({
       }
     }
 
+    if (readout && mode==='write' && !errorMsg)
+      readout.textContent=(getLang()==='de'?'Schreibmodus':'Write mode')+' · '+readout.textContent;
     durations.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.seNoteValue === value)));
     accidentals.forEach(btn => btn.setAttribute('aria-pressed', String(Number(btn.dataset.seAccidental) === alter)));
     dotBtn.disabled = !supportsDot(value);
@@ -295,6 +328,7 @@ export function initResultEditor({
     const curResult = getResult();
     if (!curResult) return;
     const nextData = applyVoiceDraftEighthNotes(curResult, activeVoiceId, nextDraft.notes, affectedMeasures, getBpm());
+    assertLocks(curResult.piece,nextData.piece,curResult.locks);
     past.push({ data: curResult, voiceId: activeVoiceId, step, selStart, selEnd, selAnchor });
     if (past.length > 80) past.shift();
     future.length = 0;
@@ -460,7 +494,7 @@ export function initResultEditor({
       const svg = activeDragSvg || event.target?.closest?.('svg') || sv.getSystems()[0]?.svg;
       const pt1 = clientToSvgPoint(svg, event.clientX, event.clientY);
       const hit = sv.hitTest(svg, pt1);
-      const targetVoice = activeVoiceId ?? hit?.voiceId;
+      const targetVoice = sv.hitTest(svg,{x:rect.x1,y:rect.y1})?.voiceId ?? hit?.voiceId;
       if (targetVoice == null) return;
       const pieceGrid = res.piece.stepsPerQuarter ?? 1;
       const scale = EDITOR_QUARTER / pieceGrid;
@@ -484,7 +518,8 @@ export function initResultEditor({
       const sv = getScoreView();
       const res = getResult();
       if (!sv || !res?.piece) return;
-      const svg = event.target?.closest?.('svg');
+      // Pointer capture retargets pointerup to the enclosing div.
+      const svg = activeDragSvg ?? event.target?.closest?.('svg');
       if (!svg) return;
       const pt = clientToSvgPoint(svg, event.clientX, event.clientY);
       const hit = sv.hitTest(svg, pt);
@@ -506,8 +541,10 @@ export function initResultEditor({
         const clickedNote = hit.hitNote ? noteAtStep(draft.notes, hit.measure * bar + hit.hitNote.step * scale) : noteAtStep(draft.notes, edStep);
 
         if (mode === 'select') {
-          const spanStart = clickedNote ? clickedNote.startStep : hit.measure * bar;
-          const spanEnd = clickedNote ? endStep(clickedNote) : (hit.measure + 1) * bar;
+          const prev=draft.notes.findLast(n=>endStep(n)<=edStep);
+          const spanStart=clickedNote?.startStep ?? Math.max(timeBounds(draft).start,hit.measure*bar,prev?endStep(prev):0);
+          const spanEnd = clickedNote ? endStep(clickedNote) : Math.min(timeBounds(draft).end,(hit.measure+1)*bar,
+            draft.notes.find(n=>n.startStep>edStep)?.startStep ?? Infinity);
           if (event.shiftKey && selAnchor != null) {
             const anchorEnd = hasRange() ? selEnd : selAnchor + bar;
             setRange(Math.min(selAnchor, spanStart), Math.max(anchorEnd, spanEnd), selAnchor);
@@ -520,7 +557,12 @@ export function initResultEditor({
           clearRange();
           openDrawerFor(hit.voiceId, edStep);
           container.focus({ preventScroll: true });
-          if (!hit.hitNote) writePitch(noteAtPosition(hit.position, alter));
+          const previous=clickedNote && (clickedNote.spelling ?? spellPitch(clickedNote.pitch,draft.keyCtx));
+          const accidental=previous && staffPosition(previous)===hit.position ? previous.alter :
+            defaultKeySigAlter((hit.position%7+7)%7,draft.keyCtx.fifths);
+          const target=noteAtPosition(hit.position,accidental);
+          if (!clickedNote || clickedNote.pitch!==target.pitch || staffPosition(previous)!==hit.position)
+            writePitch(target,false);
         }
       });
     },
@@ -714,6 +756,8 @@ export function initResultEditor({
       container.focus({preventScroll:true});
     },
     commitResult(nextData) {
+      assertLocks(getResult().piece,nextData.piece,getResult().locks);
+      errorMsg='';
       if (activeVoiceId==null) openDrawerFor(getResult().piece.activeVoiceIds[0],0);
       past.push({data:getResult(), voiceId:activeVoiceId, step, selStart, selEnd, selAnchor});
       if (past.length>80) past.shift();

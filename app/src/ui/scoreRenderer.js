@@ -1,3 +1,4 @@
+import { lockSteps } from '../theory/locks.js';
 import { barStepsFor, timeBounds, barLabel } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
 import { defaultKeySigAlter, sliceVoiceIntoMeasures } from '../io/musicxml.js';
@@ -72,7 +73,7 @@ function moveCursor(cursor, x) {
   cursor.removeAttribute('visibility');
 }
 
-export function renderScore(container, piece, validation, onSelectIssue = null, preview = null, openRule = null, editChord = null) {
+export function renderScore(container, piece, validation, onSelectIssue = null, preview = null, openRule = null, editChord = null, locks = []) {
   if (!preview) closeIssuePopup();
   const marker = (node, list) => bindIssueMarker(node, piece, list, onSelectIssue, openRule);
   const { StaveTie, StaveConnector, Barline, Voice } = globalThis.Vex.Flow;
@@ -264,7 +265,12 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
         locations[step] = { x: beatX, system, focus, origin, playback };
         const harmony = harmonies.get(step);
         if (harmony) {
-          const label = svgElement('text',{x:beatX+6,y:baseBottomY-4,class:'score-harmony'},harmony);
+          const locked=locks.some(l=>{
+            if (l.voice!=='chord') return false;
+            const [a,b]=lockSteps(piece,l);
+            return step>=a && step<b;
+          });
+          const label = svgElement('text',{x:beatX+6,y:baseBottomY-4,class:'score-harmony'},(locked?'▣ ':'')+harmony);
           if (editChord) {
             label.setAttribute('role','button');
             label.setAttribute('tabindex','0');
@@ -386,6 +392,17 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   }
 
   const systemGeomList = preview ? [] : previewSystems;
+  for (const lock of locks) {
+    if (lock.voice==='chord') continue;
+    const [a,b]=lockSteps(piece,lock);
+    for (const cell of getCellsForVoice(lock.voice)) {
+      const first=cell.measure*barSteps;
+      if (first>=b || first+barSteps<=a) continue;
+      const left=cell.stepX[Math.max(0,Math.floor(a-first))] ?? cell.left;
+      const right=cell.stepX[Math.ceil(b-first)] ?? cell.right;
+      cell.svg.append(svgElement('rect',{x:left,y:cell.baseline+9,width:Math.max(8,right-left-3),height:4,rx:2,class:'score-lock'}));
+    }
+  }
 
   function hitTest(svg, pt) {
     const sys = systemGeomList.find(s => s.svg === svg);

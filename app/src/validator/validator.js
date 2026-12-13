@@ -10,6 +10,7 @@
  *  - 'yellow' = Not recommended / Medium Priority (Artinfuser Yellow) -> Minimized heavily
  *  - 'green'  = Style & Polyphonic Quality (Artinfuser Green) -> Aesthetic optimization
  */
+import { harmonicLeapException } from '../theory/barLeap.js';
 import { VOCAL_RANGES, getVoiceRegister, VOICE_NAMES_DE } from '../theory/constants.js';
 import { resolveMeter } from '../theory/meter.js';
 import { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
@@ -62,6 +63,7 @@ export const ARTINFUSER_RULES = Object.freeze({
   Y68_SP5_LENGTH: { sec: '§68/§69',   severity: 'yellow', cost: 260, title: 'Unübliche Notenlängen in Doppelwechselnote oder Cambiata' },
   Y24_STEPS:      { sec: '§24',       severity: 'yellow', cost: 220, title: 'Übermäßig lange Stufenkette in einer Richtung' },
   Y25_LEAPS:      { sec: '§25/§27',   severity: 'yellow', cost: 300, title: 'Sprungdichte, fehlende Quint-Kompensation, Sprunghäufung oder gleichgerichtete Sprünge' },
+  Y26_BASS_ENTRY: { sec: '§26', severity: 'yellow', cost: 200, title: 'Erster Basssprung über den Taktstrich' },
   Y26_BAR_LEAP:   { sec: '§26',       severity: 'yellow', cost: 200, title: 'Unvorbereiteter Sprung über den Taktstrich' },
   Y28_TRITONE_LEN:{ sec: '§28C',      severity: 'yellow', cost: 300, title: 'Melodischer Tritonus mit verlängerter oder wiederholter Zielnote ohne Auflösung' },
   Y31_SP1_REPEAT: { sec: '§31',       severity: 'yellow', cost: 220, title: 'Tonwiederholung in Spezies 1 oder Antizipation' },
@@ -91,6 +93,8 @@ export const ARTINFUSER_RULES = Object.freeze({
   G32_MOTIF_SP3:  { sec: '§32Aa',     severity: 'green',  cost: 26,  title: 'Unmittelbare 2-Ton-Motivwiederholung in Spezies 3' },
   G37_SIMILAR:    { sec: '§37-§39',   severity: 'green',  cost: 18,  title: 'Gerade Bewegung der Außenstimmen (Gegen-/Seitenbewegung bevorzugt)' },
   G50_CROSSING:   { sec: '§50',       severity: 'green',  cost: 35,  title: 'Kurze Stimmkreuzung benachbarter Stimmen' },
+  G57_ENTRY:      { sec: '§57A', severity: 'green', cost: 30, title: 'Einsatz mit der Terz ohne Synkope' },
+  G57_END:        { sec: '§57A', severity: 'green', cost: 30, title: 'Schluss einer Außenstimme auf Terz oder Quinte' },
   G57_MOD_SEQ:    { sec: '§57',       severity: 'green',  cost: 30,  title: 'Akkordfolge mit Modulationswirkung' },
   G58_FULL_TRIAD: { sec: '§58',       severity: 'green',  cost: 30,  title: 'Dreiklang ohne alle 3 Akkordtöne (Grundton, Terz, Quinte empfohlen)' },
 });
@@ -643,7 +647,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
           const isIII = pc1 === hFirst.chord.thirdPc;
           if (!isIorV && !(first.crossesBarline && isIII)) {
             if (isIII) {
-              addV('Y57_MOD_CAD', first.startStep, `${VOICE_NAMES_DE[vId]}: Beginn mit Terz statt Grundton/Quinte nur im Ausnahmefall (§57A Fn. 38).`, [vId]);
+              addV('G57_ENTRY', first.startStep, `${VOICE_NAMES_DE[vId]}: Beginn mit Terz statt Grundton/Quinte nur im Ausnahmefall (§57A Fn. 38).`, [vId]);
             }
           }
         }
@@ -651,7 +655,8 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
         // §57Ab Outer voices should end on degree I
         if (complete && (vId === topVoiceId || vId === botVoiceId)) {
           if (mod12(last.pitch) !== keyCtx.root) {
-            addV('Y57_MOD_CAD', last.startStep, `${VOICE_NAMES_DE[vId]} (Außenstimme): sollte auf dem Grundton schließen (§57A).`, [vId]);
+            addV(['thirdPc','fifthPc'].some(pc=>mod12(last.pitch)===harmonyAtStep[last.startStep]?.chord[pc])
+              ? 'G57_END' : 'Y57_MOD_CAD', last.startStep, `${VOICE_NAMES_DE[vId]} (Außenstimme): sollte auf dem Grundton schließen (§57A).`, [vId]);
           }
         }
       }
@@ -785,12 +790,15 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       if (isLeap && (b.startStep % barSteps === 0) && a.endStep === b.startStep) {
         const hA = harmonyAtStep[b.startStep - 1];
         const hB = harmonyAtStep[b.startStep];
-        const sameRoot = hA && hB && hA.chord.rootPc === hB.chord.rootPc;
+        const exempt = harmonicLeapException(hA?.chord,hB?.chord);
         const prevDir = i > 0 ? Math.sign(notes[i].pitch - notes[i - 1].pitch) : 0;
         const currDir = Math.sign(b.pitch - a.pitch);
         const preparedOpposite = prevDir !== 0 && prevDir === -currDir;
-        if (!sameRoot && !preparedOpposite) {
-          addV('Y26_BAR_LEAP', b.startStep, `${vName}: unvorbereiteter Sprung über den Taktstrich (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId]);
+        if (!exempt && !preparedOpposite) {
+          const openingBass = i === 0 && vId === activeVoiceIds.at(-1);
+          const why = openingBass ? 'erster Sprung über den Taktstrich ohne vorausgehende Gegenbewegung' : 'unvorbereiteter Sprung über den Taktstrich';
+          addV(openingBass ? 'Y26_BASS_ENTRY' : 'Y26_BAR_LEAP', b.startStep,
+            `${vName}: ${why} (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId], null, a.startStep);
         }
       }
 
@@ -1298,16 +1306,13 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       }
     }
 
-    // §32 Melodic climax repeated in a single part (Yellow in highest voice, Green in inner/lower voices)
-    if (notes.length >= 5) {
+    // §32: green even in the upper voice. The cantus is explicitly exempt.
+    if (role !== 'cantus' && notes.length >= 5) {
       const maxP = Math.max(...notes.map(x => x.pitch));
-      const climaxHits = notes.filter(x => x.pitch === maxP);
-      if (climaxHits.length > 1) {
-        if (vId === activeVoiceIds[0]) {
-          addV('Y32_MELODY', climaxHits[1].startStep, `${vName}: melodischer Hochpunkt ${pitchName(maxP, keyCtx)} mehrfach erreicht (§32).`, [vId], 'climax');
-        } else {
-          addV('G32_CLIMAX', climaxHits[1].startStep, `${vName}: melodischer Hochpunkt ${pitchName(maxP, keyCtx)} mehrfach erreicht (§32).`, [vId]);
-        }
+      const hits = notes.filter(x => x.pitch === maxP);
+      if (hits.length > 1) {
+        addV('G32_CLIMAX', hits[1].startStep, `${vName}: melodischer Hochpunkt ${pitchName(maxP, keyCtx)} mehrfach erreicht (§32).`, [vId],
+          vId === activeVoiceIds[0] ? 'top' : 'other', hits[0].startStep);
       }
     }
   }

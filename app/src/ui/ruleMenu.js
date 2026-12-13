@@ -90,6 +90,19 @@ const catalog = RULE_SOURCE.map((entry,i)=>({
   ...entry, de:summaries[i], chapter:chapters.filter(([first])=>first<=entry.number).at(-1),
   rules:PROFILE_RULES.filter(rule=>sections(rule.sec).has(entry.number)),
 }));
+// Explanations for the distinctions that are easy to miss in a single warning.
+const examples = {
+  25: ['C–G–F. Das F führt nach der Quinte sofort zurück. Der weitere schrittweise Ausgleich wird getrennt beurteilt.',
+    'C–G–F reverses immediately after the fifth. Longer-term stepwise recovery is assessed separately.'],
+  26: ['C | G im Bass. Ohne Vorgängerton fehlt die Vorbereitung. D–C | G hat die Gegenbewegung. Gleicher Akkordgrundton befreit vom Hinweis, außer bei I oder I⁶ nach I⁶₄. Zwischen I⁶₄ und V ist der Sprung erlaubt.',
+    'C | G in the bass has no preceding preparation. D–C | G reverses direction. The same chord root exempts the leap except I or I⁶ to I⁶₄. A leap between I⁶₄ and V is allowed.'],
+  32: ['C–E–D–E–C erreicht denselben Hochpunkt zweimal. Das zählt auch in der Oberstimme als grüner Hinweis. Ein Cantus ist davon ausgenommen.',
+    'C–E–D–E–C reaches the same peak twice. This is green even in the top voice. A cantus is exempt.'],
+  57: ['In C-Dur ist ein erstes E über der Tonika bei synkopiertem Einsatz möglich. Ohne Synkope ist es eine Ausnahme. Eine vorzeitige V–I-Kadenz wird unabhängig davon bewertet.',
+    'In C major, an opening E over the tonic is allowed with syncopation. Without it this is an exception. Premature V–I cadences are assessed separately.'],
+  67: ['Eine Halbe D ab Schlag 3 kann auf Schlag 4 mit einem neuen C eine Sekunde bilden. Entscheidend sind beide Stimmen, ihre Bewegung und die Art der Töne. Zwei gleichzeitig harmoniefremde Töne sind für sich kein pauschales Verbot.',
+    'A half-note D from beat 3 can form a second with a new C on beat 4. Both voices, their motion and note types matter. Concurrent non-chord notes alone do not imply a violation.'],
+};
 function sourceText(body) {
   const box = element('div',null,'source-text');
   let table;
@@ -236,7 +249,7 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
       const num=/^§?\d+$/.test(query) ? Number(query.replace('§','')) : 0;
       for (const section of catalog) {
         const {number,title,body,de,rules}=section;
-        const text=[title,body,de,...rules.map(r=>r.title)].join(' ').toLowerCase();
+        const text=[title,body,de,...(examples[number]??[]),...rules.flatMap(r=>[r.title,r.en??''])].join(' ').toLowerCase();
         if (num ? number!==num : !text.includes(query)) continue;
         if (species.value && !new RegExp('(?:species |sp|spezies )'+species.value+'\\b').test(text)) continue;
         const n=Number(voices.value);
@@ -250,6 +263,7 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
         }
         const item=element('details');
         item.append(element('summary','§'+number+' · '+(lang==='de'?de:title)));
+        if (examples[number]) item.append(element('p',examples[number][lang==='de'?0:1],'muted'));
         if (!rules.length) item.append(element('p',tr('Kein eigener Regler für diesen Abschnitt.','No separate control for this section.'),'muted'));
         for (const r of shown) item.append(control(r));
         const source=element('details',null,'source');

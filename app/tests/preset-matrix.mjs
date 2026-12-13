@@ -1,3 +1,4 @@
+import { auditRepair } from './repair-audit.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -32,7 +33,7 @@ for (const cantus of presets) {
     // Stable time budgets make the legacy comparison independent of CPU load.
     Date.now = () => simulatedTime++;
     try {
-      result = await solveCounterpoint({
+      result = await solveCounterpoint({onRepair:auditRepair,
         cantusPitches: cantus.pitches, voiceRoles: ensemble.roles,
         mode: cantus.suggestedMode, effort: 'standard',
       });

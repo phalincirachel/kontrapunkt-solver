@@ -317,6 +317,13 @@
     .part-pair { background:var(--subtle); padding:7px; border-radius:6px; max-width:100% }
     dialog button, #scoreAssignments button { margin:4px 6px 4px 0 }
     #scoreAssignments { margin:10px 0 }
+    .score-lock { fill:#087f78; pointer-events:none }
+    #scoreRepair { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; padding:.35rem 0 }
+    #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
+    #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
+    #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
+    #repairStatus { font-size:.84rem; overflow-wrap:anywhere }
+    #selectionLock[aria-pressed=true] { border-color:#087f78; color:#087f78 }
     #chordHint { margin:5px 0; font-size:.8rem }
     #ruleMenuBtn { margin-left:auto }
     #ruleDialog { width:min(940px,96vw); padding-top:0; overscroll-behavior:contain }
@@ -605,6 +612,13 @@
           </div>
         </div>
       </div>
+      <div id="scoreRepair">
+        <button type="button" class="btn-sm" id="selectionLock">Lock selection</button>
+        <button type="button" class="btn-sm" id="repairBtn">Improve score</button>
+        <output id="repairStatus" aria-live="polite"></output>
+      </div>
+      <details id="scoreLocks" hidden></details>
+      <details id="textureReview" hidden></details>
       <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Playback voice toggles"></div>
       <div class="notation-paper" id="scoreContainer" tabindex="0"></div>
       <h3 class="rule-heading" id="ruleHeading">Rule check</h3>

@@ -12,6 +12,7 @@ import { VOCAL_RANGES, isAdjacentUpperPair } from '../theory/constants.js';
 import { barStepsFor } from '../theory/meter.js';
 import { analyzeInterval, mod12 } from '../theory/key.js';
 import { isChordToneAtStep } from '../validator/nct.js';
+import { overlapCost } from './texture.js';
 import { pitchRegisterCost } from './entryPlan.js';
 
 export const GREEN_COST_WEIGHT = 14;
@@ -375,6 +376,9 @@ export function computeMusicalityPenalty(piece, validation) {
           }
           // Two simultaneous non-chord tones grinding in a dissonance (2nd, 7th, 9th, tritone)
           const suspension = (aIsNct && a.info.type === 'suspension') || (bIsNct && b.info.type === 'suspension');
+          if (aIsNct && bIsNct && activeVoiceIds.length >= 3 && (a.st.isOnset || b.st.isOnset || a.info.susStep===s || b.info.susStep===s)) {
+            pen += overlapCost(a,b,s,quarter,semiMod,involvesBass);
+          }
           if (aIsNct && bIsNct && !suspension) {
             if (semiMod === 1 || semiMod === 2 || semiMod === 6 || semiMod === 10 || semiMod === 11) {
               pen += rawDist <= 2 ? 280 : 165;

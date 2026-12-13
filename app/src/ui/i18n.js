@@ -517,7 +517,8 @@ export const ARTINFUSER_RULES_EN = Object.freeze({
   Y68_SP5_LENGTH:  'Unusual note durations in double neighbor or cambiata',
   Y24_STEPS:       'Excessively long stepwise scalar run',
   Y25_LEAPS:       'High leap density, missing fifth compensation, or consecutive same-direction leaps',
-  Y26_BAR_LEAP:    'Unprepared leap across the barline',
+  Y26_BASS_ENTRY:  'Opening bass leap across the barline',
+    Y26_BAR_LEAP:    'Unprepared leap across the barline',
   Y28_TRITONE_LEN: 'Melodic tritone with prolonged or repeated target note without resolution',
   Y31_SP1_REPEAT:  'Note repetition in Species 1 or anticipation',
   Y32_MELODY:      'Melodic stagnation, motif repetition, pitch excess, or double climax',
@@ -546,7 +547,9 @@ export const ARTINFUSER_RULES_EN = Object.freeze({
   G32_MOTIF_SP3:   'Immediate 2-note motif repetition in Species 3',
   G37_SIMILAR:     'Similar motion of outer voices (contrary/oblique preferred)',
   G50_CROSSING:    'Brief voice crossing between adjacent voices',
-  G57_MOD_SEQ:     'Modulating chord progression',
+  G57_ENTRY:       'Entry on the third without syncopation',
+    G57_END:         'Outer voice ending on the third or fifth',
+    G57_MOD_SEQ:     'Modulating chord progression',
   G58_FULL_TRIAD:  'Triad missing full 3-voice chord tones (root, 3rd, 5th recommended)',
 });
 
@@ -634,6 +637,7 @@ const DIAGNOSTIC_RULES_EN = [
   [/übermäßiges\/vermindertes melodisches Intervall/g, 'augmented/diminished melodic interval'],
   [/verbotener Sprung/g, 'prohibited leap'],
   [/Oktavsprung vom\/zum Leitton verboten/g, 'octave leap from/to leading tone prohibited'],
+  [/erster Sprung über den Taktstrich ohne vorausgehende Gegenbewegung/g, 'opening leap across the barline without preceding contrary motion'],
   [/unvorbereiteter Sprung über den Taktstrich/g, 'unprepared leap across barline'],
   [/Leitton (\S+) löst sich nach Tonika nicht schrittweise aufwärts auf/g, 'leading tone $1 does not resolve stepwise upward to tonic'],
   [/unmittelbar neben VII♮ in Melodisch Moll/g, 'immediately adjacent to ♮7 in Melodic Minor'],

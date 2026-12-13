@@ -7,7 +7,7 @@ import { exportMidiBytes, exportMusicXML } from '../io/musicxml.js';
 export function checkedResult(piece, metadata = {}, bpm = 96, reference = validatePiece(piece)) {
   const validation = { ...reference, nctByVoice: Object.fromEntries(reference.nctMap) };
   return {
-    piece, validation, reference:validation,
+    piece, validation, reference:validation, locks:metadata.locks ?? [],
     revision: (metadata.revision ?? -1) + 1,
     imported: Boolean(metadata.imported), notices: metadata.notices ?? [],
     uncertain: Boolean(metadata.uncertain),

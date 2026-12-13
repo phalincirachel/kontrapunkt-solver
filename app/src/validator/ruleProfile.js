@@ -22,7 +22,10 @@ const variants = {
     ['frequency','32B','Fünf gleiche Töne unter neun','Five occurrences in nine notes'],
     ['tonic','32C','Häufung des Grundtons in einer Außenstimme','Frequent tonic in an outer voice'],
     ['stagnation','32D','Lange Folge im Terz- oder Quartrahmen','Extended passage within a third or fourth'],
-    ['climax','32','Mehrfacher Hochpunkt','Repeated climax'],
+    ],
+  G32_CLIMAX: [
+    ['top','32','Mehrfacher Hochpunkt der Oberstimme','Repeated climax in the upper voice'],
+    ['other','32','Mehrfacher Hochpunkt der übrigen Stimmen','Repeated climax in other voices'],
   ],
   R32_MOTIF_RED: [
     ['repeat','32A','Unmittelbare Wiederholung zweier Töne','Immediate two-note repeat'],
@@ -60,7 +63,15 @@ export function profileRule(issue) {
 export function normalizeProfile(raw) {
   if (!raw || typeof raw!=='object' || Array.isArray(raw)) throw new TypeError('Invalid profile');
   const profile = {};
-  for (const [id,value] of Object.entries(raw)) {
+  // Preserve settings exported before the upper-voice climax correction.
+  const settings = {...raw};
+  for (const [legacy,updated] of [['Y32_MELODY.climax','G32_CLIMAX.top'],['G32_CLIMAX','G32_CLIMAX.other']]) {
+    if (Object.hasOwn(settings,legacy)) {
+      if (!Object.hasOwn(settings,updated)) settings[updated]=settings[legacy];
+      delete settings[legacy];
+    }
+  }
+  for (const [id,value] of Object.entries(settings)) {
     const rule = index.get(id);
     if (!rule || !['red','yellow','green'].includes(value?.severity) || !Number.isInteger(value.cost) || value.cost<1 || value.cost>20000)
       throw new TypeError('Invalid rule setting · '+id);

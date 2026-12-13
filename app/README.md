@@ -41,6 +41,13 @@ Die JavaScript-Schnittstelle `solveCounterpoint` akzeptiert `fixedMelody: { meas
 
 MusicXML mit getrennten Stimmen enthält die meisten Informationen. Das Raster reicht bis zur Achtel. MIDI-Zeiten werden gerundet und die Anwendung meldet Abweichungen. Bei gemeinsam gespeicherten Stimmen ist die Aufteilung eine Schätzung. In ABC werden unter anderem einfache Einzelnoten, Pausen, Bindungen und getrennte Stimmen unterstützt. Komplexe ABC-Syntax und Taktwechsel sind nicht abgedeckt.
 
+## Einen Satz verbessern
+
+1. **Bearbeiten** öffnet die Werkzeuge. Mit **N** oder dem Stift wechselst du in den Schreibmodus. Klicke über oder unter dem Notenkopf auf die gewünschte Linie oder in den Zwischenraum. Der Ton behält Einsatz und Länge. Im selben System kannst du auch eine Pause mit einer Note füllen.
+2. Im Auswahlmodus kannst du eine Note oder Pause anklicken oder einen Abschnitt in einer Stimme aufziehen. **Auswahl fixieren** schützt Töne samt Schreibweise und Dauer sowie freie Stellen im Abschnitt. Eine Bindung schützt den gesamten klingenden Ton. Für parallele Quinten beide Stimmen getrennt fixieren. Türkise Striche zeigen den Schutz. Im Akkordfenster gibt es **Aktuellen Akkord fixieren**. Unter **Fixierungen** lassen sich einzelne Sperren lösen.
+3. **Satz verbessern** prüft Änderungen einzelner Töne, Tonpaare und Harmonien im aktiven Regelprofil. Die Aktion bewahrt Rhythmus, Vorgabestimme, manuelle Akkorde, Akkorde aus der Datei und geschützte Stellen. Sie kann Fehler neben einer gesperrten Stelle beheben, ohne den gesperrten Fehler zu verbergen. Der ganze Schritt ist rückgängig zu machen. Eine neue Generierung ersetzt die Partitur einschließlich der Sperren nach Rückfrage. Die Sperren gelten in dieser Bearbeitung und werden nicht als Teil der Notendatei exportiert.
+4. **Dissonanzen zusammen anhören** erscheint bei auffälligen Paaren. Ein Klick spielt die Passage ab einer Zählzeit vor der Stelle. Die Klanghinweise sind unabhängig von der Ampel. Die [Erläuterung zu Basssprüngen und Dissonanzen](../KLANGPRUEFUNG.md) beschreibt die Grenzen dieser Auswahl.
+
 ## Regeln einstellen
 
 Unter **Regeln** findest du alle 71 Abschnitte mit deutscher Kurzbeschreibung und englischem Original. **Nur Befunde im Satz** zeigt die betroffenen Prüfungen mit Anzahl und Punktwert. Manche Abschnitte beschreiben Grundlagen oder teilen sich eine Prüfung. Die verfügbaren Regler beziehen sich auf die automatisch erkannten Befunde.
@@ -54,6 +61,7 @@ Bei der Berechnung beeinflusst das persönliche Profil die Rangfolge vollständi
 ```bash
 cd app
 npm test            # Musiktheorie-, Validator- und 4-Stimmen-Integrationstests
+node tests/test-repair.mjs # Kurzer Test der Fixierungen, Regelprofile und Dissonanzen
 npm run test:presets # Alle Cantus-Vorlagen mit allen Besetzungen für Spezies 1–4
 npm run test:sp5     # Spezies 5 in verschiedenen Lagen und Modi
 npm run test:melody  # Floride Vorgaben in sieben Modi und wechselnder Besetzung
@@ -67,6 +75,19 @@ npm run bundle      # Aktualisiert standalone.html aus index.html + src/
 `npm run compare -- all 6 real .checks/vergleich.jsonl` rechnet die nächsten sechs Paare. Derselbe Befehl setzt die Messreihe fort. Mit Limit 0 wertest du nur vorhandene Ergebnisse aus. Für einen anderen Programmstand einen neuen Dateinamen wählen. Für Zeitmessungen die Läufe einzeln ohne parallele Rechenlast starten.
 
 Der Katalog enthält 336 Kombinationen der Vorlagen und 96 zusätzliche Fälle mit höchstens acht Takten. Die Datei mit der Endung `.summary.json` enthält den Vergleich der beiden Stufen, Laufzeiten, Zeit bis zum ersten Vorschlag ohne Rot, Abdeckung und auffällige Fälle. Die JSONL-Datei enthält Noten und Details für die musikalische Nachprüfung. Bei `fixed` wird die Uhr für interne Abbruchgrenzen simuliert. Die Zahlen eignen sich dann vor allem zum Vergleichen der Suchergebnisse.
+
+Für eine knappe Auswertung in PowerShell einen frischen Ordner verwenden. Die beiden Läufe schreiben nur die Kennzahlen vor und nach der automatischen Reparatur, keine Noten. Das Prüfskript meldet zusätzliche rote oder gelbe Befunde, höhere Gelbkosten, mehr oder schärfere Überlagerungen sowie fehlende Fälle. Die Prüfung deckt keine Hörurteile ab.
+
+```powershell
+$dir = ".checks/vergleich-$(Get-Date -Format yyyyMMdd-HHmmss)"
+New-Item -ItemType Directory -Force $dir | Out-Null
+$env:REPAIR_LOG = "$dir/benchmark.jsonl"
+npm.cmd run benchmark > "$dir/benchmark.log"
+$env:REPAIR_LOG = "$dir/presets.jsonl"
+npm.cmd run test:presets > "$dir/presets.log"
+Remove-Item Env:REPAIR_LOG
+node tests/repair-report.mjs $dir 190
+```
 
 ## Architektur-Überblick (`src/`)
 - `src/theory/` – Stimmumfänge & Register (§11), Modi (§4), diatonisch korrekte Notenschreibweise (inkl. Melodisch Moll VI#/VII#) und Akkordvorrat (§8).

@@ -13,7 +13,8 @@ import { importMusicXML } from '../io/musicxmlImport.js';
 import { initRuleMenu } from './ruleMenu.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { checkedResult } from '../theory/checkedScore.js';
-import { renderAssignments, openChordDialog, uiText } from './scoreControls.js';
+import { repairScore } from '../solver/repair.js';
+import { renderReview, renderAssignments, openChordDialog, uiText } from './scoreControls.js';
 import { exportMidiBytes } from '../io/musicxml.js';
 import { solveCounterpoint } from '../solver/solver.js';
 import { CounterpointAudioPlayer } from './audioPlayer.js';
@@ -65,6 +66,7 @@ let currentRunId = 0;
 let isSolving = false;
 let cancelMainThread = false;
 let lastResult = null;
+let playReview = null;
 let lastAdaptedRanges = VOCAL_RANGES;
 const customVocalRanges = {};
 let openRangeVoiceId = null;
@@ -537,6 +539,9 @@ export function initApp() {
     });
   }
   function canReplaceResult() {
+    if (lastResult?.locks.length) return confirm(uiText(
+      'Eine neue Partitur ersetzt den aktuellen Satz einschließlich aller Fixierungen. Zum Erhalten der Fixierungen „Satz verbessern“ verwenden. Trotzdem ersetzen?',
+      'A new score replaces the current score and all locks. Use “Improve score” to keep them. Replace anyway?'));
     return !lastResult?.revision || confirm(uiText('Die bearbeitete Partitur ersetzen?','Replace the edited score?'));
   }
   function clearFileResult() {
@@ -689,6 +694,11 @@ export function initApp() {
     resultEditor?.paint();
   };
 
+  playReview=step=>{
+    player.stop();
+    startResultPlayback(step);
+  };
+
   playBtn.addEventListener('click', () => {
     if (!lastResult) return;
     if (player.isPaused) {
@@ -759,6 +769,45 @@ export function initApp() {
     },
   });
 
+  const repairBtn=document.getElementById('repairBtn');
+  const repairStatus=document.getElementById('repairStatus');
+  let repairing=false, stopped=false;
+  repairBtn.onclick=async()=>{
+    if (repairing) { stopped=true; return; }
+    if (!lastResult || isSolving) return;
+    player.stop();
+    const cur=lastResult, profile=ruleMenu.current();
+    const settings=JSON.stringify(profile);
+    const stale=()=>lastResult!==cur || isSolving || JSON.stringify(ruleMenu.current())!==settings;
+    repairing=true;
+    repairBtn.textContent=uiText('Abbrechen','Cancel');
+    repairStatus.textContent=uiText('Suche läuft …','Searching …');
+    try {
+      const r=await repairScore(cur.piece,{
+        reference:cur.reference,locks:cur.locks,profile,
+        shouldCancel:()=>stopped || stale(),
+        onProgress:count=>{repairStatus.textContent=count+uiText(' Varianten geprüft',' alternatives checked');},
+      });
+      if (stopped || stale()) return;
+      if (r.changed) {
+        const next=checkedResult(r.piece,cur,parseInt(bpmSlider.value,10)||96,r.reference);
+        next.musicalityPenalty=r.music;
+        showReference=false;
+        resultEditor.commitResult(next);
+      }
+      const summary=v=>[v.validation.redCount,v.validation.yellowCount,v.validation.greenCount,v.texture.length].join('/');
+      repairStatus.textContent=r.changed
+        ? ruleMenu.label()+' · '+uiText('Rot/Gelb/Grün/Überlagerungen ','Red/yellow/green/overlaps ')+summary(r.before)+' → '+summary(r)
+        : uiText('Keine bessere Variante gefunden.','No better variant found.');
+    } catch(e) {
+      if (!stale()) repairStatus.textContent=e.message;
+    } finally {
+      if (stopped) repairStatus.textContent=uiText('Abgebrochen.','Cancelled.');
+      repairing=false;
+      stopped=false;
+      repairBtn.textContent=uiText('Satz verbessern','Improve score');
+    }
+  };
   document.getElementById('editScoreBtn').addEventListener('click',()=>{player.stop();resultEditor.open();});
   document.getElementById('dlSatbBtn').addEventListener('click', () => {
     if (!lastResult) return;
@@ -947,7 +996,8 @@ export function initApp() {
     document.getElementById('exportIcon').setAttribute('title', t('exportAria'));
     document.getElementById('dlSatbBtn').textContent = t('dlSatb');
     document.getElementById('dlPianoBtn').textContent = t('dlPiano');
-    document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
+    document.getElementById('repairBtn').textContent=uiText('Satz verbessern','Improve score');
+  document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
     document.getElementById('dlMidiBtn').textContent = t('dlMidi');
     document.getElementById('voiceMuteBar').setAttribute('aria-label', t('voiceMuteAria'));
     document.getElementById('ruleHeading').textContent = t('ruleHeading');
@@ -1182,7 +1232,7 @@ function updateScore() {
     }, null, ruleMenu.open, step=>{
       player.stop();
       openChordDialog(lastResult,step,next=>resultEditor.commitResult(next));
-    });
+    },lastResult.locks);
     scoreView.setPlayback(lastPlaybackStep, followPlayback);
     scoreView.showIssue(focusedIssue, false);
   } catch (err) {
@@ -1193,6 +1243,7 @@ function updateScore() {
 }
 
 function refreshLocalizedResult(data) {
+  document.getElementById('repairStatus').textContent='';
   const lang = getLang();
   const custom = Object.keys(ruleMenu.current()).length>0;
   data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());
@@ -1250,6 +1301,7 @@ function refreshLocalizedResult(data) {
   }
 
   renderAssignments(data,next=>resultEditor.commitResult(next));
+  renderReview(data,issue=>selectIssue(issue),next=>resultEditor.commitResult(next),playReview);
   updateScore();
 
   document.getElementById('badgeRed').textContent = `${validation.redCount} ${t(validation.redCount === 1 ? 'redSingular' : 'redPlural')}`;

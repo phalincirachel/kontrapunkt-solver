@@ -317,6 +317,13 @@
     .part-pair { background:var(--subtle); padding:7px; border-radius:6px; max-width:100% }
     dialog button, #scoreAssignments button { margin:4px 6px 4px 0 }
     #scoreAssignments { margin:10px 0 }
+    .score-lock { fill:#087f78; pointer-events:none }
+    #scoreRepair { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; padding:.35rem 0 }
+    #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
+    #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
+    #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
+    #repairStatus { font-size:.84rem; overflow-wrap:anywhere }
+    #selectionLock[aria-pressed=true] { border-color:#087f78; color:#087f78 }
     #chordHint { margin:5px 0; font-size:.8rem }
     #ruleMenuBtn { margin-left:auto }
     #ruleDialog { width:min(940px,96vw); padding-top:0; overscroll-behavior:contain }
@@ -605,6 +612,13 @@
           </div>
         </div>
       </div>
+      <div id="scoreRepair">
+        <button type="button" class="btn-sm" id="selectionLock">Lock selection</button>
+        <button type="button" class="btn-sm" id="repairBtn">Improve score</button>
+        <output id="repairStatus" aria-live="polite"></output>
+      </div>
+      <details id="scoreLocks" hidden></details>
+      <details id="textureReview" hidden></details>
       <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Playback voice toggles"></div>
       <div class="notation-paper" id="scoreContainer" tabindex="0"></div>
       <h3 class="rule-heading" id="ruleHeading">Rule check</h3>
@@ -1874,6 +1888,68 @@ __exports.fitCantusToVoiceRange = fitCantusToVoiceRange;
 __exports.normalizeFixedMelody = normalizeFixedMelody;
 __exports.fitMelodyToVoiceRange = fitMelodyToVoiceRange;
 },
+"src/theory/barLeap.js": function(__exports, __require) {
+// §26. Inversions are zero-based, as are scale degrees.
+function harmonicLeapException(prev,next) {
+  if (!prev || !next) return false;
+  const tonic64 = c => c.rootDeg===0 && c.inversion===2;
+  const dominant = c => c.rootDeg===4 && c.inversion===0 && !c.isSeventh;
+  if (prev.rootPc===next.rootPc) return !(prev.inversion<2 && tonic64(next));
+  return (tonic64(prev) && dominant(next)) || (tonic64(next) && dominant(prev));
+}
+
+__exports.harmonicLeapException = harmonicLeapException;
+},
+"src/theory/locks.js": function(__exports, __require) {
+const { timeBounds } = __require("src/theory/meter.js");
+// Store half-open intervals in eighths from the first sounding grid position.
+// Pickup changes and quarter/eighth conversions must not shift a lock.
+function lockWindow(piece,voice,start,end) {
+  const scale=2/(piece.stepsPerQuarter??1);
+  const origin=timeBounds(piece).start;
+  return {voice,start:(start-origin)*scale,end:(end-origin)*scale};
+}
+function lockSteps(piece,lock) {
+  const scale=(piece.stepsPerQuarter??1)/2;
+  const origin=timeBounds(piece).start;
+  return [origin+lock.start*scale,origin+lock.end*scale];
+}
+function intersects(lock,span) {
+  return lock.voice===span.voice && lock.start<span.end && span.start<lock.end;
+}
+function toggleLock(locks,span) {
+  const rest=locks.filter(l=>!intersects(l,span));
+  return rest.length===locks.length ? [...locks,span] : rest;
+}
+function snapshot(piece,lock) {
+  const [start,end]=lockSteps(piece,lock);
+  const bounds=timeBounds(piece);
+  if (start<bounds.start || end>bounds.end || end<=start) throw new Error('Ungültiger Schutzbereich.');
+  const chord=lock.voice==='chord';
+  const events=chord ? piece.harmonies : piece.voices[lock.voice]?.notes;
+  if (!events) return null;
+  return events.filter(n=>n.startStep<end && n.endStep>start).map(n=>{
+    const span=lockWindow(piece,lock.voice,n.startStep,n.endStep);
+    const c=n.chord, p=n.spelling;
+    return [span.start,span.end,...(chord
+      ? [c.id,c.rootPc,c.rootDeg,c.inversion,c.quality,c.bassPc,c.thirdPc,c.fifthPc,c.seventhPc]
+      : [n.pitch,p?.step,p?.alter,p?.octave])];
+  });
+}
+function assertLocks(before,after,locks=[]) {
+  for (const lock of locks) {
+    const a=snapshot(before,lock), b=snapshot(after,lock);
+    if (!a || !b || JSON.stringify(a)!==JSON.stringify(b))
+      throw new Error('Fixierung zuerst lösen · Unlock selection first');
+  }
+}
+
+__exports.lockWindow = lockWindow;
+__exports.lockSteps = lockSteps;
+__exports.intersects = intersects;
+__exports.toggleLock = toggleLock;
+__exports.assertLocks = assertLocks;
+},
 "src/theory/checkedScore.js": function(__exports, __require) {
 const { buildPiece } = __require("src/theory/score.js");
 const { timeBounds } = __require("src/theory/meter.js");
@@ -1883,7 +1959,7 @@ const { exportMidiBytes, exportMusicXML } = __require("src/io/musicxml.js");
 function checkedResult(piece, metadata = {}, bpm = 96, reference = validatePiece(piece)) {
   const validation = { ...reference, nctByVoice: Object.fromEntries(reference.nctMap) };
   return {
-    piece, validation, reference:validation,
+    piece, validation, reference:validation, locks:metadata.locks ?? [],
     revision: (metadata.revision ?? -1) + 1,
     imported: Boolean(metadata.imported), notices: metadata.notices ?? [],
     uncertain: Boolean(metadata.uncertain),
@@ -4575,6 +4651,7 @@ __exports.isVerticalConsonance = isVerticalConsonance;
  *  - 'yellow' = Not recommended / Medium Priority (Artinfuser Yellow) -> Minimized heavily
  *  - 'green'  = Style & Polyphonic Quality (Artinfuser Green) -> Aesthetic optimization
  */
+const { harmonicLeapException } = __require("src/theory/barLeap.js");
 const { VOCAL_RANGES, getVoiceRegister, VOICE_NAMES_DE } = __require("src/theory/constants.js");
 const { resolveMeter } = __require("src/theory/meter.js");
 const { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, measureRhythm, rhythmKey } = __require("src/theory/floridRhythm.js");
@@ -4626,6 +4703,7 @@ const ARTINFUSER_RULES = Object.freeze({
   Y68_SP5_LENGTH: { sec: '§68/§69',   severity: 'yellow', cost: 260, title: 'Unübliche Notenlängen in Doppelwechselnote oder Cambiata' },
   Y24_STEPS:      { sec: '§24',       severity: 'yellow', cost: 220, title: 'Übermäßig lange Stufenkette in einer Richtung' },
   Y25_LEAPS:      { sec: '§25/§27',   severity: 'yellow', cost: 300, title: 'Sprungdichte, fehlende Quint-Kompensation, Sprunghäufung oder gleichgerichtete Sprünge' },
+  Y26_BASS_ENTRY: { sec: '§26', severity: 'yellow', cost: 200, title: 'Erster Basssprung über den Taktstrich' },
   Y26_BAR_LEAP:   { sec: '§26',       severity: 'yellow', cost: 200, title: 'Unvorbereiteter Sprung über den Taktstrich' },
   Y28_TRITONE_LEN:{ sec: '§28C',      severity: 'yellow', cost: 300, title: 'Melodischer Tritonus mit verlängerter oder wiederholter Zielnote ohne Auflösung' },
   Y31_SP1_REPEAT: { sec: '§31',       severity: 'yellow', cost: 220, title: 'Tonwiederholung in Spezies 1 oder Antizipation' },
@@ -4655,6 +4733,8 @@ const ARTINFUSER_RULES = Object.freeze({
   G32_MOTIF_SP3:  { sec: '§32Aa',     severity: 'green',  cost: 26,  title: 'Unmittelbare 2-Ton-Motivwiederholung in Spezies 3' },
   G37_SIMILAR:    { sec: '§37-§39',   severity: 'green',  cost: 18,  title: 'Gerade Bewegung der Außenstimmen (Gegen-/Seitenbewegung bevorzugt)' },
   G50_CROSSING:   { sec: '§50',       severity: 'green',  cost: 35,  title: 'Kurze Stimmkreuzung benachbarter Stimmen' },
+  G57_ENTRY:      { sec: '§57A', severity: 'green', cost: 30, title: 'Einsatz mit der Terz ohne Synkope' },
+  G57_END:        { sec: '§57A', severity: 'green', cost: 30, title: 'Schluss einer Außenstimme auf Terz oder Quinte' },
   G57_MOD_SEQ:    { sec: '§57',       severity: 'green',  cost: 30,  title: 'Akkordfolge mit Modulationswirkung' },
   G58_FULL_TRIAD: { sec: '§58',       severity: 'green',  cost: 30,  title: 'Dreiklang ohne alle 3 Akkordtöne (Grundton, Terz, Quinte empfohlen)' },
 });
@@ -5207,7 +5287,7 @@ function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
           const isIII = pc1 === hFirst.chord.thirdPc;
           if (!isIorV && !(first.crossesBarline && isIII)) {
             if (isIII) {
-              addV('Y57_MOD_CAD', first.startStep, `${VOICE_NAMES_DE[vId]}: Beginn mit Terz statt Grundton/Quinte nur im Ausnahmefall (§57A Fn. 38).`, [vId]);
+              addV('G57_ENTRY', first.startStep, `${VOICE_NAMES_DE[vId]}: Beginn mit Terz statt Grundton/Quinte nur im Ausnahmefall (§57A Fn. 38).`, [vId]);
             }
           }
         }
@@ -5215,7 +5295,8 @@ function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
         // §57Ab Outer voices should end on degree I
         if (complete && (vId === topVoiceId || vId === botVoiceId)) {
           if (mod12(last.pitch) !== keyCtx.root) {
-            addV('Y57_MOD_CAD', last.startStep, `${VOICE_NAMES_DE[vId]} (Außenstimme): sollte auf dem Grundton schließen (§57A).`, [vId]);
+            addV(['thirdPc','fifthPc'].some(pc=>mod12(last.pitch)===harmonyAtStep[last.startStep]?.chord[pc])
+              ? 'G57_END' : 'Y57_MOD_CAD', last.startStep, `${VOICE_NAMES_DE[vId]} (Außenstimme): sollte auf dem Grundton schließen (§57A).`, [vId]);
           }
         }
       }
@@ -5349,12 +5430,15 @@ function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       if (isLeap && (b.startStep % barSteps === 0) && a.endStep === b.startStep) {
         const hA = harmonyAtStep[b.startStep - 1];
         const hB = harmonyAtStep[b.startStep];
-        const sameRoot = hA && hB && hA.chord.rootPc === hB.chord.rootPc;
+        const exempt = harmonicLeapException(hA?.chord,hB?.chord);
         const prevDir = i > 0 ? Math.sign(notes[i].pitch - notes[i - 1].pitch) : 0;
         const currDir = Math.sign(b.pitch - a.pitch);
         const preparedOpposite = prevDir !== 0 && prevDir === -currDir;
-        if (!sameRoot && !preparedOpposite) {
-          addV('Y26_BAR_LEAP', b.startStep, `${vName}: unvorbereiteter Sprung über den Taktstrich (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId]);
+        if (!exempt && !preparedOpposite) {
+          const openingBass = i === 0 && vId === activeVoiceIds.at(-1);
+          const why = openingBass ? 'erster Sprung über den Taktstrich ohne vorausgehende Gegenbewegung' : 'unvorbereiteter Sprung über den Taktstrich';
+          addV(openingBass ? 'Y26_BASS_ENTRY' : 'Y26_BAR_LEAP', b.startStep,
+            `${vName}: ${why} (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId], null, a.startStep);
         }
       }
 
@@ -5862,16 +5946,13 @@ function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       }
     }
 
-    // §32 Melodic climax repeated in a single part (Yellow in highest voice, Green in inner/lower voices)
-    if (notes.length >= 5) {
+    // §32: green even in the upper voice. The cantus is explicitly exempt.
+    if (role !== 'cantus' && notes.length >= 5) {
       const maxP = Math.max(...notes.map(x => x.pitch));
-      const climaxHits = notes.filter(x => x.pitch === maxP);
-      if (climaxHits.length > 1) {
-        if (vId === activeVoiceIds[0]) {
-          addV('Y32_MELODY', climaxHits[1].startStep, `${vName}: melodischer Hochpunkt ${pitchName(maxP, keyCtx)} mehrfach erreicht (§32).`, [vId], 'climax');
-        } else {
-          addV('G32_CLIMAX', climaxHits[1].startStep, `${vName}: melodischer Hochpunkt ${pitchName(maxP, keyCtx)} mehrfach erreicht (§32).`, [vId]);
-        }
+      const hits = notes.filter(x => x.pitch === maxP);
+      if (hits.length > 1) {
+        addV('G32_CLIMAX', hits[1].startStep, `${vName}: melodischer Hochpunkt ${pitchName(maxP, keyCtx)} mehrfach erreicht (§32).`, [vId],
+          vId === activeVoiceIds[0] ? 'top' : 'other', hits[0].startStep);
       }
     }
   }
@@ -7173,6 +7254,7 @@ __exports.STEPS_PER_MEASURE = STEPS_PER_MEASURE;
  * this module enumerates ONLY valid Artinfuser 1-measure melodic figures connecting
  * measure `m` to the next measure's downbeat target `pNext` under harmony `chord`!
  */
+const { harmonicLeapException } = __require("src/theory/barLeap.js");
 const { VOCAL_RANGES } = __require("src/theory/constants.js");
 const { quartersPerMeasure } = __require("src/theory/meter.js");
 const { mod12, analyzeInterval } = __require("src/theory/key.js");
@@ -8089,7 +8171,7 @@ function barlineLeapPenalty(prevPrev, prev, next, chord, nextChord) {
   const dist = Math.abs(next - prev);
   if (dist <= 2) return 0;
   const bigLeapExtra = dist >= 7 ? 75 : (dist >= 5 ? 28 : 0);
-  if (chord && nextChord && chord.rootPc === nextChord.rootPc) return 4 + bigLeapExtra;
+  if (harmonicLeapException(chord,nextChord)) return 4 + bigLeapExtra;
   if (prevPrev != null && Math.sign(prev - prevPrev) === -Math.sign(next - prev)) return 6 + bigLeapExtra; // prepared opposite (§26 exc 1)
   return 590 + bigLeapExtra; // Y26_BAR_LEAP (strictly outweighs 2 greens!)
 }
@@ -8170,6 +8252,7 @@ const { VOCAL_RANGES, isAdjacentUpperPair } = __require("src/theory/constants.js
 const { barStepsFor } = __require("src/theory/meter.js");
 const { analyzeInterval, mod12 } = __require("src/theory/key.js");
 const { isChordToneAtStep } = __require("src/validator/nct.js");
+const { overlapCost } = __require("src/solver/texture.js");
 const { pitchRegisterCost } = __require("src/solver/entryPlan.js");
 const GREEN_COST_WEIGHT = 14;
 
@@ -8530,6 +8613,9 @@ function computeMusicalityPenalty(piece, validation) {
           }
           // Two simultaneous non-chord tones grinding in a dissonance (2nd, 7th, 9th, tritone)
           const suspension = (aIsNct && a.info.type === 'suspension') || (bIsNct && b.info.type === 'suspension');
+          if (aIsNct && bIsNct && activeVoiceIds.length >= 3 && (a.st.isOnset || b.st.isOnset || a.info.susStep===s || b.info.susStep===s)) {
+            pen += overlapCost(a,b,s,quarter,semiMod,involvesBass);
+          }
           if (aIsNct && bIsNct && !suspension) {
             if (semiMod === 1 || semiMod === 2 || semiMod === 6 || semiMod === 10 || semiMod === 11) {
               pen += rawDist <= 2 ? 280 : 165;
@@ -8596,6 +8682,255 @@ __exports.GREEN_COST_WEIGHT = GREEN_COST_WEIGHT;
 __exports.cadenceLeadingToneCost = cadenceLeadingToneCost;
 __exports.computeMusicalityPenalty = computeMusicalityPenalty;
 },
+"src/solver/texture.js": function(__exports, __require) {
+const { isChordToneAtStep } = __require("src/validator/nct.js");
+// A stylistic preference, independent of rule colours. Evaluate the sounding
+// pair, including held notes. Two moving quarters and consonant pairs are free.
+function overlapCost(a,b,step,quarter,interval,bass) {
+  if (![1,2,6,10,11].includes(interval) && !(bass && interval===5)) return 0;
+  if (!a.info || !b.info || isChordToneAtStep(a.info,step) || isChordToneAtStep(b.info,step)) return 0;
+  const suspension = a.info.type==='suspension' || b.info.type==='suspension';
+  const x = a.st.span.durationSteps, y = b.st.span.durationSteps;
+  const mixed = Math.min(x,y)<=quarter && Math.max(x,y)>=2*quarter;
+  if (!suspension && !mixed) return 0;
+  const harsh = interval===1 || interval===11 || interval===6;
+  return (suspension ? 170 : 260) + (harsh ? 140 : 0) + (bass ? 70 : 0);
+}
+function textureIssues(piece,validation) {
+  const issues=[];
+  if (piece.numVoices<3) return issues;
+  for (let s=0;s<piece.totalSteps;s++) {
+    const notes=[];
+    let low=Infinity;
+    for (const id of piece.activeVoiceIds) {
+      const st=piece.voices[id].atStep[s];
+      if (!st) continue;
+      low=Math.min(low,st.pitch);
+      const info=validation.nctMap.get(id)?.[st.noteIndex];
+      if (info && !isChordToneAtStep(info,s)) notes.push({id,st,info});
+    }
+    for (let i=0;i<notes.length;i++) for (let j=i+1;j<notes.length;j++) {
+      const a=notes[i], b=notes[j];
+      if (!(a.st.isOnset || b.st.isOnset || a.info.susStep===s || b.info.susStep===s)) continue;
+      const interval=Math.abs(a.st.pitch-b.st.pitch)%12;
+      const cost=overlapCost(a,b,s,piece.stepsPerQuarter??1,interval,Math.min(a.st.pitch,b.st.pitch)===low);
+      if (cost) issues.push({step:s,voices:[a.id,b.id],cost});
+    }
+  }
+  return issues;
+}
+
+__exports.overlapCost = overlapCost;
+__exports.textureIssues = textureIssues;
+},
+"src/solver/repair.js": function(__exports, __require) {
+const { buildVoiceTrack, buildPiece } = __require("src/theory/score.js");
+const { VOCAL_RANGES } = __require("src/theory/constants.js");
+const { assertLocks, intersects, lockWindow } = __require("src/theory/locks.js");
+const { validatePiece } = __require("src/validator/validator.js");
+const { evaluateProfile } = __require("src/validator/ruleProfile.js");
+const { computeMusicalityPenalty, GREEN_COST_WEIGHT } = __require("src/solver/musicality.js");
+const { textureIssues } = __require("src/solver/texture.js");
+function replacePitch(piece,id,n,pitch) {
+  const track=piece.voices[id], notes=track.notes.slice();
+  notes[n.index]={pitch,startStep:n.startStep,durationSteps:n.durationSteps};
+  const voice=buildVoiceTrack(id,track.role,notes,piece.measures,piece.stepsPerQuarter,piece.meter);
+  return {...piece,voices:{...piece.voices,[id]:voice}};
+}
+
+function describe(piece,reference,profile) {
+  const v=evaluateProfile(reference,profile);
+  const texture=textureIssues(piece,reference);
+  const clashes=texture.reduce((sum,x)=>sum+x.cost,0);
+  const music=computeMusicalityPenalty(piece,reference);
+  return {piece,reference,validation:v,texture,clashes,music,style:music+v.greenCost*GREEN_COST_WEIGHT};
+}
+
+// Never accept a lateral move or exchange a yellow for a harsher overlap.
+function improves(a,b) {
+  const x=a.validation,y=b.validation;
+  if (x.redCount>y.redCount || x.redCost>y.redCost ||
+      (x.styleExceptions?.length??0)>(y.styleExceptions?.length??0) ||
+      x.yellowCount>y.yellowCount || x.yellowCost>y.yellowCost ||
+      a.clashes>b.clashes || a.texture.length>b.texture.length) return false;
+  if (x.redCount<y.redCount || x.redCost<y.redCost) return true;
+  if (a.style>b.style) return false;
+  return x.yellowCount<y.yellowCount || x.yellowCost<y.yellowCost || a.clashes<b.clashes ||
+    (x.greenCost<y.greenCost && a.style<b.style);
+}
+
+function locations(state,locks,manual) {
+  const {piece,validation:v,texture}=state;
+  const result=new Map();
+  const issues=[...v.violations.filter(x=>x.severity==='red'),...texture,
+    ...v.violations.filter(x=>x.severity==='yellow')];
+  if (manual) issues.push(...v.violations.filter(x=>x.severity==='green'));
+  for (const delta of [0,-1,1,-2,2]) for (const issue of issues) {
+    for (const id of issue.voices?.length ? issue.voices : piece.activeVoiceIds) {
+      const track=piece.voices[id];
+      if (!track || ['cantus','melody'].includes(track.role)) continue;
+      for (const s of [issue.step,issue.fromStep]) {
+        if (s==null) continue;
+        const st=track.atStep[s];
+        if (!st) continue;
+        const n=track.notes[st.noteIndex+delta];
+        if (!n || locks.some(l=>intersects(l,lockWindow(piece,id,n.startStep,n.endStep)))) continue;
+        result.set(id+'/'+n.index,{id,n});
+      }
+    }
+  }
+  return [...result.values()];
+}
+
+function pitches(piece,id,n) {
+  const range=piece.vocalRanges?.[id]??VOCAL_RANGES[id];
+  const chord=piece.harmonyAtStep[n.startStep]?.chord;
+  const opts=[];
+  for (let p=range.min;p<=range.max;p++) {
+    if (p!==n.pitch && piece.keyCtx.allowedPcs.has(p%12)) opts.push(p);
+  }
+  const score=p=>Math.abs(p-n.pitch)+(chord?.pcsSet.has(p%12)?0:4);
+  return opts.sort((a,b)=>score(a)-score(b));
+}
+
+// For a new chord, keep existing notes wherever possible. Move at most two
+// structural pitches to nearby chord tones, then recheck the complete piece.
+function* reharmonizations(state,locks) {
+  const {piece,validation:v}=state;
+  const windows=new Set();
+  for (const issue of [...state.texture,...v.violations.filter(i=>i.severity!=='green')]) {
+    for (const s of [issue.step,issue.fromStep,issue.step-1]) {
+      const h=piece.harmonyAtStep[s];
+      if (h && !['manual','file'].includes(h.source) &&
+        !locks.some(l=>intersects(l,lockWindow(piece,'chord',h.startStep,h.endStep)))) windows.add(h);
+    }
+  }
+  for (const h of windows) {
+    const ids=piece.activeVoiceIds.filter(id=>piece.voices[id].atStep[h.startStep]);
+    if (ids.length<2) continue;
+    const pitchesAtStart=ids.map(id=>piece.voices[id].atStep[h.startStep].pitch);
+    const bottom=Math.min(...pitchesAtStart);
+    const proposals=[];
+    for (const chord of piece.keyCtx.chords) {
+      if (chord.id===h.chord.id || chord.isSeventh) continue;
+      const edits=[];
+      for (const id of ids) {
+        const track=piece.voices[id],st=track.atStep[h.startStep];
+        const n=st.span;
+        if (!st.isOnset) continue;
+        const fits=p=>st.pitch===bottom ? p%12===chord.bassPc : chord.pcsSet.has(p%12);
+        if (fits(n.pitch)) continue;
+        if (['cantus','melody'].includes(track.role) ||
+            locks.some(l=>intersects(l,lockWindow(piece,id,n.startStep,n.endStep)))) {
+          edits.push(null);
+          break;
+        }
+        const alternatives=pitches(piece,id,n).filter(fits).sort((a,b)=>Math.abs(a-n.pitch)-Math.abs(b-n.pitch));
+        edits.push(alternatives.length?{id,n,alternatives}:null);
+      }
+      if (edits.length>2 || edits.includes(null)) continue;
+      proposals.push({chord,edits});
+    }
+    proposals.sort((a,b)=>a.edits.length-b.edits.length);
+    for (const {chord,edits} of proposals) {
+      const replacement={...h,chord};
+      const harmonies=piece.harmonies.map(old=>old===h?replacement:old);
+      const harmonyAtStep=piece.harmonyAtStep.slice();
+      harmonyAtStep.fill(replacement,h.startStep,h.endStep);
+      const base={...piece,harmonies,harmonyAtStep};
+      if (!edits.length) yield base;
+      else {
+        const [a,b]=edits;
+        for (const p of a.alternatives.slice(0,2)) {
+          const next=replacePitch(base,a.id,a.n,p);
+          if (!b) yield next;
+          else for (const q of b.alternatives.slice(0,2)) yield replacePitch(next,b.id,b.n,q);
+        }
+      }
+    }
+  }
+}
+
+
+// Rhythm-preserving repair operates directly on the displayed score. There
+// is no regeneration, octave retry, or fallback that can bypass the locks.
+async function repairScore(piece,{reference=validatePiece(piece),profile=null,locks=[],
+  manual=true,budget=1500,shouldCancel,onProgress}={}) {
+  const before=describe(piece,reference,profile);
+  let best=before, tested=0;
+  const consider=p=>{
+    tested++;
+    const ref=validatePiece(p);
+    if (!profile && (ref.redCount>best.validation.redCount || ref.yellowCount>best.validation.yellowCount ||
+        ref.yellowCost>best.validation.yellowCost)) return;
+    const candidate=describe(p,ref,profile);
+    if (improves(candidate,best)) best=candidate;
+  };
+  const pause=async()=>{
+    if (shouldCancel?.()) throw new Error('Abgebrochen.');
+    onProgress?.(tested,budget);
+    await new Promise(resolve=>setTimeout(resolve,0));
+  };
+  for (let pass=0;pass<(manual?4:2) && tested<budget;pass++) {
+    const start=best;
+    if (!manual && !best.texture.length && !best.validation.redCount && !best.validation.yellowCount) break;
+    const chordLimit=tested+Math.floor((budget-tested)/2);
+    for (const candidate of reharmonizations(start,locks)) {
+      if (tested>=chordLimit) break;
+      if (tested%48===0) await pause();
+      consider(candidate);
+    }
+    const targets=locations(best,locks,manual);
+    for (const {id,n} of targets) {
+      const base=best.piece;
+      for (const pitch of pitches(base,id,n).slice(0,manual?10:4)) {
+        if (tested>=budget) break;
+        if (tested%48===0) await pause();
+        consider(replacePitch(base,id,n,pitch));
+      }
+      if (tested>=budget) break;
+    }
+    if (start===best && tested<budget) {
+      // Joint moves can cross an intermediate parallel or a transient dissonance.
+      for (const {id,n} of targets) {
+        if (tested>=budget) break;
+        const base=best.piece;
+        const nearby=targets.filter (t=>t.id===id ? t.n.index===n.index+1 :
+          t.id>id && t.n.startStep<n.endStep && n.startStep<t.n.endStep);
+        for (const other of nearby.slice(0,3)) {
+          for (const p of pitches(base,id,n).slice(0,4)) {
+            const temp=replacePitch(base,id,n,p);
+            for (const q of pitches(base,other.id,other.n).slice(0,4)) {
+              if (tested>=budget) break;
+              if (tested%48===0) await pause();
+              consider(replacePitch(temp,other.id,other.n,q));
+            }
+          }
+        }
+      }
+    }
+    if (manual && tested<budget) {
+      for (const [i,h] of best.piece.harmonies.entries()) {
+        if (h.source==='manual' || h.source==='file' ||
+            locks.some(l=>intersects(l,lockWindow(piece,'chord',h.startStep,h.endStep)))) continue;
+        for (const chord of piece.keyCtx.chords) {
+          if (tested>=budget) break;
+          if (chord.id===h.chord.id) continue;
+          if (tested%48===0) await pause();
+          const harmonies=best.piece.harmonies.map((old,j)=>j===i?{...old,chord}:{...old});
+          consider(buildPiece({...best.piece,harmonies}));
+        }
+        if (tested>=budget) break;
+      }
+    }
+    if (start===best) break;
+  }
+  assertLocks(piece,best.piece,locks);
+  return {...best,changed:best!==before,tested,before};
+}
+
+__exports.repairScore = repairScore;
+},
 "src/solver/skeleton.js": function(__exports, __require) {
 /**
  * STAGE 1: Structural & Harmonic Skeleton Solver (3-Tier Never-Fail CSP + Functional Harmony DP)
@@ -8613,6 +8948,7 @@ __exports.computeMusicalityPenalty = computeMusicalityPenalty;
  *   - 'best_effort': NEVER fails — converts infeasible hard constraints to +10000 penalties so even
  *                    chromatic or non-standard user melodies always receive the best possible counterpoint!
  */
+const { harmonicLeapException } = __require("src/theory/barLeap.js");
 const { VOCAL_RANGES, VOICE_IDS, getVoiceRegister, isAdjacentUpperPair, isHigherVoice } = __require("src/theory/constants.js");
 const { quartersPerMeasure, resolveMeter } = __require("src/theory/meter.js");
 const { mod12, analyzeInterval, spellPitch, expectedTritoneResolutionPcs, modulatingProgression } = __require("src/theory/key.js");
@@ -9168,7 +9504,7 @@ function expandVoicesForMeasure({
 
         // §26 Barline leap check (for SP1, every move crosses a barline!)
         const dist = Math.abs(p - prevEnd);
-        if (dist >= 3 && state.chord.rootPc !== chord.rootPc) {
+        if (dist >= 3 && !harmonicLeapException(state.chord,chord)) {
           const prevPrev = state.parent?.endPitches?.[vId];
           const prevDir = prevPrev != null ? Math.sign(prevEnd - prevPrev) : 0;
           const currDir = Math.sign(p - prevEnd);
@@ -9439,7 +9775,7 @@ function expandVoicesForMeasure({
             const iv1 = analyzeInterval(prevEnd, p1, keyCtx);
             let c1 = structuralLeapCost(vId, prevEnd, p1, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
             if (m === 1 && state.chord.rootDeg === 0 && mod12(prevEnd) === state.chord.thirdPc) {
-              c1 += 590; // Breaking bar-1->2 tie strips crossesBarline and triggers Y57_MOD_CAD on bar-1 3rd!
+              c1 += 210; // Without the tie, the opening third is a green §57A exception.
             }
             if (Math.abs(p1 - prevEnd) >= 3 && state.chord.rootPc !== chord.rootPc) {
               const prevDir = prevPrevSp4 != null ? Math.sign(prevEnd - prevPrevSp4) : 0;
@@ -12928,6 +13264,7 @@ const { solveStructuralSkeletons } = __require("src/solver/skeleton.js");
 const { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } = __require("src/solver/figures.js");
 const { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } = __require("src/solver/musicality.js");
 const { solveSpeciesFive } = __require("src/solver/speciesFive.js");
+const { repairScore } = __require("src/solver/repair.js");
 const { searchWithProfile } = __require("src/solver/profileSearch.js");
 const { solveFixedMelody } = __require("src/solver/fixedMelody.js");
 const SEARCH_PROFILES = {
@@ -13002,9 +13339,27 @@ function makeFeedbackPenalty({ piece, validation }, allowYellowFeedback = true) 
   };
 }
 async function solveCounterpoint(options, plannedEntries = null) {
-  if (options.ruleProfile && Object.keys(options.ruleProfile).length)
-    return searchWithProfile(options, input=>solveBase(input,plannedEntries));
-  return solveBase(options,plannedEntries);
+  if (plannedEntries) return solveBase(options,plannedEntries);
+  const started=Date.now();
+  const custom=options.ruleProfile && Object.keys(options.ruleProfile).length;
+  const input={...options,onProgress:info=>{if(info.phase!=='done') options.onProgress?.(info);}};
+  const result=custom ? await searchWithProfile(input, solveBase) : await solveBase(input);
+  const polished=await repairScore(result.piece,{
+    reference:result.reference??result.validation,profile:custom?options.ruleProfile:null,
+    manual:false,budget:({fast:110,standard:210,thorough:310,deep:460})[options.effort]??120,
+    shouldCancel:options.shouldCancel,
+  });
+  options.onRepair?.(polished);
+  if (polished.changed) {
+    result.piece=polished.piece;
+    result.validation=polished.validation;
+    if (custom) result.reference=polished.reference;
+    result.musicalityPenalty=polished.music;
+    if (!result.validation.redCount && result.fallbackTier==='best_effort') result.fallbackTier='expanded';
+  }
+  result.elapsedMs=Date.now()-started;
+  options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
+  return result;
 }
 
 async function solveBase({
@@ -13378,7 +13733,7 @@ async function solveBase({
         && firstBarVoices.filter(other => other !== id).length >= 2)
       .filter(id => allCandidates[0].validation.violations.some(v =>
         v.severity === 'yellow' && v.measure != null && v.measure <= 2
-        && (v.code === 'Y26_BAR_LEAP' || v.code === 'Y57_MOD_CAD')
+        && (v.code === 'Y26_BAR_LEAP' || v.code === 'Y26_BASS_ENTRY' || v.code === 'Y57_MOD_CAD')
         && v.voices?.includes(id)))
       .sort((a, b) => (voiceRoles[a] === 'sp2' ? 0 : 1) - (voiceRoles[b] === 'sp2' ? 0 : 1))[0];
     if (delayCandidate != null) {
@@ -15368,7 +15723,7 @@ async function polishWithLNS({
       }
     }
 
-    // 1b. Final-bar + Penultimate-bar (and 2-bar antepenultimate) joint florid repair FIRST (fast, fixes Y57_MOD_CAD, final G37 & G32_CLIMAX!)
+    // 1b. Final-bar + Penultimate-bar (and 2-bar antepenultimate) joint florid repair FIRST (fast, fixes G57_END, final G37 & G32_CLIMAX!)
     if (floridVoiceIds.length > 0 && Date.now() <= deadlineMs) {
       const mPen = measures - 2;
       const mFin = measures - 1;
@@ -15403,7 +15758,7 @@ async function polishWithLNS({
           }
         }
 
-        // If an outer florid voice STILL doesn't end on tonic (Y57_MOD_CAD), try 2-bar (mPen-1 + mPen + mFin) rescue!
+        // If an outer florid voice STILL doesn't end on tonic (G57_END), try 2-bar (mPen-1 + mPen + mFin) rescue!
         const updatedFinP = bestPiece.voices[vId].atStep[finStart]?.pitch;
         if (measures >= 4 && (vId === topVoiceId || vId === botVoiceId) && updatedFinP != null && mod12(updatedFinP) !== keyCtx.root && Date.now() <= deadlineMs) {
           const mAnte = mPen - 1;
@@ -16437,7 +16792,8 @@ const ARTINFUSER_RULES_EN = Object.freeze({
   Y68_SP5_LENGTH:  'Unusual note durations in double neighbor or cambiata',
   Y24_STEPS:       'Excessively long stepwise scalar run',
   Y25_LEAPS:       'High leap density, missing fifth compensation, or consecutive same-direction leaps',
-  Y26_BAR_LEAP:    'Unprepared leap across the barline',
+  Y26_BASS_ENTRY:  'Opening bass leap across the barline',
+    Y26_BAR_LEAP:    'Unprepared leap across the barline',
   Y28_TRITONE_LEN: 'Melodic tritone with prolonged or repeated target note without resolution',
   Y31_SP1_REPEAT:  'Note repetition in Species 1 or anticipation',
   Y32_MELODY:      'Melodic stagnation, motif repetition, pitch excess, or double climax',
@@ -16466,7 +16822,9 @@ const ARTINFUSER_RULES_EN = Object.freeze({
   G32_MOTIF_SP3:   'Immediate 2-note motif repetition in Species 3',
   G37_SIMILAR:     'Similar motion of outer voices (contrary/oblique preferred)',
   G50_CROSSING:    'Brief voice crossing between adjacent voices',
-  G57_MOD_SEQ:     'Modulating chord progression',
+  G57_ENTRY:       'Entry on the third without syncopation',
+    G57_END:         'Outer voice ending on the third or fifth',
+    G57_MOD_SEQ:     'Modulating chord progression',
   G58_FULL_TRIAD:  'Triad missing full 3-voice chord tones (root, 3rd, 5th recommended)',
 });
 function translateRuleTitle(code, fallbackDe = '', lang = currentLang) {
@@ -16552,6 +16910,7 @@ const DIAGNOSTIC_RULES_EN = [
   [/übermäßiges\/vermindertes melodisches Intervall/g, 'augmented/diminished melodic interval'],
   [/verbotener Sprung/g, 'prohibited leap'],
   [/Oktavsprung vom\/zum Leitton verboten/g, 'octave leap from/to leading tone prohibited'],
+  [/erster Sprung über den Taktstrich ohne vorausgehende Gegenbewegung/g, 'opening leap across the barline without preceding contrary motion'],
   [/unvorbereiteter Sprung über den Taktstrich/g, 'unprepared leap across barline'],
   [/Leitton (\S+) löst sich nach Tonika nicht schrittweise aufwärts auf/g, 'leading tone $1 does not resolve stepwise upward to tonic'],
   [/unmittelbar neben VII♮ in Melodisch Moll/g, 'immediately adjacent to ♮7 in Melodic Minor'],
@@ -18646,6 +19005,7 @@ __exports.closeIssuePopup = closeIssuePopup;
 __exports.bindIssueMarker = bindIssueMarker;
 },
 "src/ui/scoreRenderer.js": function(__exports, __require) {
+const { lockSteps } = __require("src/theory/locks.js");
 const { barStepsFor, timeBounds, barLabel } = __require("src/theory/meter.js");
 const { spellPitch } = __require("src/theory/key.js");
 const { defaultKeySigAlter, sliceVoiceIntoMeasures } = __require("src/io/musicxml.js");
@@ -18714,7 +19074,7 @@ function moveCursor(cursor, x) {
   cursor.setAttribute('x', x - 5);
   cursor.removeAttribute('visibility');
 }
-function renderScore(container, piece, validation, onSelectIssue = null, preview = null, openRule = null, editChord = null) {
+function renderScore(container, piece, validation, onSelectIssue = null, preview = null, openRule = null, editChord = null, locks = []) {
   if (!preview) closeIssuePopup();
   const marker = (node, list) => bindIssueMarker(node, piece, list, onSelectIssue, openRule);
   const { StaveTie, StaveConnector, Barline, Voice } = globalThis.Vex.Flow;
@@ -18906,7 +19266,12 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
         locations[step] = { x: beatX, system, focus, origin, playback };
         const harmony = harmonies.get(step);
         if (harmony) {
-          const label = svgElement('text',{x:beatX+6,y:baseBottomY-4,class:'score-harmony'},harmony);
+          const locked=locks.some(l=>{
+            if (l.voice!=='chord') return false;
+            const [a,b]=lockSteps(piece,l);
+            return step>=a && step<b;
+          });
+          const label = svgElement('text',{x:beatX+6,y:baseBottomY-4,class:'score-harmony'},(locked?'▣ ':'')+harmony);
           if (editChord) {
             label.setAttribute('role','button');
             label.setAttribute('tabindex','0');
@@ -19028,6 +19393,17 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
   }
 
   const systemGeomList = preview ? [] : previewSystems;
+  for (const lock of locks) {
+    if (lock.voice==='chord') continue;
+    const [a,b]=lockSteps(piece,lock);
+    for (const cell of getCellsForVoice(lock.voice)) {
+      const first=cell.measure*barSteps;
+      if (first>=b || first+barSteps<=a) continue;
+      const left=cell.stepX[Math.max(0,Math.floor(a-first))] ?? cell.left;
+      const right=cell.stepX[Math.ceil(b-first)] ?? cell.right;
+      cell.svg.append(svgElement('rect',{x:left,y:cell.baseline+9,width:Math.max(8,right-left-3),height:4,rx:2,class:'score-lock'}));
+    }
+  }
 
   function hitTest(svg, pt) {
     const sys = systemGeomList.find(s => s.svg === svg);
@@ -19168,6 +19544,8 @@ __exports.renderScore = renderScore;
  * Interactive Live Score Editor for Solved / Imported Counterpoint Results (Task 11)
  * Reuses shared marquee selection & clipboard from staffInteraction.js and draft helpers from melodyDraft.js.
  */
+const { defaultKeySigAlter } = __require("src/io/musicxml.js");
+const { assertLocks, intersects, lockWindow, toggleLock } = __require("src/theory/locks.js");
 const { buildKeyContext, spellPitch } = __require("src/theory/key.js");
 const { barStepsFor, timeBounds, shortBars, barLabel, resolveMeter } = __require("src/theory/meter.js");
 const { buildPiece } = __require("src/theory/score.js");
@@ -19191,8 +19569,8 @@ function applyVoiceNotesToPiece(piece, voiceId, nextNotes, editedMeasures = [], 
 }
 
 // Never spread an editor result: that would invoke every download getter.
-function extrasMetadata({revision, imported, uncertain, notices, elapsedMs, cantusTranspositionSemitones}) {
-  return {revision,imported,uncertain,notices,elapsedMs,cantusTranspositionSemitones};
+function extrasMetadata({locks,revision, imported, uncertain, notices, elapsedMs, cantusTranspositionSemitones}) {
+  return {locks,revision,imported,uncertain,notices,elapsedMs,cantusTranspositionSemitones};
 }
 
 function applyVoiceDraftEighthNotes(resultData, voiceId, draftNotes, editedMeasures, bpm) {
@@ -19256,6 +19634,7 @@ function initResultEditor({
   onApplyResult,
   onTogglePlay,
 }) {
+  const lockButton=document.getElementById('selectionLock');
   const modeToggle = toolbar.querySelector('[data-se-action="mode"]');
   const durations = [...toolbar.querySelectorAll('[data-se-note-value]')];
   const accidentals = [...toolbar.querySelectorAll('[data-se-accidental]')];
@@ -19358,17 +19737,45 @@ function initResultEditor({
     alter = spellPitch(note.pitch, draft.keyCtx).alter;
   }
 
+  function selectionLock() {
+    const draft=getPieceDraft();
+    if (!draft) return null;
+    const span=effectiveRange();
+    if (!span) return null;
+    const bounds=timeBounds(draft);
+    return lockWindow(draft,activeVoiceId,Math.max(span[0],bounds.start),Math.min(span[1],bounds.end));
+  }
+
+  lockButton.onclick=()=>act(()=>{
+    const cur=getResult(), span=selectionLock();
+    if (!cur || !span) return;
+    const next=reviseScore(cur,{},getBpm());
+    next.locks=toggleLock(cur.locks,span);
+    past.push({data:cur,voiceId:activeVoiceId,step,selStart,selEnd,selAnchor});
+    if (past.length>80) past.shift();
+    future.length=0;
+    errorMsg='';
+    onApplyResult(next);
+    paint();
+  });
+
   function paint() {
     const scoreView = getScoreView();
     const res = getResult();
     const playing = isPlaying();
+    const span=selectionLock();
+    const locked=span && res.locks.some(l=>intersects(l,span));
+    lockButton.disabled=playing || !span;
+    lockButton.setAttribute('aria-pressed',String(!!locked));
+    lockButton.textContent=(getLang()==='de' ? (locked?'Fixierung lösen':'Auswahl fixieren') :
+      (locked?'Unlock selection':'Lock selection'))+(res?.locks?.length?' · '+res.locks.length:'');
     container.dataset.playing = playing ? 'true' : 'false';
     container.dataset.mode = activeVoiceId != null && !playing ? mode : '';
 
     const isSelect = mode === 'select';
     if (modeToggle) {
       modeToggle.innerHTML = isSelect ? PENCIL_ICON_SVG : HAND_ICON_SVG;
-      modeToggle.setAttribute('aria-pressed', String(isSelect));
+      modeToggle.setAttribute('aria-pressed', String(!isSelect));
       const lbl = isSelect ? t('modeToWrite') : t('modeToSelect');
       modeToggle.setAttribute('aria-label', lbl);
       modeToggle.setAttribute('title', lbl);
@@ -19420,6 +19827,8 @@ function initResultEditor({
       }
     }
 
+    if (readout && mode==='write' && !errorMsg)
+      readout.textContent=(getLang()==='de'?'Schreibmodus':'Write mode')+' · '+readout.textContent;
     durations.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.seNoteValue === value)));
     accidentals.forEach(btn => btn.setAttribute('aria-pressed', String(Number(btn.dataset.seAccidental) === alter)));
     dotBtn.disabled = !supportsDot(value);
@@ -19454,6 +19863,7 @@ function initResultEditor({
     const curResult = getResult();
     if (!curResult) return;
     const nextData = applyVoiceDraftEighthNotes(curResult, activeVoiceId, nextDraft.notes, affectedMeasures, getBpm());
+    assertLocks(curResult.piece,nextData.piece,curResult.locks);
     past.push({ data: curResult, voiceId: activeVoiceId, step, selStart, selEnd, selAnchor });
     if (past.length > 80) past.shift();
     future.length = 0;
@@ -19619,7 +20029,7 @@ function initResultEditor({
       const svg = activeDragSvg || event.target?.closest?.('svg') || sv.getSystems()[0]?.svg;
       const pt1 = clientToSvgPoint(svg, event.clientX, event.clientY);
       const hit = sv.hitTest(svg, pt1);
-      const targetVoice = activeVoiceId ?? hit?.voiceId;
+      const targetVoice = sv.hitTest(svg,{x:rect.x1,y:rect.y1})?.voiceId ?? hit?.voiceId;
       if (targetVoice == null) return;
       const pieceGrid = res.piece.stepsPerQuarter ?? 1;
       const scale = EDITOR_QUARTER / pieceGrid;
@@ -19643,7 +20053,8 @@ function initResultEditor({
       const sv = getScoreView();
       const res = getResult();
       if (!sv || !res?.piece) return;
-      const svg = event.target?.closest?.('svg');
+      // Pointer capture retargets pointerup to the enclosing div.
+      const svg = activeDragSvg ?? event.target?.closest?.('svg');
       if (!svg) return;
       const pt = clientToSvgPoint(svg, event.clientX, event.clientY);
       const hit = sv.hitTest(svg, pt);
@@ -19665,8 +20076,10 @@ function initResultEditor({
         const clickedNote = hit.hitNote ? noteAtStep(draft.notes, hit.measure * bar + hit.hitNote.step * scale) : noteAtStep(draft.notes, edStep);
 
         if (mode === 'select') {
-          const spanStart = clickedNote ? clickedNote.startStep : hit.measure * bar;
-          const spanEnd = clickedNote ? endStep(clickedNote) : (hit.measure + 1) * bar;
+          const prev=draft.notes.findLast(n=>endStep(n)<=edStep);
+          const spanStart=clickedNote?.startStep ?? Math.max(timeBounds(draft).start,hit.measure*bar,prev?endStep(prev):0);
+          const spanEnd = clickedNote ? endStep(clickedNote) : Math.min(timeBounds(draft).end,(hit.measure+1)*bar,
+            draft.notes.find(n=>n.startStep>edStep)?.startStep ?? Infinity);
           if (event.shiftKey && selAnchor != null) {
             const anchorEnd = hasRange() ? selEnd : selAnchor + bar;
             setRange(Math.min(selAnchor, spanStart), Math.max(anchorEnd, spanEnd), selAnchor);
@@ -19679,7 +20092,12 @@ function initResultEditor({
           clearRange();
           openDrawerFor(hit.voiceId, edStep);
           container.focus({ preventScroll: true });
-          if (!hit.hitNote) writePitch(noteAtPosition(hit.position, alter));
+          const previous=clickedNote && (clickedNote.spelling ?? spellPitch(clickedNote.pitch,draft.keyCtx));
+          const accidental=previous && staffPosition(previous)===hit.position ? previous.alter :
+            defaultKeySigAlter((hit.position%7+7)%7,draft.keyCtx.fifths);
+          const target=noteAtPosition(hit.position,accidental);
+          if (!clickedNote || clickedNote.pitch!==target.pitch || staffPosition(previous)!==hit.position)
+            writePitch(target,false);
         }
       });
     },
@@ -19873,6 +20291,8 @@ function initResultEditor({
       container.focus({preventScroll:true});
     },
     commitResult(nextData) {
+      assertLocks(getResult().piece,nextData.piece,getResult().locks);
+      errorMsg='';
       if (activeVoiceId==null) openDrawerFor(getResult().piece.activeVoiceIds[0],0);
       past.push({data:getResult(), voiceId:activeVoiceId, step, selStart, selEnd, selAnchor});
       if (past.length>80) past.shift();
@@ -19896,11 +20316,14 @@ __exports.applyVoiceNotesToPiece = applyVoiceNotesToPiece;
 __exports.initResultEditor = initResultEditor;
 },
 "src/ui/scoreControls.js": function(__exports, __require) {
-const { getLang, MODE_LABELS, TONIC_NAMES, voiceName, voiceRoleLabel } = __require("src/ui/i18n.js");
-const { buildKeyContext, mod12 } = __require("src/theory/key.js");
+const { textureIssues } = __require("src/solver/texture.js");
+const { issuePosition } = __require("src/ui/diagnostics.js");
+const { formatSpelling, getLang, MODE_LABELS, TONIC_NAMES, voiceName, voiceRoleLabel } = __require("src/ui/i18n.js");
+const { buildKeyContext, mod12, spellPitch } = __require("src/theory/key.js");
 const { VOICE_IDS } = __require("src/theory/constants.js");
 const { barLabel, timeBounds } = __require("src/theory/meter.js");
 const { rebarScore, reviseScore, suggestChord } = __require("src/theory/checkedScore.js");
+const { lockSteps, intersects, lockWindow, toggleLock } = __require("src/theory/locks.js");
 const { changeHarmony, makeChord } = __require("src/theory/harmonyEdit.js");
 function uiText(de,en) { return getLang()==='de' ? de : en; }
 function element(type, text, cls) {
@@ -19989,6 +20412,47 @@ function renderAssignments(result, apply) {
   const labels = {file:tr('aus Datei','from file'),estimated:tr('geschätzt','estimated'),manual:tr('manuell','manual'),generated:tr('berechnet','generated')};
   document.getElementById('chordHint').textContent = tr('Akkorde anklicken zum Bearbeiten','Click a chord to edit')+' · '+sources.map(x=>labels[x]).join(', ');
 }
+function renderReview(result,focus,commit,play) {
+  const {piece:p,reference,locks}=result;
+  const q=p.stepsPerQuarter??1, {bar}=timeBounds(p);
+  const position=step=>issuePosition(p,{step,measure:1+Math.floor(step/bar),beat:1+step%bar/q,
+    location:'Takt '+(1+Math.floor(step/bar))+', Schlag '+(1+step%bar/q)});
+  const review=document.getElementById('textureReview');
+  const concerns=textureIssues(p,reference);
+  review.hidden=!concerns.length;
+  review.replaceChildren(element('summary',tr('Dissonanzen zusammen anhören','Review overlapping dissonances')+' · '+concerns.length),
+    element('p',tr('Die Wiedergabe beginnt eine Zählzeit vor der markierten Stelle. Die Auswahl zeigt dissonierende harmoniefremde Töne mit Vorhalt oder unterschiedlichen Notenwerten. Sie zählt nicht als zusätzlicher Regelfehler.',
+      'Playback begins one beat before the marked passage. These dissonant pairs involve non-chord notes with a suspension or mixed durations. They do not count as additional violations.'),'muted'));
+  const names={
+    suspension:tr('Vorhalt','suspension'),passing:tr('Durchgang','passing tone'),neighbor:tr('Wechselnote','neighbor'),
+    pdd:tr('betonter Durchgang','accented passing tone'),invalid_nct:tr('ungeklärt','unclassified'),
+  };
+  for (const issue of concerns) {
+    const labels=issue.voices.map(id=>{
+      const st=p.voices[id].atStep[issue.step], info=reference.nctMap.get(id)[st.noteIndex];
+      return voiceName(id)+' '+formatSpelling(st.span.spelling || spellPitch(st.pitch,p.keyCtx))+' ('+(names[info.type]??info.type)+')';
+    });
+    review.append(action('▶ '+position(issue.step)+' · '+labels.join(' / '),()=>{
+      focus(issue);
+      play(Math.max(timeBounds(p).start,issue.step-q));
+    }));
+  }
+  const lockList=document.getElementById('scoreLocks');
+  lockList.hidden=!locks.length;
+  lockList.replaceChildren(element('summary',tr('Fixierungen','Locks')+' · '+locks.length));
+  for (const lock of locks) {
+    const [a,b]=lockSteps(p,lock);
+    const label=lock.voice==='chord'?tr('Akkord','Chord'):voiceName(lock.voice);
+    const row=element('div');
+    row.append(action(label+' · '+position(a)+' – '+position(Math.max(a,b-1)),()=>focus({step:a})),
+      action(tr('Lösen','Unlock'),()=>{
+        const next=reviseScore(result,{});
+        next.locks=locks.filter(l=>l!==lock);
+        commit(next);
+      }));
+    lockList.append(row);
+  }
+}
 function openChordDialog(result, step, apply) {
   const p = result.piece;
   const h = p.harmonyAtStep[step];
@@ -20025,12 +20489,22 @@ function openChordDialog(result, step, apply) {
       const chord = auto ? suggestChord(p,a,b) : makeChord(p.keyCtx,deg,quality.value,Number(inversion.value),mod12(p.keyCtx.baseScalePcs[deg]+Number(shift.value)));
       const harmonies = changeHarmony(p,a,b,chord,auto?'estimated':'manual');
       const next = reviseScore(result,{harmonies});
-      dialog.close();
       apply(next);
+      dialog.close();
     } catch (e) { error.textContent = e.message; }
   }
+  const window=lockWindow(p,'chord',Math.max(start,h.startStep),Math.min(end,h.endStep));
+  const locked=result.locks.some(l=>intersects(l,window));
+  const toggle=action(locked?tr('Fixierung lösen','Unlock chord'):tr('Aktuellen Akkord fixieren','Lock current chord'),()=>{
+    try {
+      const next=reviseScore(result,{});
+      next.locks=toggleLock(result.locks,window);
+      apply(next);
+      dialog.close();
+    } catch (e) { error.textContent=e.message; }
+  });
   dialog.replaceChildren(title,box,error,action(tr('Übernehmen','Apply'),()=>commit(false)),
-    action(tr('Automatisch bestimmen','Estimate chord'),()=>commit(true)),action(tr('Abbrechen','Cancel'),()=>dialog.close()));
+    action(tr('Automatisch bestimmen','Estimate chord'),()=>commit(true)),toggle,action(tr('Abbrechen','Cancel'),()=>dialog.close()));
   dialog.showModal();
 }
 
@@ -20040,6 +20514,7 @@ __exports.action = action;
 __exports.choice = choice;
 __exports.assignParts = assignParts;
 __exports.renderAssignments = renderAssignments;
+__exports.renderReview = renderReview;
 __exports.openChordDialog = openChordDialog;
 },
 "src/ui/ruleSource.js": function(__exports, __require) {
@@ -20496,6 +20971,19 @@ const catalog = RULE_SOURCE.map((entry,i)=>({
   ...entry, de:summaries[i], chapter:chapters.filter(([first])=>first<=entry.number).at(-1),
   rules:PROFILE_RULES.filter(rule=>sections(rule.sec).has(entry.number)),
 }));
+// Explanations for the distinctions that are easy to miss in a single warning.
+const examples = {
+  25: ['C–G–F. Das F führt nach der Quinte sofort zurück. Der weitere schrittweise Ausgleich wird getrennt beurteilt.',
+    'C–G–F reverses immediately after the fifth. Longer-term stepwise recovery is assessed separately.'],
+  26: ['C | G im Bass. Ohne Vorgängerton fehlt die Vorbereitung. D–C | G hat die Gegenbewegung. Gleicher Akkordgrundton befreit vom Hinweis, außer bei I oder I⁶ nach I⁶₄. Zwischen I⁶₄ und V ist der Sprung erlaubt.',
+    'C | G in the bass has no preceding preparation. D–C | G reverses direction. The same chord root exempts the leap except I or I⁶ to I⁶₄. A leap between I⁶₄ and V is allowed.'],
+  32: ['C–E–D–E–C erreicht denselben Hochpunkt zweimal. Das zählt auch in der Oberstimme als grüner Hinweis. Ein Cantus ist davon ausgenommen.',
+    'C–E–D–E–C reaches the same peak twice. This is green even in the top voice. A cantus is exempt.'],
+  57: ['In C-Dur ist ein erstes E über der Tonika bei synkopiertem Einsatz möglich. Ohne Synkope ist es eine Ausnahme. Eine vorzeitige V–I-Kadenz wird unabhängig davon bewertet.',
+    'In C major, an opening E over the tonic is allowed with syncopation. Without it this is an exception. Premature V–I cadences are assessed separately.'],
+  67: ['Eine Halbe D ab Schlag 3 kann auf Schlag 4 mit einem neuen C eine Sekunde bilden. Entscheidend sind beide Stimmen, ihre Bewegung und die Art der Töne. Zwei gleichzeitig harmoniefremde Töne sind für sich kein pauschales Verbot.',
+    'A half-note D from beat 3 can form a second with a new C on beat 4. Both voices, their motion and note types matter. Concurrent non-chord notes alone do not imply a violation.'],
+};
 function sourceText(body) {
   const box = element('div',null,'source-text');
   let table;
@@ -20641,7 +21129,7 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
       const num=/^§?\d+$/.test(query) ? Number(query.replace('§','')) : 0;
       for (const section of catalog) {
         const {number,title,body,de,rules}=section;
-        const text=[title,body,de,...rules.map(r=>r.title)].join(' ').toLowerCase();
+        const text=[title,body,de,...(examples[number]??[]),...rules.flatMap(r=>[r.title,r.en??''])].join(' ').toLowerCase();
         if (num ? number!==num : !text.includes(query)) continue;
         if (species.value && !new RegExp('(?:species |sp|spezies )'+species.value+'\\b').test(text)) continue;
         const n=Number(voices.value);
@@ -20655,6 +21143,7 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
         }
         const item=element('details');
         item.append(element('summary','§'+number+' · '+(lang==='de'?de:title)));
+        if (examples[number]) item.append(element('p',examples[number][lang==='de'?0:1],'muted'));
         if (!rules.length) item.append(element('p',tr('Kein eigener Regler für diesen Abschnitt.','No separate control for this section.'),'muted'));
         for (const r of shown) item.append(control(r));
         const source=element('details',null,'source');
@@ -20704,7 +21193,10 @@ const variants = {
     ['frequency','32B','Fünf gleiche Töne unter neun','Five occurrences in nine notes'],
     ['tonic','32C','Häufung des Grundtons in einer Außenstimme','Frequent tonic in an outer voice'],
     ['stagnation','32D','Lange Folge im Terz- oder Quartrahmen','Extended passage within a third or fourth'],
-    ['climax','32','Mehrfacher Hochpunkt','Repeated climax'],
+    ],
+  G32_CLIMAX: [
+    ['top','32','Mehrfacher Hochpunkt der Oberstimme','Repeated climax in the upper voice'],
+    ['other','32','Mehrfacher Hochpunkt der übrigen Stimmen','Repeated climax in other voices'],
   ],
   R32_MOTIF_RED: [
     ['repeat','32A','Unmittelbare Wiederholung zweier Töne','Immediate two-note repeat'],
@@ -20741,7 +21233,15 @@ function profileRule(issue) {
 function normalizeProfile(raw) {
   if (!raw || typeof raw!=='object' || Array.isArray(raw)) throw new TypeError('Invalid profile');
   const profile = {};
-  for (const [id,value] of Object.entries(raw)) {
+  // Preserve settings exported before the upper-voice climax correction.
+  const settings = {...raw};
+  for (const [legacy,updated] of [['Y32_MELODY.climax','G32_CLIMAX.top'],['G32_CLIMAX','G32_CLIMAX.other']]) {
+    if (Object.hasOwn(settings,legacy)) {
+      if (!Object.hasOwn(settings,updated)) settings[updated]=settings[legacy];
+      delete settings[legacy];
+    }
+  }
+  for (const [id,value] of Object.entries(settings)) {
     const rule = index.get(id);
     if (!rule || !['red','yellow','green'].includes(value?.severity) || !Number.isInteger(value.cost) || value.cost<1 || value.cost>20000)
       throw new TypeError('Invalid rule setting · '+id);
@@ -20786,7 +21286,8 @@ const { importMusicXML } = __require("src/io/musicxmlImport.js");
 const { initRuleMenu } = __require("src/ui/ruleMenu.js");
 const { evaluateProfile } = __require("src/validator/ruleProfile.js");
 const { checkedResult } = __require("src/theory/checkedScore.js");
-const { renderAssignments, openChordDialog, uiText } = __require("src/ui/scoreControls.js");
+const { repairScore } = __require("src/solver/repair.js");
+const { renderReview, renderAssignments, openChordDialog, uiText } = __require("src/ui/scoreControls.js");
 const { exportMidiBytes } = __require("src/io/musicxml.js");
 const { solveCounterpoint } = __require("src/solver/solver.js");
 const { CounterpointAudioPlayer } = __require("src/ui/audioPlayer.js");
@@ -20819,6 +21320,7 @@ let currentRunId = 0;
 let isSolving = false;
 let cancelMainThread = false;
 let lastResult = null;
+let playReview = null;
 let lastAdaptedRanges = VOCAL_RANGES;
 const customVocalRanges = {};
 let openRangeVoiceId = null;
@@ -21290,6 +21792,9 @@ function initApp() {
     });
   }
   function canReplaceResult() {
+    if (lastResult?.locks.length) return confirm(uiText(
+      'Eine neue Partitur ersetzt den aktuellen Satz einschließlich aller Fixierungen. Zum Erhalten der Fixierungen „Satz verbessern“ verwenden. Trotzdem ersetzen?',
+      'A new score replaces the current score and all locks. Use “Improve score” to keep them. Replace anyway?'));
     return !lastResult?.revision || confirm(uiText('Die bearbeitete Partitur ersetzen?','Replace the edited score?'));
   }
   function clearFileResult() {
@@ -21442,6 +21947,11 @@ function initApp() {
     resultEditor?.paint();
   };
 
+  playReview=step=>{
+    player.stop();
+    startResultPlayback(step);
+  };
+
   playBtn.addEventListener('click', () => {
     if (!lastResult) return;
     if (player.isPaused) {
@@ -21512,6 +22022,45 @@ function initApp() {
     },
   });
 
+  const repairBtn=document.getElementById('repairBtn');
+  const repairStatus=document.getElementById('repairStatus');
+  let repairing=false, stopped=false;
+  repairBtn.onclick=async()=>{
+    if (repairing) { stopped=true; return; }
+    if (!lastResult || isSolving) return;
+    player.stop();
+    const cur=lastResult, profile=ruleMenu.current();
+    const settings=JSON.stringify(profile);
+    const stale=()=>lastResult!==cur || isSolving || JSON.stringify(ruleMenu.current())!==settings;
+    repairing=true;
+    repairBtn.textContent=uiText('Abbrechen','Cancel');
+    repairStatus.textContent=uiText('Suche läuft …','Searching …');
+    try {
+      const r=await repairScore(cur.piece,{
+        reference:cur.reference,locks:cur.locks,profile,
+        shouldCancel:()=>stopped || stale(),
+        onProgress:count=>{repairStatus.textContent=count+uiText(' Varianten geprüft',' alternatives checked');},
+      });
+      if (stopped || stale()) return;
+      if (r.changed) {
+        const next=checkedResult(r.piece,cur,parseInt(bpmSlider.value,10)||96,r.reference);
+        next.musicalityPenalty=r.music;
+        showReference=false;
+        resultEditor.commitResult(next);
+      }
+      const summary=v=>[v.validation.redCount,v.validation.yellowCount,v.validation.greenCount,v.texture.length].join('/');
+      repairStatus.textContent=r.changed
+        ? ruleMenu.label()+' · '+uiText('Rot/Gelb/Grün/Überlagerungen ','Red/yellow/green/overlaps ')+summary(r.before)+' → '+summary(r)
+        : uiText('Keine bessere Variante gefunden.','No better variant found.');
+    } catch(e) {
+      if (!stale()) repairStatus.textContent=e.message;
+    } finally {
+      if (stopped) repairStatus.textContent=uiText('Abgebrochen.','Cancelled.');
+      repairing=false;
+      stopped=false;
+      repairBtn.textContent=uiText('Satz verbessern','Improve score');
+    }
+  };
   document.getElementById('editScoreBtn').addEventListener('click',()=>{player.stop();resultEditor.open();});
   document.getElementById('dlSatbBtn').addEventListener('click', () => {
     if (!lastResult) return;
@@ -21700,7 +22249,8 @@ function initApp() {
     document.getElementById('exportIcon').setAttribute('title', t('exportAria'));
     document.getElementById('dlSatbBtn').textContent = t('dlSatb');
     document.getElementById('dlPianoBtn').textContent = t('dlPiano');
-    document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
+    document.getElementById('repairBtn').textContent=uiText('Satz verbessern','Improve score');
+  document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
     document.getElementById('dlMidiBtn').textContent = t('dlMidi');
     document.getElementById('voiceMuteBar').setAttribute('aria-label', t('voiceMuteAria'));
     document.getElementById('ruleHeading').textContent = t('ruleHeading');
@@ -21935,7 +22485,7 @@ function updateScore() {
     }, null, ruleMenu.open, step=>{
       player.stop();
       openChordDialog(lastResult,step,next=>resultEditor.commitResult(next));
-    });
+    },lastResult.locks);
     scoreView.setPlayback(lastPlaybackStep, followPlayback);
     scoreView.showIssue(focusedIssue, false);
   } catch (err) {
@@ -21946,6 +22496,7 @@ function updateScore() {
 }
 
 function refreshLocalizedResult(data) {
+  document.getElementById('repairStatus').textContent='';
   const lang = getLang();
   const custom = Object.keys(ruleMenu.current()).length>0;
   data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());
@@ -22003,6 +22554,7 @@ function refreshLocalizedResult(data) {
   }
 
   renderAssignments(data,next=>resultEditor.commitResult(next));
+  renderReview(data,issue=>selectIssue(issue),next=>resultEditor.commitResult(next),playReview);
   updateScore();
 
   document.getElementById('badgeRed').textContent = `${validation.redCount} ${t(validation.redCount === 1 ? 'redSingular' : 'redPlural')}`;

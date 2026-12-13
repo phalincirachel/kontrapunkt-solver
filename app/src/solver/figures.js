@@ -5,6 +5,7 @@
  * this module enumerates ONLY valid Artinfuser 1-measure melodic figures connecting
  * measure `m` to the next measure's downbeat target `pNext` under harmony `chord`!
  */
+import { harmonicLeapException } from '../theory/barLeap.js';
 import { VOCAL_RANGES } from '../theory/constants.js';
 import { quartersPerMeasure } from '../theory/meter.js';
 import { mod12, analyzeInterval } from '../theory/key.js';
@@ -922,7 +923,7 @@ function barlineLeapPenalty(prevPrev, prev, next, chord, nextChord) {
   const dist = Math.abs(next - prev);
   if (dist <= 2) return 0;
   const bigLeapExtra = dist >= 7 ? 75 : (dist >= 5 ? 28 : 0);
-  if (chord && nextChord && chord.rootPc === nextChord.rootPc) return 4 + bigLeapExtra;
+  if (harmonicLeapException(chord,nextChord)) return 4 + bigLeapExtra;
   if (prevPrev != null && Math.sign(prev - prevPrev) === -Math.sign(next - prev)) return 6 + bigLeapExtra; // prepared opposite (§26 exc 1)
   return 590 + bigLeapExtra; // Y26_BAR_LEAP (strictly outweighs 2 greens!)
 }

@@ -1,8 +1,11 @@
-import { getLang, MODE_LABELS, TONIC_NAMES, voiceName, voiceRoleLabel } from './i18n.js';
-import { buildKeyContext, mod12 } from '../theory/key.js';
+import { textureIssues } from '../solver/texture.js';
+import { issuePosition } from './diagnostics.js';
+import { formatSpelling, getLang, MODE_LABELS, TONIC_NAMES, voiceName, voiceRoleLabel } from './i18n.js';
+import { buildKeyContext, mod12, spellPitch } from '../theory/key.js';
 import { VOICE_IDS } from '../theory/constants.js';
 import { barLabel, timeBounds } from '../theory/meter.js';
 import { rebarScore, reviseScore, suggestChord } from '../theory/checkedScore.js';
+import { lockSteps, intersects, lockWindow, toggleLock } from '../theory/locks.js';
 import { changeHarmony, makeChord } from '../theory/harmonyEdit.js';
 
 export function uiText(de,en) { return getLang()==='de' ? de : en; }
@@ -95,6 +98,48 @@ export function renderAssignments(result, apply) {
   document.getElementById('chordHint').textContent = tr('Akkorde anklicken zum Bearbeiten','Click a chord to edit')+' · '+sources.map(x=>labels[x]).join(', ');
 }
 
+export function renderReview(result,focus,commit,play) {
+  const {piece:p,reference,locks}=result;
+  const q=p.stepsPerQuarter??1, {bar}=timeBounds(p);
+  const position=step=>issuePosition(p,{step,measure:1+Math.floor(step/bar),beat:1+step%bar/q,
+    location:'Takt '+(1+Math.floor(step/bar))+', Schlag '+(1+step%bar/q)});
+  const review=document.getElementById('textureReview');
+  const concerns=textureIssues(p,reference);
+  review.hidden=!concerns.length;
+  review.replaceChildren(element('summary',tr('Dissonanzen zusammen anhören','Review overlapping dissonances')+' · '+concerns.length),
+    element('p',tr('Die Wiedergabe beginnt eine Zählzeit vor der markierten Stelle. Die Auswahl zeigt dissonierende harmoniefremde Töne mit Vorhalt oder unterschiedlichen Notenwerten. Sie zählt nicht als zusätzlicher Regelfehler.',
+      'Playback begins one beat before the marked passage. These dissonant pairs involve non-chord notes with a suspension or mixed durations. They do not count as additional violations.'),'muted'));
+  const names={
+    suspension:tr('Vorhalt','suspension'),passing:tr('Durchgang','passing tone'),neighbor:tr('Wechselnote','neighbor'),
+    pdd:tr('betonter Durchgang','accented passing tone'),invalid_nct:tr('ungeklärt','unclassified'),
+  };
+  for (const issue of concerns) {
+    const labels=issue.voices.map(id=>{
+      const st=p.voices[id].atStep[issue.step], info=reference.nctMap.get(id)[st.noteIndex];
+      return voiceName(id)+' '+formatSpelling(st.span.spelling || spellPitch(st.pitch,p.keyCtx))+' ('+(names[info.type]??info.type)+')';
+    });
+    review.append(action('▶ '+position(issue.step)+' · '+labels.join(' / '),()=>{
+      focus(issue);
+      play(Math.max(timeBounds(p).start,issue.step-q));
+    }));
+  }
+  const lockList=document.getElementById('scoreLocks');
+  lockList.hidden=!locks.length;
+  lockList.replaceChildren(element('summary',tr('Fixierungen','Locks')+' · '+locks.length));
+  for (const lock of locks) {
+    const [a,b]=lockSteps(p,lock);
+    const label=lock.voice==='chord'?tr('Akkord','Chord'):voiceName(lock.voice);
+    const row=element('div');
+    row.append(action(label+' · '+position(a)+' – '+position(Math.max(a,b-1)),()=>focus({step:a})),
+      action(tr('Lösen','Unlock'),()=>{
+        const next=reviseScore(result,{});
+        next.locks=locks.filter(l=>l!==lock);
+        commit(next);
+      }));
+    lockList.append(row);
+  }
+}
+
 export function openChordDialog(result, step, apply) {
   const p = result.piece;
   const h = p.harmonyAtStep[step];
@@ -131,11 +176,21 @@ export function openChordDialog(result, step, apply) {
       const chord = auto ? suggestChord(p,a,b) : makeChord(p.keyCtx,deg,quality.value,Number(inversion.value),mod12(p.keyCtx.baseScalePcs[deg]+Number(shift.value)));
       const harmonies = changeHarmony(p,a,b,chord,auto?'estimated':'manual');
       const next = reviseScore(result,{harmonies});
-      dialog.close();
       apply(next);
+      dialog.close();
     } catch (e) { error.textContent = e.message; }
   }
+  const window=lockWindow(p,'chord',Math.max(start,h.startStep),Math.min(end,h.endStep));
+  const locked=result.locks.some(l=>intersects(l,window));
+  const toggle=action(locked?tr('Fixierung lösen','Unlock chord'):tr('Aktuellen Akkord fixieren','Lock current chord'),()=>{
+    try {
+      const next=reviseScore(result,{});
+      next.locks=toggleLock(result.locks,window);
+      apply(next);
+      dialog.close();
+    } catch (e) { error.textContent=e.message; }
+  });
   dialog.replaceChildren(title,box,error,action(tr('Übernehmen','Apply'),()=>commit(false)),
-    action(tr('Automatisch bestimmen','Estimate chord'),()=>commit(true)),action(tr('Abbrechen','Cancel'),()=>dialog.close()));
+    action(tr('Automatisch bestimmen','Estimate chord'),()=>commit(true)),toggle,action(tr('Abbrechen','Cancel'),()=>dialog.close()));
   dialog.showModal();
 }

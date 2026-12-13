@@ -14,6 +14,7 @@
  *   - 'best_effort': NEVER fails — converts infeasible hard constraints to +10000 penalties so even
  *                    chromatic or non-standard user melodies always receive the best possible counterpoint!
  */
+import { harmonicLeapException } from '../theory/barLeap.js';
 import { VOCAL_RANGES, VOICE_IDS, getVoiceRegister, isAdjacentUpperPair, isHigherVoice } from '../theory/constants.js';
 import { quartersPerMeasure, resolveMeter } from '../theory/meter.js';
 import { mod12, analyzeInterval, spellPitch, expectedTritoneResolutionPcs, modulatingProgression } from '../theory/key.js';
@@ -577,7 +578,7 @@ function expandVoicesForMeasure({
 
         // §26 Barline leap check (for SP1, every move crosses a barline!)
         const dist = Math.abs(p - prevEnd);
-        if (dist >= 3 && state.chord.rootPc !== chord.rootPc) {
+        if (dist >= 3 && !harmonicLeapException(state.chord,chord)) {
           const prevPrev = state.parent?.endPitches?.[vId];
           const prevDir = prevPrev != null ? Math.sign(prevEnd - prevPrev) : 0;
           const currDir = Math.sign(p - prevEnd);
@@ -848,7 +849,7 @@ function expandVoicesForMeasure({
             const iv1 = analyzeInterval(prevEnd, p1, keyCtx);
             let c1 = structuralLeapCost(vId, prevEnd, p1, false, state, false, vId === topVoiceId, vId === botVoiceId, keyCtx, measures, vocalRanges);
             if (m === 1 && state.chord.rootDeg === 0 && mod12(prevEnd) === state.chord.thirdPc) {
-              c1 += 590; // Breaking bar-1->2 tie strips crossesBarline and triggers Y57_MOD_CAD on bar-1 3rd!
+              c1 += 210; // Without the tie, the opening third is a green §57A exception.
             }
             if (Math.abs(p1 - prevEnd) >= 3 && state.chord.rootPc !== chord.rootPc) {
               const prevDir = prevPrevSp4 != null ? Math.sign(prevEnd - prevPrevSp4) : 0;

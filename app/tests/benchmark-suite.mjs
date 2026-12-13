@@ -2,6 +2,7 @@
  * Comprehensive Multi-CF, Multi-Voice, Multi-Species Benchmark Suite
  * Evaluates the 3-stage Solver strictly against the FROZEN Artinfuser Validator (`validatePiece`).
  */
+import { auditRepair } from './repair-audit.mjs';
 import { BENCHMARK_CANTUS_FIRMI } from '../src/io/parsers.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
 
@@ -50,7 +51,7 @@ async function main() {
       totalRuns++;
       const t0 = Date.now();
       try {
-        const res = await solveCounterpoint({
+        const res = await solveCounterpoint({onRepair:auditRepair,
           cantusPitches: cf.pitches,
           voiceRoles: cfg.roles,
           mode: cf.mode,
@@ -90,7 +91,7 @@ async function main() {
       totalRuns++;
       const t0 = Date.now();
       try {
-        const res = await solveCounterpoint({
+        const res = await solveCounterpoint({onRepair:auditRepair,
           cantusPitches: cf.pitches,
           voiceRoles: roles,
           mode: cf.mode,

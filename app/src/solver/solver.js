@@ -21,6 +21,7 @@ import { solveStructuralSkeletons } from './skeleton.js';
 import { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } from './figures.js';
 import { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { solveSpeciesFive } from './speciesFive.js';
+import { repairScore } from './repair.js';
 import { searchWithProfile } from './profileSearch.js';
 import { solveFixedMelody } from './fixedMelody.js';
 
@@ -97,9 +98,27 @@ function makeFeedbackPenalty({ piece, validation }, allowYellowFeedback = true) 
 }
 
 export async function solveCounterpoint(options, plannedEntries = null) {
-  if (options.ruleProfile && Object.keys(options.ruleProfile).length)
-    return searchWithProfile(options, input=>solveBase(input,plannedEntries));
-  return solveBase(options,plannedEntries);
+  if (plannedEntries) return solveBase(options,plannedEntries);
+  const started=Date.now();
+  const custom=options.ruleProfile && Object.keys(options.ruleProfile).length;
+  const input={...options,onProgress:info=>{if(info.phase!=='done') options.onProgress?.(info);}};
+  const result=custom ? await searchWithProfile(input, solveBase) : await solveBase(input);
+  const polished=await repairScore(result.piece,{
+    reference:result.reference??result.validation,profile:custom?options.ruleProfile:null,
+    manual:false,budget:({fast:110,standard:210,thorough:310,deep:460})[options.effort]??120,
+    shouldCancel:options.shouldCancel,
+  });
+  options.onRepair?.(polished);
+  if (polished.changed) {
+    result.piece=polished.piece;
+    result.validation=polished.validation;
+    if (custom) result.reference=polished.reference;
+    result.musicalityPenalty=polished.music;
+    if (!result.validation.redCount && result.fallbackTier==='best_effort') result.fallbackTier='expanded';
+  }
+  result.elapsedMs=Date.now()-started;
+  options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
+  return result;
 }
 
 async function solveBase({
@@ -473,7 +492,7 @@ async function solveBase({
         && firstBarVoices.filter(other => other !== id).length >= 2)
       .filter(id => allCandidates[0].validation.violations.some(v =>
         v.severity === 'yellow' && v.measure != null && v.measure <= 2
-        && (v.code === 'Y26_BAR_LEAP' || v.code === 'Y57_MOD_CAD')
+        && (v.code === 'Y26_BAR_LEAP' || v.code === 'Y26_BASS_ENTRY' || v.code === 'Y57_MOD_CAD')
         && v.voices?.includes(id)))
       .sort((a, b) => (voiceRoles[a] === 'sp2' ? 0 : 1) - (voiceRoles[b] === 'sp2' ? 0 : 1))[0];
     if (delayCandidate != null) {
@@ -2463,7 +2482,7 @@ async function polishWithLNS({
       }
     }
 
-    // 1b. Final-bar + Penultimate-bar (and 2-bar antepenultimate) joint florid repair FIRST (fast, fixes Y57_MOD_CAD, final G37 & G32_CLIMAX!)
+    // 1b. Final-bar + Penultimate-bar (and 2-bar antepenultimate) joint florid repair FIRST (fast, fixes G57_END, final G37 & G32_CLIMAX!)
     if (floridVoiceIds.length > 0 && Date.now() <= deadlineMs) {
       const mPen = measures - 2;
       const mFin = measures - 1;
@@ -2498,7 +2517,7 @@ async function polishWithLNS({
           }
         }
 
-        // If an outer florid voice STILL doesn't end on tonic (Y57_MOD_CAD), try 2-bar (mPen-1 + mPen + mFin) rescue!
+        // If an outer florid voice STILL doesn't end on tonic (G57_END), try 2-bar (mPen-1 + mPen + mFin) rescue!
         const updatedFinP = bestPiece.voices[vId].atStep[finStart]?.pitch;
         if (measures >= 4 && (vId === topVoiceId || vId === botVoiceId) && updatedFinP != null && mod12(updatedFinP) !== keyCtx.root && Date.now() <= deadlineMs) {
           const mAnte = mPen - 1;

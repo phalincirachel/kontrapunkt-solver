@@ -1,0 +1,167 @@
+import { solveCounterpoint } from './solver.js';
+import { repairScore } from './repair.js';
+import { timeBounds } from '../theory/meter.js';
+import { buildPiece } from '../theory/score.js';
+import { assertLocks, lockSteps } from '../theory/locks.js';
+import { validatePiece } from '../validator/validator.js';
+import { evaluateProfile } from '../validator/ruleProfile.js';
+import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
+import { textureIssues } from './texture.js';
+
+const resolution = piece => piece.stepsPerQuarter ?? 1;
+const fixed = track => ['cantus','melody'].includes(track.role);
+
+// Both scores use the same pickup and final bar. Work on the finer grid so
+// neither an edited eighth nor a new florid figure has to be rounded.
+function scaled(events, factor) {
+  return events.map(e => ({...e,startStep:e.startStep*factor,endStep:e.endStep*factor,
+    durationSteps:(e.endStep-e.startStep)*factor}));
+}
+
+function spliceEvents(old, fresh, windows) {
+  const protectedEvents = old.filter(e=>windows.some(([a,b])=>a<e.endStep && e.startStep<b));
+  // A lock through a tied note protects the entire note. Empty windows
+  // are kept too, since they may represent protected rests.
+  const excluded = windows.concat(protectedEvents.map(e=>[e.startStep,e.endStep])).sort((a,b)=>a[0]-b[0]);
+  const result = protectedEvents.slice();
+  for (const event of fresh) {
+    let start = event.startStep;
+    const add = end => {
+      if (end>start) result.push({...event,startStep:start,endStep:end,durationSteps:end-start});
+    };
+    for (const [a,b] of excluded) {
+      if (a>=event.endStep) break;
+      if (b<=start) continue;
+      add(a);
+      start=b;
+    }
+    add(event.endStep);
+  }
+  return result.sort((a,b)=>a.startStep-b.startStep);
+}
+
+export function combineScores(piece, donor, locks) {
+  const stepsPerQuarter = Math.max(resolution(piece),resolution(donor));
+  const a=stepsPerQuarter/resolution(piece), b=stepsPerQuarter/resolution(donor);
+  if (piece.measures!==donor.measures || (piece.meter??'4/4')!==(donor.meter??'4/4') ||
+      ['pickupSteps','finalSteps'].some(k=>(piece[k]||0)*a!==(donor[k]||0)*b))
+    throw new Error('Incompatible bar lengths');
+  const windows=id=>locks.filter(l=>l.voice===id).map(l=>lockSteps(piece,l).map(s=>s*a));
+  const voices={};
+  for (const id of piece.activeVoiceIds) {
+    const track=piece.voices[id], notes=scaled(track.notes,a);
+    voices[id]={role:track.role,notes:fixed(track) ? notes :
+      spliceEvents(notes,scaled(donor.voices[id].notes,b),windows(id))};
+  }
+  const harmonies=spliceEvents(scaled(piece.harmonies,a),scaled(donor.harmonies,b),windows('chord'));
+  const result=buildPiece({...piece,voices,harmonies,stepsPerQuarter,
+    pickupSteps:piece.pickupSteps*a||0,finalSteps:piece.finalSteps*a||0});
+  assertLocks(piece,result,locks);
+  return result;
+}
+
+function signature(piece) {
+  const q=resolution(piece);
+  return JSON.stringify(piece.activeVoiceIds.map(id=>piece.voices[id].notes.map(n=>
+    [n.pitch,n.startStep/q,n.durationSteps/q])));
+}
+
+function assess(piece,profile) {
+  const reference=validatePiece(piece), v=evaluateProfile(reference,profile);
+  const texture=textureIssues(piece,reference);
+  const music=computeMusicalityPenalty(piece,reference);
+  return {piece,reference,music,rank:[v.redCount,v.redCost,v.yellowCount,v.yellowCost,
+    texture.length,texture.reduce((sum,t)=>sum+t.cost,0),v.styleExceptions?.length??0,
+    music+GREEN_COST_WEIGHT*v.greenCost]};
+}
+function compare(x,y) {
+  for (let i=0;i<x.rank.length;i++) if (x.rank[i]!==y.rank[i]) return x.rank[i]-y.rank[i];
+  return 0;
+}
+
+export async function recompose({piece,locks,profile,effort='standard',shouldCancel,onProgress}) {
+  assertLocks(piece,piece,locks);
+  const ids=piece.activeVoiceIds, anchors=ids.filter(id=>fixed(piece.voices[id]));
+  if (anchors.length!==1 || piece.measures<3 || ids.length<2) throw new Error('Invalid cantus');
+  const anchor=piece.voices[anchors[0]], q=resolution(piece);
+  const bar=piece.totalSteps/piece.measures;
+  const regular=anchor.role==='cantus' && !piece.pickupSteps && !piece.finalSteps &&
+    anchor.notes.length===piece.measures && anchor.notes.every((n,i)=>n.startStep===i*bar && n.durationSteps===bar);
+  const input=regular ? {cantusPitches:anchor.notes.map(n=>n.pitch)} :
+    {fixedMelody:{measures:piece.measures,stepsPerQuarter:q,meter:piece.meter,
+      pickupSteps:piece.pickupSteps,finalSteps:piece.finalSteps,notes:anchor.notes},
+      harmonicRhythm:piece.harmonicRhythm};
+  const [limit,budget]=({fast:[2,500],standard:[3,1500],thorough:[5,3500],deep:[7,6500]})[effort];
+  const baseline=assess(piece,profile), original=signature(piece);
+  if (shouldCancel?.()) throw new Error('Cancelled');
+  const pool=[], seen=new Set();
+  let best=null;
+  function collect(donor) {
+    if (!donor || shouldCancel?.()) return;
+    const candidate=combineScores(piece,donor,locks);
+    const notes=signature(candidate);
+    if (notes===original) return;
+    const key=notes+JSON.stringify(candidate.harmonies.map(h=>[h.startStep,h.chord.id]));
+    if (seen.has(key)) return;
+    seen.add(key);
+    const assessed=assess(candidate,profile);
+    consider(assessed);
+    pool.push(assessed);
+    pool.sort(compare);
+    if (pool.length>limit) pool.pop();
+  }
+  const solved=await solveCounterpoint({...input,effort,shouldCancel,meter:piece.meter,
+    voiceRoles:Object.fromEntries(ids.map(id=>[id,piece.voices[id].role])),
+    vocalRanges:piece.vocalRanges,mode:piece.keyCtx.mode,tonic:piece.keyCtx.root,
+    autoTransposeCf:false,ruleProfile:profile,
+    onProgress:info=>onProgress?.(Math.round(info.percent*0.7)),
+    onCandidate:(_,donor)=>collect(donor)});
+  collect(solved.piece);
+  // Preserve complete phrases on either side of a join. Only cross at
+  // boundaries where no voice sustains a note and no harmony is split.
+  const {start,end}=timeBounds(piece);
+  const slices=(score,m)=>{
+    const step=m*score.totalSteps/score.measures;
+    return score.harmonyAtStep[step]?.startStep<step ||
+      ids.some(id=>score.voices[id].atStep[step]?.span.startStep<step);
+  };
+  for (const {piece:donor} of pool.slice()) {
+    const seams=[start];
+    for (let m=1;m<piece.measures;m++) {
+      if (!slices(piece,m) && !slices(donor,m)) seams.push(m*bar);
+    }
+    seams.push(end);
+    // Limit expensive whole-score evaluations on long imported scores.
+    const stride=Math.max(1,Math.ceil((seams.length-1)/(limit*12)));
+    for (let i=0;i<seams.length-1;i+=stride) {
+      if (shouldCancel?.()) throw new Error('Cancelled');
+      const left=seams[i], right=seams[Math.min(seams.length-1,i+stride)];
+      for (const [from,to] of [[left,right],[left,end],[start,right]]) {
+        const keep=[];
+        for (const voice of [...ids,'chord']) {
+          if (start<from) keep.push({voice,start:0,end:(from-start)*2/q});
+          if (to<end) keep.push({voice,start:(to-start)*2/q,end:(end-start)*2/q});
+        }
+        if (keep.length) collect(combineScores(piece,donor,keep));
+      }
+    }
+  }
+  function consider(candidate) {
+    if (signature(candidate.piece)===original || candidate.rank.some((x,i)=>x>baseline.rank[i]) ||
+        candidate.reference.yellowCost>baseline.reference.yellowCost ||
+        candidate.reference.redCost>baseline.reference.redCost ||
+        candidate.reference.redCount>baseline.reference.redCount ||
+        (best && compare(candidate,best)>=0)) return;
+    assertLocks(piece,candidate.piece,locks);
+    best=candidate;
+  }
+  for (const [i,c] of pool.entries()) {
+    if (shouldCancel?.()) throw new Error('Cancelled');
+    const polished=await repairScore(c.piece,{reference:c.reference,locks,profile,shouldCancel,
+      budget:Math.ceil(budget/pool.length),
+      onProgress:(n,max)=>onProgress?.(70+Math.floor(30*(i+n/max)/pool.length))});
+    if (polished.changed) consider(assess(polished.piece,profile));
+  }
+  if (shouldCancel?.()) throw new Error("Cancelled");
+  return best;
+}

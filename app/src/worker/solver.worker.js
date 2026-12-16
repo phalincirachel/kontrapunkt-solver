@@ -1,6 +1,7 @@
 /**
  * Web Worker for Non-Blocking Counterpoint Generation in the Browser
  */
+import { recompose } from '../solver/recompose.js';
 import { solveCounterpoint } from '../solver/solver.js';
 
 let cancelCurrent = false;
@@ -10,6 +11,17 @@ self.onmessage = async (event) => {
 
   if (msg.type === 'cancel') {
     cancelCurrent = true;
+    return;
+  }
+
+  if (msg.type === 'recompose') {
+    try {
+      const data=await recompose({...msg.payload,
+        onProgress:percent=>self.postMessage({type:'progress',percent})});
+      self.postMessage({type:'result',data});
+    } catch (err) {
+      self.postMessage({type:'error',error:err.message});
+    }
     return;
   }
 

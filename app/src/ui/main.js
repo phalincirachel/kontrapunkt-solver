@@ -13,6 +13,8 @@ import { importMusicXML } from '../io/musicxmlImport.js';
 import { initRuleMenu } from './ruleMenu.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { checkedResult } from '../theory/checkedScore.js';
+import { recompose } from '../solver/recompose.js';
+import { assertLocks } from '../theory/locks.js';
 import { repairScore } from '../solver/repair.js';
 import { renderReview, renderAssignments, openChordDialog, uiText } from './scoreControls.js';
 import { CLEFS } from './notation.js';
@@ -160,7 +162,7 @@ export function initApp() {
   for (const preset of PRESET_CANTUS_FIRMI) {
     cantusPresets.append(new Option(PRESET_LABELS[preset.id]?.[getLang()] || preset.name, preset.id));
   }
-  presetSelect.append(floridPresets, cantusPresets);
+  presetSelect.append(cantusPresets, floridPresets);
   ensembleSelect.add(new Option(t('ensembleCustom'), ''));
   for (const preset of ENSEMBLE_PRESETS) {
     ensembleSelect.add(new Option(ENSEMBLE_PRESET_LABELS[preset.id]?.[getLang()] || preset.label, preset.id));
@@ -765,18 +767,62 @@ export function initApp() {
 
   const repairBtn=document.getElementById('lockedRepairBtn');
   const repairStatus=document.getElementById('repairStatus');
-  let repairing=false, stopped=false;
-  repairBtn.onclick=async()=>{
-    if (repairing) { stopped=true; return; }
+  const composeBtn=document.getElementById('recomposeBtn');
+  const composeLabel=()=>uiText('Mit Fixierungen neu komponieren','Recompose with locks');
+  let activeSearch=null, stopped=false, rejectJob;
+  repairBtn.onclick=()=>search(false);
+  composeBtn.onclick=()=>search(true);
+  async function search(full) {
+    const button=full?composeBtn:repairBtn;
+    if (activeSearch) {
+      stopped=true;
+      rejectJob?.(new Error('Cancelled'));
+      return;
+    }
     if (!lastResult || isSolving) return;
     player.stop();
     const cur=lastResult, profile=ruleMenu.current();
     const settings=JSON.stringify(profile);
     const stale=()=>lastResult!==cur || isSolving || JSON.stringify(ruleMenu.current())!==settings;
-    repairing=true;
-    repairBtn.textContent=uiText('Abbrechen','Cancel');
+    activeSearch=button;
+    const other=full?repairBtn:composeBtn;
+    other.disabled=true;
+    button.textContent=uiText('Abbrechen','Cancel');
     repairStatus.textContent=uiText('Suche läuft …','Searching …');
+    let job=null;
     try {
+      if (full) {
+        const payload={piece:cur.piece,locks:cur.locks,effort:effortSelect.value,profile};
+        const progress=n=>{
+          if (stale()) rejectJob?.(new Error('Cancelled'));
+          else repairStatus.textContent=uiText('Komponiere … ','Composing … ')+n+' %';
+        };
+        if (worker) job=window.__INLINE_SOLVER_WORKER_BLOB_URL__
+          ? new Worker(window.__INLINE_SOLVER_WORKER_BLOB_URL__)
+          : new Worker(new URL('../worker/solver.worker.js',import.meta.url),{type:'module'});
+        const result=job ? await new Promise((resolve,reject)=>{
+          rejectJob=reject;
+          job.onerror=()=>reject(new Error('Worker error'));
+          job.onmessage=({data})=>{
+            if (data.type==='progress') progress(data.percent);
+            else if (data.type==='result') resolve(data.data);
+            else reject(new Error(data.error));
+          };
+          job.postMessage({type:'recompose',payload});
+        }) : await recompose({...payload,onProgress:progress,shouldCancel:()=>stopped || stale()});
+        if (stopped || stale()) return;
+        if (!result) {
+          repairStatus.textContent=uiText('Keine gleichwertige oder bessere neue Fassung gefunden.','No new version of equal or better quality found.');
+          return;
+        }
+        assertLocks(cur.piece,result.piece,cur.locks);
+        const next=checkedResult(result.piece,cur,Number(bpmSlider.value),result.reference);
+        next.musicalityPenalty=result.music;
+        showReference=false;
+        resultEditor.commitResult(next);
+        repairStatus.textContent=uiText('Neu komponiert · Fixierungen erhalten','Recomposed · Locks preserved');
+        return;
+      }
       const r=await repairScore(cur.piece,{
         reference:cur.reference,locks:cur.locks,profile,
         budget:({fast:500,standard:1500,thorough:3500,deep:6500})[effortSelect.value]??1500,
@@ -798,7 +844,11 @@ export function initApp() {
       if (!stale()) repairStatus.textContent=e.message;
     } finally {
       if (stopped) repairStatus.textContent=uiText('Abgebrochen.','Cancelled.');
-      repairing=false;
+      job?.terminate();
+      rejectJob=null;
+      activeSearch=null;
+      other.disabled=false;
+      composeBtn.textContent=composeLabel();
       stopped=false;
       repairBtn.textContent=uiText('Satz verbessern','Improve score');
     }
@@ -996,7 +1046,8 @@ export function initApp() {
     document.getElementById('dlSatbBtn').textContent = t('dlSatb');
     document.getElementById('dlPianoBtn').textContent = t('dlPiano');
     repairBtn.textContent=uiText('Satz verbessern','Improve score');
-  document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
+    composeBtn.textContent=activeSearch===composeBtn?t('cancelBtn'):composeLabel();
+    document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
     document.getElementById('dlMidiBtn').textContent = t('dlMidi');
     document.getElementById('voiceMuteBar').setAttribute('aria-label', t('voiceMuteAria'));
     document.getElementById('ruleHeading').textContent = t('ruleHeading');
@@ -1277,6 +1328,8 @@ function refreshLocalizedResult(data) {
 
   document.getElementById('resultKey').textContent = `${formatKeyLabel(piece.keyCtx, lang)}${shiftTxt}`;
 
+  document.getElementById('recomposeBtn').hidden = !data.locks?.length || piece.measures<3 ||
+    piece.activeVoiceIds.length<2 || piece.activeVoiceIds.filter(id=>['melody','cantus'].includes(piece.voices[id].role)).length!==1;
   document.getElementById('lockedRepairBtn').hidden = !data.locks?.length;
   const muteBar = document.getElementById('voiceMuteBar');
   const heading = document.createElement('span');

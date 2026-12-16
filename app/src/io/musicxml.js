@@ -186,8 +186,8 @@ function renderMeasureEventsXml(events, keyCtx, voiceNum = null, staffNum = null
   return xml;
 }
 
-export function exportMusicXML(piece, format = 'satb') {
-  return format === 'piano' ? exportPianoXML(piece) : exportSATBXML(piece);
+export function exportMusicXML(piece, format = 'satb', tenorClef = 'treble') {
+  return format === 'piano' ? exportPianoXML(piece) : exportSATBXML(piece, tenorClef);
 }
 
 function measureTag(piece,m) {
@@ -211,7 +211,7 @@ function harmonyXml(piece,m) {
   return xml;
 }
 
-function exportSATBXML(piece) {
+function exportSATBXML(piece, tenorClef) {
   const { measures, keyCtx, activeVoiceIds, voices } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
   const meterObj = resolveMeter(piece.meter);
@@ -238,7 +238,8 @@ function exportSATBXML(piece) {
       xml += measureTag(piece,m);
       if (m === 0) {
         let clefXml = '<clef><sign>G</sign><line>2</line></clef>';
-        if (vId === 2 || vId === 3) clefXml = '<clef><sign>F</sign><line>4</line></clef>';
+        if (vId === 2) clefXml = '<clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>';
+        if ((vId === 2 && tenorClef === 'bass') || vId === 3) clefXml = '<clef><sign>F</sign><line>4</line></clef>';
         xml += `<attributes><divisions>${quarter}</divisions><key><fifths>${fifths}</fifths><mode>${keyCtx.mode === 'melodic_minor' ? 'minor' : keyCtx.mode}</mode></key><time><beats>${meterObj.beats}</beats><beat-type>${meterObj.beatType}</beat-type></time>${clefXml}</attributes>`;
       }
       if (vId === activeVoiceIds[0]) xml += harmonyXml(piece,m);

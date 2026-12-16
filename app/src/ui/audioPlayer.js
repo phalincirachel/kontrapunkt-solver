@@ -43,6 +43,7 @@ export class CounterpointAudioPlayer {
     this.lastBpm = 96;
     this.lastOpts = null;
     this.activeNodes = [];
+    this.voiceGains = new Map();
     this.rafId = null;
     this.startAudioTime = 0;
     this.secondsPerStep = 0.5;
@@ -77,6 +78,12 @@ export class CounterpointAudioPlayer {
       } catch {}
     }
     this.activeNodes = [];
+    this.voiceGains.clear();
+  }
+
+  setVoiceMuted(id, muted) {
+    const gain = this.voiceGains.get(id);
+    if (gain) gain.gain.setTargetAtTime(muted ? 0 : 1,this.ctx.currentTime,0.008);
   }
 
   play(piece, bpm = 96, opts = {}) {
@@ -109,7 +116,11 @@ export class CounterpointAudioPlayer {
     this.activeNodes.push(master);
 
     for (const vId of piece.activeVoiceIds) {
-      if (mutedVoices.has(vId)) continue;
+      const level = this.ctx.createGain();
+      level.gain.value = mutedVoices.has(vId) ? 0 : 1;
+      level.connect(master);
+      this.voiceGains.set(vId,level);
+      this.activeNodes.push(level);
       const track = piece.voices[vId];
       const patch = VOICE_PATCHES[vId] || VOICE_PATCHES[1];
       const sineCoefficients = Float32Array.of(0, ...patch.harmonics);
@@ -120,10 +131,10 @@ export class CounterpointAudioPlayer {
       const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
       if (panner) {
         panner.pan.value = patch.pan;
-        panner.connect(master);
+        panner.connect(level);
         this.activeNodes.push(panner);
       }
-      const targetNode = panner || master;
+      const targetNode = panner || level;
 
       const vibrato = this.ctx.createOscillator();
       vibrato.frequency.value = patch.vibratoHz;

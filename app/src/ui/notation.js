@@ -1,11 +1,33 @@
 /** Shared VexFlow notation for the partitur and the cantus editor. */
+const tenorTreble = {name:'treble',bottom:23,octaveShift:-1,annotation:'8vb'};
 export const CLEFS = [
   { name: 'treble', bottom: 30, octaveShift: 0 },
   { name: 'treble', bottom: 30, octaveShift: 0 },
-  { name: 'bass', bottom: 18, octaveShift: 0 },
+  tenorTreble,
   { name: 'bass', bottom: 18, octaveShift: 0 },
   { name: 'treble', bottom: 30, octaveShift: 0 },
 ];
+
+// The clef is a display preference. Neither sounding pitch nor solver input changes.
+export function bindTenorClef(svg, stave, lang) {
+  const title = CLEFS[2] === tenorTreble
+    ? (lang === 'de' ? 'Tenor im Bassschlüssel anzeigen' : 'Show tenor in bass clef')
+    : (lang === 'de' ? 'Tenor im oktavierten Violinschlüssel anzeigen' : 'Show tenor in octave treble clef');
+  const target = svgElement('rect',{x:stave.getX()+3,y:stave.getYForLine(0)-15,
+    width:32,height:77,rx:4,class:'tenor-clef',role:'button',tabindex:0,'aria-label':title});
+  target.append(svgElement('title',{},title));
+  target.onpointerdown = e => e.stopPropagation();
+  target.onclick = e => {
+    e.stopPropagation();
+    CLEFS[2] = CLEFS[2] === tenorTreble ? CLEFS[3] : tenorTreble;
+    document.dispatchEvent(new Event('tenorclefchange'));
+  };
+  target.onkeydown = e => {
+    e.stopPropagation();
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); target.onclick(e); }
+  };
+  svg.append(target);
+}
 
 const DURATIONS = { whole: 'w', half: 'h', quarter: 'q', eighth: '8' };
 const ACCIDENTALS = { '-2': 'bb', '-1': 'b', 0: 'n', 1: '#', 2: '##' };

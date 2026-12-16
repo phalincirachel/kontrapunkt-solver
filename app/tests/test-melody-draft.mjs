@@ -2,8 +2,53 @@ import assert from 'node:assert/strict';
 import { buildKeyContext } from '../src/theory/key.js';
 import {
   changeDraftMeter, draftFromPitches, editTie, formatMelodyDraft, insertDraftBar, makeMelodyInput, parseMelodyDraft,
-  removeDraftBar, transposeDraft, writeDraftEvent,
+  removeDraftBar, transposeDraft, writeDraftEvent, overwriteEvent, editPickedEvents, pickedClip,
 } from '../src/ui/melodyDraft.js';
+import { adjacentPick, eighthGrid, hitAnchor, nearestGrid, pickAt, togglePick } from '../src/ui/staffInteraction.js';
+import { applyEditorDrafts } from '../src/ui/resultEditor.js';
+import { buildPiece } from '../src/theory/score.js';
+import { sliceVoiceIntoMeasures } from '../src/io/musicxml.js';
+
+{
+  const draft = parseMelodyDraft('C4:H. D4:Q | E4:H F4:H');
+  const item = pickAt(draft,0,6,{noteIndex:1});
+  const resized = editPickedEvents(draft,[item],'duration',4);
+  assert.deepEqual(resized.notes.map(n=>[n.startStep,n.durationSteps]),[[0,6],[6,4],[10,2],[12,4]]);
+  assert.equal(draft.notes[1].durationSteps,2);
+  const keyCtx = buildKeyContext(0,'major');
+  const piece = buildPiece({keyCtx,measures:2,voices:{
+    0:{role:'sp1',notes:draft.notes.map(n=>({...n,startStep:n.startStep/2,durationSteps:n.durationSteps/2}))},
+    3:{role:'cantus',notes:[{pitch:48,startStep:0,durationSteps:4},{pitch:50,startStep:4,durationSteps:4}]},
+  },harmonies:[0,4].map(startStep=>({startStep,endStep:startStep+4,chord:keyCtx.chords[0]}))});
+  const changed = applyEditorDrafts({piece},new Map([[0,resized]]),96);
+  const [first,second] = sliceVoiceIntoMeasures(changed.piece.voices[0],2);
+  assert.equal(first.at(-1).tieStart,true);
+  assert.equal(second[0].tieStop,true);
+  assert.equal(second[0].dur,1);
+  assert.match(changed.xmlSatb,/tie type="start"/);
+  const offbeat = overwriteEvent(draft,3,2,{pitch:65});
+  assert.deepEqual(offbeat.notes.slice(0,3).map(n=>[n.startStep,n.durationSteps]),[[0,3],[3,2],[5,1]]);
+  const lifted = applyEditorDrafts({piece},new Map([[0,offbeat]]),96).piece;
+  assert.equal(lifted.stepsPerQuarter,2);
+  assert.equal(lifted.voices[3].notes[1].startStep,8);
+  assert.equal(lifted.harmonies[1].startStep,8);
+  const longer = overwriteEvent(draft,14,4,{pitch:67});
+  const extended = applyEditorDrafts({piece},new Map([[0,longer]]),96).piece;
+  assert.equal(extended.measures,3);
+  assert.equal(extended.harmonies.at(-1).endStep,12);
+  const other = pickAt(draft,0,12,{noteIndex:3});
+  const picks = togglePick([item],other,true);
+  assert.deepEqual(togglePick(picks,item,true),[other]);
+  assert.deepEqual(editPickedEvents(draft,picks,'delete').notes.map(n=>n.pitch),[60,64]);
+  assert.deepEqual(pickedClip(draft,picks).clip.notes.map(n=>n.startStep),[0,6]);
+  const rest = {x:40,y:20,step:2,event:{isRest:true,dur:2}};
+  assert.equal(hitAnchor([rest],40,20),rest);
+  assert.equal(hitAnchor([rest],65,20),undefined);
+  assert.deepEqual(adjacentPick([{measure:0,anchors:[rest]}],draft,0,8,1,0,1),{voice:0,start:2,end:4,rest:true});
+  const grid = eighthGrid({stepX:[10,30,50,70],right:98},1);
+  assert.equal(nearestGrid(grid,40,0,8),3);
+  assert.equal(nearestGrid(grid,5,6,8),6);
+}
 
 const plain = parseMelodyDraft('C4 D4 E4');
 const whole = parseMelodyDraft('C4:W | D4:W | E4:W');

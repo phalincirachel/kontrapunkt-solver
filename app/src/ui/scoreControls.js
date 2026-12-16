@@ -87,15 +87,10 @@ export function renderAssignments(result, apply) {
       apply(assignParts(result,parts,Number(root.value),mode.value,Number(pickup.value)));
     } catch (e) { error.textContent = e.message; }
   });
-  const info = element('p',tr('Die Zuordnung gilt für die untere Partitur. Der Auftakt verschiebt hier nur die Taktstriche. Oben bleibt eine eigene Kopie für die nächste Berechnung.',
-    'These settings apply to the lower score. Changing the pickup moves the barlines. The melody above remains a separate copy for the next search.'),'muted');
-  section.replaceChildren(summary,info,box,none,submit,error);
+  section.replaceChildren(summary,box,none,submit,error);
   if (result.uncertain && !result.revision) section.open = true;
   if (!result.imported && !result.revision) section.open = false;
   for (const notice of result.notices) section.append(element('p',notice,'muted'));
-  const sources = [...new Set(p.harmonies.map(h=>h.source || 'generated'))];
-  const labels = {file:tr('aus Datei','from file'),estimated:tr('geschätzt','estimated'),manual:tr('manuell','manual'),generated:tr('berechnet','generated')};
-  document.getElementById('chordHint').textContent = tr('Akkorde anklicken zum Bearbeiten','Click a chord to edit')+' · '+sources.map(x=>labels[x]).join(', ');
 }
 
 export function renderReview(result,focus,commit,play) {
@@ -106,9 +101,7 @@ export function renderReview(result,focus,commit,play) {
   const review=document.getElementById('textureReview');
   const concerns=textureIssues(p,reference);
   review.hidden=!concerns.length;
-  review.replaceChildren(element('summary',tr('Dissonanzen zusammen anhören','Review overlapping dissonances')+' · '+concerns.length),
-    element('p',tr('Die Wiedergabe beginnt eine Zählzeit vor der markierten Stelle. Die Auswahl zeigt dissonierende harmoniefremde Töne mit Vorhalt oder unterschiedlichen Notenwerten. Sie zählt nicht als zusätzlicher Regelfehler.',
-      'Playback begins one beat before the marked passage. These dissonant pairs involve non-chord notes with a suspension or mixed durations. They do not count as additional violations.'),'muted'));
+  review.replaceChildren(element('summary',tr('Dissonanzen zusammen anhören','Review overlapping dissonances')+' · '+concerns.length));
   const names={
     suspension:tr('Vorhalt','suspension'),passing:tr('Durchgang','passing tone'),neighbor:tr('Wechselnote','neighbor'),
     pdd:tr('betonter Durchgang','accented passing tone'),invalid_nct:tr('ungeklärt','unclassified'),

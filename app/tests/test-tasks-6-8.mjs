@@ -80,6 +80,18 @@ assert.match(
   /Prohibited.*Soprano.*Alto/,
 );
 
+for (const [detail, expected] of [
+  ['Alt: Pause innerhalb der Stimme ist verboten (§18).', /Rest inside voice is prohibited/],
+  ['Alt (SP4): muss nach halber Pause auf Schlag 3 einsetzen (§17/§18).', /Beat 3 after a half rest/],
+  ['Alt (SP4): muss in 3/4 mit Pause auf Schlag 2 oder 3 einsetzen (§17/§18).', /after a rest on beat 2 or 3/],
+  ['Unvollständiger Akkord IV (Terz + Grundton/Quinte erforderlich ab 3 Stimmen, §58).', /Incomplete chord IV .*root or the fifth/],
+  ['Akkord V im vorletzten Takt sollte ab 3 Stimmen alle 3 Akkordtöne enthalten (§58).', /chord V .*all three chord tones/],
+  ['Nachschlagende Quinten auf gleicher Zählzeit (Abstand 2 Viertel < 1 Takt, Sopran/Alt, §43).', /fifths on the same beat .*2 quarters/],
+]) {
+  assert.match(translateDiagnosticDetail(detail, 'en'), expected);
+  assert.equal(translateDiagnosticDetail(detail, 'de'), detail);
+}
+
 // 2. melodyDraft range copy/paste/clear/delete/transpose/diatonic shift
 const d = draftFromPitches([60, 62, 64, 65]); // C4, D4, E4, F4 (4 bars of 8 steps each)
 const clip = extractDraftRange(d, EDITOR_BAR, 2 * EDITOR_BAR); // bar 2 (D4)
@@ -135,6 +147,13 @@ const html = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
 assert.match(html, /<html lang="en">/);
 assert.match(html, /id="langToggleBtn"/);
 assert.match(html, /id="melodyModeToggle"/);
+assert.match(html, /<textarea[^>]+id="melodyTextInput"/);
+for (const file of ['main.js','melodyEditor.js','resultEditor.js']) {
+  const source = fs.readFileSync(path.join(appRoot,'src/ui',file),'utf8');
+  for (const [,id] of source.matchAll(/getElementById\(['"]([\w-]+)['"]\)/g)) {
+    assert.ok(html.includes('id="' + id + '"'), file + ' references missing element ' + id);
+  }
+}
 assert.match(html, /id="melodyTitle">Cantus</);
 assert.match(html, /class="export-icon"/);
 

@@ -1,12 +1,92 @@
-import { RULE_SOURCE } from './ruleSource.js';
 import { getLang, translateRuleTitle } from './i18n.js';
 import { action, choice, element, uiText } from './scoreControls.js';
 import { PROFILE_RULES, normalizeProfile, profileRule } from '../validator/ruleProfile.js';
 
 const tr = uiText;
 const KEY = 'counterpoint.ruleProfile.1';
-const chapters = [[1,'Grundlagen','Principles'],[16,'Rhythmus','Rhythm'],[24,'Melodik','Melody'],
-  [37,'Zusammenklang','Voice interaction'],[56,'Harmonie','Harmony'],[61,'Harmoniefremde Töne','Non-chord tones']];
+const chapters = [
+  ['Besetzung und Aufgabe','Scoring and texture',[3,10,14,11,1,15,2,12,13,20]],
+  ['Einsatz, Rhythmus und Schluss','Entries, rhythm and endings',[16,18,22,17,21,23,19]],
+  ['Melodiebogen und Sprünge','Melodic shape and leaps',[32,31,24,27,25,26,28]],
+  ['Tonart und Stufen','Key and scale degrees',[4,33,35,34,36,60]],
+  ['Lage der Stimmen','Voice placement',[49,53,50,51]],
+  ['Bewegung der Stimmen','Motion between parts',[37,39,38,42,44,45,43,40,41]],
+  ['Intervalle und Dissonanzen','Intervals and dissonance',[7,54,55,48,46,47]],
+  ['Akkordwechsel und Kadenz','Chord changes and cadences',[6,8,5,59,58,52,56,57]],
+  ['Vorhalte und Auflösung','Suspensions and resolutions',[29,63,61,62,65,64,30]],
+  ['Melodische Figuren','Melodic figures',[9,66,70,68,69,67,71]],
+];
+const english = `Counterpoint · How independent lines fit together
+Strict writing · Vocal phrases and limits on changes of key
+Cantus firmus · One sustained pitch per bar
+Tonal setting · Major, melodic minor and modal scales
+Joining voices · Chord tones at entries and changes of harmony
+Chord membership · C, E and G belong to the C major triad
+Intervals · The bass determines how a fourth functions
+Triads and inversions · Special treatment of the dominant seventh
+Non-chord tones · Identify them by their approach and resolution
+Ensemble size · How many lines take part
+Vocal range · Individual limits and extremes in different parts
+Species · Note values relative to the cantus
+Mixed writing · Giving each part its own species
+Voice order · Placement and transposition of the cantus
+Texture · Independent lines and imitation
+Meter · Each cantus note fills a bar
+Note values · Two half notes per bar in second species in 4/4
+Entries · Initial rests and simultaneous attacks
+Final note · Sustain it through the last bar
+Combining species · Which rhythms fit together
+Florid writing · Rhythmic patterns within a bar
+Florid entries · Rests and ties in the opening bar
+Variety · Avoid repeating the same rhythm bar after bar
+Scales · Length and direction of stepwise passages
+Leaps · Frequency, preparation and recovery
+Across the barline · Preparing a leap into the next bar
+Melodic intervals · Size and quality between successive notes
+Wider spans · Tritones across several notes and large leaps
+Preparation · Approaching suspensions and ornaments
+Resolution · Where leading tones and dissonances move
+Repeated pitches · A fresh attack or a tie
+Contour · Motifs, repeated pitches and the melodic peak
+Melodic minor · F♯–G♯–A ascending and A–G–F descending in A minor
+Non-chord tones in minor · Raised sixth and natural seventh
+Minor harmony · Variable scale degrees within chords
+Cross relations · Two forms of a scale degree in close succession
+Contrary motion · One part rises while the other falls
+Oblique motion · One part holds while another moves
+Similar motion · Both parts rise or both fall
+Parallel intervals · Chains of thirds, fourths or sixths
+Approaching a third, fourth or sixth in similar motion
+Parallel fifths and octaves · C–G to D–A gives two perfect fifths
+Intervening notes · Timing between fifths or octaves
+Hidden fifths and octaves · Both outer parts move in the same direction
+Hidden fifths and octaves involving an inner part
+Successive dissonances · Seconds, sevenths and ninths
+Approaching a second, seventh or ninth in similar motion
+Dissonant entries · Intervals against sustained notes
+Spacing · How far apart the voices lie
+Crossing and overlap · When voices exchange registers
+Crossing · How the voices enter and leave a crossing
+Doubling · Leading tones, suspensions and notes of a tritone
+Unisons · Beat placement and approach
+Fourths · Above the bass or between upper parts
+Tritones · Preparing and resolving both notes
+Second inversion · The fifth of the triad lies in the bass
+Cadential plan · Opening chord and final progression
+Chord completeness · Which tones sound as the harmony changes
+Harmonic rhythm · Holding or changing chords within a bar
+Modulation · A temporary shift to a related key
+Suspension · A tied note resolves downwards
+Retardation · When the tied note may resolve upwards
+Before the tie · Duration and consonance of the preparation
+Resolving a suspension · Timing, embellishment and doubling
+Anticipated resolution · When another part may sound the target pitch
+Passing and neighbour notes · C–D–E or C–D–C over C major
+Overlapping figures · Non-chord tones in different voices
+Double neighbour · C–B–D–C around the chord tone C
+Cambiata · C–B–G–A over A minor
+Accented passing tone · Resolve within the same bar
+Combined figures · Interpret the notes against the harmony`.split('\n');
 const summaries = `Kontrapunkt · Wie sich eigenständige Linien zueinander bewegen
 Strenger Satz · Kurze Vokallinien und Grenzen der Modulation
 Cantus firmus · Ein vorgegebener Ton pro ganzem Takt
@@ -44,16 +124,16 @@ Harmoniefremde Stufen · Erhöhte VI und natürliche VII
 Akkorde in Moll · Führung der veränderlichen Stufen
 Querstand · Verschiedene Formen derselben Stufe in enger Folge
 Gegenbewegung · Eine Stimme steigt, die andere fällt
-Seitenbewegung · Eine Stimme hält ihren Ton
-Gerade Bewegung · Beide Stimmen gehen in dieselbe Richtung
+Seitenbewegung · Eine Stimme hält ihren Ton, während die andere steigt oder fällt
+Gleichgerichtete Bewegung · Beide Stimmen steigen oder beide fallen
 Intervallketten · Terzen, Quarten und Sexten in Folge
-Zielintervalle · Terz, Quarte oder Sexte in gerader Bewegung
+Zielintervalle · Terz, Quarte oder Sexte bei gleichgerichteter Bewegung
 Quint- und Oktavfolgen · C–G nach D–A ergibt zwei reine Quinten
 Nachschlagende Quinten und Oktaven · Abstand und Taktposition
-Verdeckte Quinten und Oktaven · Bewegung der Außenstimmen
+Verdeckte Quinten und Oktaven · Beide Außenstimmen steigen oder fallen zum Zielintervall
 Verdeckte Quinten und Oktaven · Beteiligung einer Innenstimme
 Dissonanzfolgen · Sekunden, Septimen oder Nonen nacheinander
-Gerade Bewegung · Ziel ist eine Sekunde, Septime oder None
+Gleichgerichtete Bewegung · Ziel ist eine Sekunde, Septime oder None
 Einsatzdissonanz · Abstand zu bereits klingenden Stimmen
 Abstand · Entfernung der Stimmen voneinander
 Kreuzung und Überlappung · Stimmen vertauschen ihre Lage
@@ -86,10 +166,19 @@ function sections(sec) {
   }
   return values;
 }
-const catalog = RULE_SOURCE.map((entry,i)=>({
-  ...entry, de:summaries[i], chapter:chapters.filter(([first])=>first<=entry.number).at(-1),
-  rules:PROFILE_RULES.filter(rule=>sections(rule.sec).has(entry.number)),
-}));
+const speciesTopics = {
+  1:[12,17,18,24,25,32,52,70], 2:[12,17,18,20,24,25,27,32,61,70],
+  3:[12,17,20,24,32], 4:[12,17,19,20,25,32,61,62,63,64,65],
+  5:[12,17,18,21,22,23,25,32],
+};
+const voiceTopics = {
+  2:[18,31,40,45,50,54,55,58,65], 3:[17,20,31,36,39,42,44,47,50,55,58,65],
+  4:[8,10,20,43,50,53,57,65], 5:[12,18,23,32,43,45,50,52,53],
+};
+const catalog = chapters.flatMap(chapter=>chapter[2].map(number=>({
+  number, chapter, de:summaries[number-1], title:english[number-1],
+  rules:PROFILE_RULES.filter(rule=>sections(rule.sec).has(number)),
+})));
 // Explanations for the distinctions that are easy to miss in a single warning.
 const examples = {
   25: ['C–G–F. Das F führt nach der Quinte sofort zurück. Der weitere schrittweise Ausgleich wird getrennt beurteilt.',
@@ -98,35 +187,27 @@ const examples = {
     'C | G in the bass has no preceding preparation. D–C | G reverses direction. The same chord root exempts the leap except I or I⁶ to I⁶₄. A leap between I⁶₄ and V is allowed.'],
   32: ['C–E–D–E–C erreicht denselben Hochpunkt zweimal. Das zählt auch in der Oberstimme als grüner Hinweis. Ein Cantus ist davon ausgenommen.',
     'C–E–D–E–C reaches the same peak twice. This is green even in the top voice. A cantus is exempt.'],
+  37: ['Geht der Bass von E nach F und der Sopran von G nach A, steigen beide Stimmen. Das Ziel ist eine Terz über F. Bei Gegenbewegung würde eine Stimme steigen und die andere fallen.',
+    'If the bass moves from E to F and the soprano from G to A, both rise to a third above F. In contrary motion one voice rises while the other falls.'],
+  38: ['Bleibt der Bass auf C, während die Oberstimme von E nach F geht, bewegt sich nur eine Stimme. Das nennt man Seitenbewegung.',
+    'When the bass holds C while the upper voice moves from E to F, only one voice moves. This is oblique motion.'],
+  42: ['C–G und danach D–A ergeben zwei reine Quinten. Beide Stimmen steigen um einen Ganzton und behalten dabei ihren Abstand.',
+    'C–G followed by D–A gives two perfect fifths. Both voices rise by a whole step and keep the same spacing.'],
+  43: ['Auch mit Zwischentönen können zwei Quinten oder Oktaven zu dicht aufeinanderfolgen. Entscheidend sind der zeitliche Abstand und die Zählzeiten der beiden Intervalle.',
+    'Two fifths or octaves can be too close even with intervening notes. Check how far apart the intervals fall and which beats they occupy.'],
+  44: ['Steigt der Bass von C nach D und der Sopran von E nach A, wird aus einer Terz eine reine Quinte. Diese Quinte heißt verdeckt, weil beide Stimmen sie aus derselben Richtung erreichen. Beim Akkordwechsel wiegt sie auf dem ersten Schlag besonders schwer.',
+    'When the bass rises from C to D and the soprano from E to A, a third opens into a perfect fifth. This is a hidden fifth because both voices approach it in the same direction. It is especially exposed on the downbeat at a chord change.'],
+  45: ['Ist eine Innenstimme beteiligt, darf eine Stimme die Quinte oder Oktave schrittweise erreichen. Springen beide, ist es günstig, wenn einer der Zieltöne schon zum vorigen Akkord gehört.',
+    'When an inner voice is involved, one voice may approach the fifth or octave by step. If both leap, it helps if one target note belongs to the preceding chord.'],
+  50: ['Bei einer Kreuzung klingt der Alt über dem Sopran. Bei einer Überlappung kann der Alt unter dem Sopran bleiben und dennoch dessen vorigen Ton erreichen oder überschreiten.',
+    'In a crossing the alto sounds above the soprano. In an overlap the alto can stay below the soprano while reaching or passing the soprano’s previous pitch.'],
+  53: ['Beim Einklang treffen sich zwei Stimmen auf genau derselben Tonhöhe. Für die Beurteilung zählt auch, ob beide Stimmen dorthin gehen oder eine ihren Ton hält.',
+    'Two voices in unison sound the very same pitch. The approach matters too. Both voices may move, or one may hold its note.'],
   57: ['In C-Dur ist ein erstes E über der Tonika bei synkopiertem Einsatz möglich. Ohne Synkope ist es eine Ausnahme. Eine vorzeitige V–I-Kadenz wird unabhängig davon bewertet.',
     'In C major, an opening E over the tonic is allowed with syncopation. Without it this is an exception. Premature V–I cadences are assessed separately.'],
   67: ['Eine Halbe D ab Schlag 3 kann auf Schlag 4 mit einem neuen C eine Sekunde bilden. Entscheidend sind beide Stimmen, ihre Bewegung und die Art der Töne. Zwei gleichzeitig harmoniefremde Töne sind für sich kein pauschales Verbot.',
     'A half-note D from beat 3 can form a second with a new C on beat 4. Both voices, their motion and note types matter. Concurrent non-chord notes alone do not imply a violation.'],
 };
-function sourceText(body) {
-  const box = element('div',null,'source-text');
-  let table;
-  for (const line of body.split('\n')) {
-    if (!line || /^\|[- |]+$/.test(line)) continue;
-    const clean = line.replace(/\*\*|`/g,'');
-    if (line.startsWith('|')) {
-      if (!table) { table=element('table',null,'rule-table'); box.append(table); }
-      const row = table.insertRow();
-      for (const cell of clean.split('|').slice(1,-1)) row.insertCell().textContent=cell.trim();
-    } else {
-      table=null;
-      const p=element('p');
-      p.style.marginLeft = (line.length-line.trimStart().length)*5+'px';
-      for (const token of clean.replace(/^\s*- /,'').split(/(\[(?:RED|GREEN|YELLOW)[^\]]*\])/g)) {
-        const color = /^\[(RED|GREEN|YELLOW)/.exec(token)?.[1];
-        p.append(color?element('span',token.slice(1,-1),'sev-tag severity-'+color.toLowerCase()):token);
-      }
-      box.append(p);
-    }
-  }
-  return box;
-}
-
 export function initRuleMenu(onChange, saveFile, getReference = () => null) {
   const dialog=document.getElementById('ruleDialog');
   let custom={}, active=false;
@@ -149,7 +230,7 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
     const message=element('p','','muted');
     const search=element('input');
     search.type='search';
-    search.placeholder=tr('Begriff oder §','Term or §');
+    search.placeholder=tr('Regeln durchsuchen','Search rules');
     search.setAttribute('aria-label',search.placeholder);
     filters.append(search);
     const colors=[['red',tr('Rot','Red')],['yellow',tr('Gelb','Yellow')],['green',tr('Grün','Green')]];
@@ -194,14 +275,22 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
     controls.append(reset,action(tr('Sichern','Save file'),()=>saveFile(JSON.stringify({version:1,rules:custom},null,2),'counterpoint-rules.json','application/json')),
       action(tr('Laden','Load file'),()=>input.click()),input);
     top.append(title,action(tr('Schließen','Close'),()=>dialog.close()));
-    const info=element('p',tr('Nach Artinfuser Counterpoint Rules. Der Originaltext enthält Ausnahmen, Fußnoten und Tabellen. Regler gelten für die aufgeführten automatischen Prüfungen. Die Referenz bleibt erhalten.',
-      'Based on Artinfuser Counterpoint Rules. The source includes exceptions, footnotes and tables. Controls apply to the listed automatic checks. The reference stays unchanged.'),'muted');
-    dialog.replaceChildren(top,info,controls,filters,message,list);
+    const info=element('footer',tr('Als fachliche Grundlage dienen unter anderem die Artinfuser Counterpoint Rules.',
+      'References include Artinfuser Counterpoint Rules.'),'muted');
+    dialog.replaceChildren(top,controls,filters,message,list,info);
     function control(rule) {
       const row=element('div',null,'score-fields weight-control');
       row.dataset.rule=rule.id;
-      const name=lang==='de'?rule.title:rule.en || translateRuleTitle(rule.code,rule.title,lang);
-      const caption=element('div',name);
+      const germanTitle = {
+        G37_SIMILAR:'Beide Außenstimmen steigen oder fallen gemeinsam zum ersten Schlag',
+        Y44_UPBEAT_OUT:'Verdeckte Quinte oder Oktave auf leichter Zählzeit oder durch Sprünge mit Beteiligung einer Innenstimme',
+        Y46_DISS_MOTION:'Sekunden, Septimen oder Nonen in Folge oder als Ziel gleichgerichteter Bewegung',
+        R64_SUS_RES:'Beide Stimmen erreichen bei der Vorhaltsauflösung gleichgerichtet eine Oktave oder einen Einklang',
+      }[rule.code] ?? rule.title;
+      const name=lang==='de'?germanTitle.replace(/Gerade Bewegung/g,'Gleichgerichtete Bewegung')
+        .replace(/gerade Bewegung/g,'gleichgerichtete Bewegung').replace(/gerader Bewegung/g,'gleichgerichteter Bewegung')
+        .replace(/schiefe Annäherung/g,'Annäherung durch Seitenbewegung').replace(/auf Takt-Eins/g,'auf dem ersten Schlag'):rule.en || translateRuleTitle(rule.code,rule.title,lang);
+      const caption=element('div',name.replace(/\s*\(§[^)]*\)/g,''));
       const original=element('small',tr('Standard','Default')+' · '+colors.find(([c])=>c===rule.severity)[1]+' · '+rule.cost);
       caption.append(original);
       const impact = element('small');
@@ -246,30 +335,25 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
       list.replaceChildren();
       let chapter;
       const query=search.value.toLowerCase().trim();
-      const num=/^§?\d+$/.test(query) ? Number(query.replace('§','')) : 0;
       for (const section of catalog) {
-        const {number,title,body,de,rules}=section;
-        const text=[title,body,de,...(examples[number]??[]),...rules.flatMap(r=>[r.title,r.en??''])].join(' ').toLowerCase();
-        if (num ? number!==num : !text.includes(query)) continue;
-        if (species.value && !new RegExp('(?:species |sp|spezies )'+species.value+'\\b').test(text)) continue;
+        const {number,title,de,rules}=section;
+        const text=[...section.chapter.slice(0,2),title,de,...(examples[number]??[]),...rules.flatMap(r=>[r.title,r.en??''])].join(' ').toLowerCase();
+        if (!text.includes(query)) continue;
+        if (species.value && !speciesTopics[species.value].includes(number) && !new RegExp('(?:species |sp|spezies )'+species.value+'\\b').test(text)) continue;
         const n=Number(voices.value);
-        if (n && !new RegExp('(?:'+n+'|'+['','','two','three','four','five'][n]+')[- ](?:voices?|parts?|stimm)').test(text)) continue;
+        if (n && !voiceTopics[n].includes(number) && !new RegExp('(?:'+n+'|'+['','','two','three','four','five'][n]+')[- ](?:voices?|parts?|stimm)').test(text)) continue;
         const relevant = showHits.checked ? rules.filter(r=>counts.has(r.id)) : rules;
         const shown=relevant.filter(r=>!color.value || (color.value==='changed' ? custom[r.id] : (current()[r.id]||r).severity===color.value));
         if ((color.value || showHits.checked) && !shown.length) continue;
         if (chapter!==section.chapter) {
           chapter=section.chapter;
-          list.append(element('h3',chapter[lang==='de'?1:2]));
+          list.append(element('h3',chapter[lang==='de'?0:1]));
         }
         const item=element('details');
-        item.append(element('summary','§'+number+' · '+(lang==='de'?de:title)));
+        item.append(element('summary',(lang==='de'?de:title)));
         if (examples[number]) item.append(element('p',examples[number][lang==='de'?0:1],'muted'));
         if (!rules.length) item.append(element('p',tr('Kein eigener Regler für diesen Abschnitt.','No separate control for this section.'),'muted'));
         for (const r of shown) item.append(control(r));
-        const source=element('details',null,'source');
-        source.append(element('summary',tr('Originaltext und Ausnahmen (Englisch)','Source and exceptions')));
-        source.ontoggle=()=>{ if (source.open && source.children.length===1) source.append(sourceText(body)); };
-        item.append(source);
         item.open=showHits.checked || !!query || !!color.value || !!target && shown.some(r=>r.id===target.id);
         list.append(item);
       }

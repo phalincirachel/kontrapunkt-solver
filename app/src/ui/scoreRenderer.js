@@ -1,3 +1,4 @@
+import { eighthGrid, hitAnchor, nearestGrid, paintPicks } from './staffInteraction.js';
 import { lockSteps } from '../theory/locks.js';
 import { barStepsFor, timeBounds, barLabel } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
@@ -5,7 +6,7 @@ import { defaultKeySigAlter, sliceVoiceIntoMeasures } from '../io/musicxml.js';
 import {
   getLang, nctLabel, t, voiceName,
 } from './i18n.js';
-import { CLEFS, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } from './notation.js';
+import { CLEFS, bindTenorClef, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } from './notation.js';
 
 const STAFF_GAP = 116;
 const SIGNATURES = ['Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#'];
@@ -15,7 +16,7 @@ export const SEVERITIES = {
   green: { label: 'Stilhinweis', order: 2 },
 };
 
-import { bindIssueMarker, closeIssuePopup, issueAbbr } from './diagnostics.js';
+import { bindIssueMarker, closeIssuePopup, issueAbbr, issueNoteKeys, issueOrigin } from './diagnostics.js';
 
 function prepareMeasures(piece, key, nctByVoice, lang) {
   const tracks = piece.activeVoiceIds.map(id => {
@@ -75,7 +76,9 @@ function moveCursor(cursor, x) {
 
 export function renderScore(container, piece, validation, onSelectIssue = null, preview = null, openRule = null, editChord = null, locks = []) {
   if (!preview) closeIssuePopup();
-  const marker = (node, list) => bindIssueMarker(node, piece, list, onSelectIssue, openRule);
+  let selectedIssue;
+  const marker = (node, list) => bindIssueMarker(node, piece, list, onSelectIssue, openRule,
+    issue => paintNotes(issue ?? selectedIssue));
   const { StaveTie, StaveConnector, Barline, Voice } = globalThis.Vex.Flow;
   const lang = getLang();
   const meterId = piece.meter || '4/4';
@@ -84,8 +87,16 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   const key = { ...piece.keyCtx, pcToDegreeInfo: new Map(piece.keyCtx.pcToDegreeInfo) };
   const measures = prepareMeasures(piece, key, validation?.nctByVoice || {}, lang);
   const issuesAtStep = new Map();
+  const noteColors = new Map();
+  const noteGroups = [];
   for (const issue of validation?.violations ?? []) {
     if (issue.step == null) continue;
+    for (const key of issueNoteKeys(piece, issue, validation)) {
+      const current = noteColors.get(key);
+      if (!current || SEVERITIES[issue.severity].order < SEVERITIES[current].order) {
+        noteColors.set(key, issue.severity);
+      }
+    }
     let list = issuesAtStep.get(issue.step);
     if (!list) {
       list = [];
@@ -181,7 +192,9 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
           addText(svg, 13, stave.getYForLine(2) - (fixedLabel ? 3 : 0), voiceName(id, lang), 'score-voice');
           if (fixedLabel) addText(svg, 13, stave.getYForLine(2) + 12, fixedLabel, 'score-cantus');
         }
-        return stave.setContext(context).draw();
+        stave.setContext(context).draw();
+        if (firstInSystem && id === 2 && !preview) bindTenorClef(svg,stave,lang);
+        return stave;
       });
       if (!preview && !systemVoiceRows) {
         systemVoiceRows = voiceIds.map((id, i) => {
@@ -228,10 +241,14 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
           anchorsByVoice[id].push({
             step: start,
             x: noteCenter,
-            y: event.isRest ? staves[voiceIndex].getYForLine(2) : (note.getYs?.()?.[0] ?? staves[voiceIndex].getYForLine(2)),
+            y: note.getYs?.()?.[0] ?? staves[voiceIndex].getYForLine(2),
             event,
           });
           if (event.isRest) return;
+          if (validation) {
+            const group = svg.getElementById('vf-' + note.getAttribute('id'));
+            if (group) noteGroups.push({group, key: id + ':' + event.noteIndex});
+          }
           if (event.tieStop) {
             new StaveTie({ first_note: previousNotes.get(id), last_note: note }).setContext(context).draw();
           }
@@ -251,6 +268,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
       addText(svg, firstNote + 6, 14, barLabel(piece,measure.index,lang), 'score-measure');
       // A sustained texture may have no glyph at a beat. Interpolate between engraved onsets for the cursor.
       beatPositions.set(barSteps, x + width - 8);
+      if (piece.finalSteps && measure.index === piece.measures-1) beatPositions.set(piece.finalSteps,x+width-8);
       let previousBeat = firstBeat;
       const stepX = Array(firstBeat).fill(firstNote);
       for (let beat = firstBeat; beat < barSteps; beat++) {
@@ -336,6 +354,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
           right: x + width,
           stepX,
           anchorsByVoice,
+          editorX:eighthGrid({stepX:stepX.map(px=>px+6),right:x+width},quarter),
         });
       }
       x += width;
@@ -417,15 +436,16 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     if (!voiceRow) return null;
     const position = voiceRow.clef.bottom + Math.round((voiceRow.baseline - pt.y) / voiceRow.stepHeight);
     const anchors = cell.anchorsByVoice[voiceRow.voiceId] || [];
-    const hitNote = anchors.find(a => a.event && !a.event.isRest && Math.abs(a.x - pt.x) <= 10 && Math.abs(a.y - pt.y) <= 8);
-    let offset = 0;
-    if (hitNote) {
-      offset = hitNote.step;
-    } else {
-      offset = cell.stepX.reduce((best, mark, i, all) => (Math.abs(mark - pt.x) < Math.abs(all[best] - pt.x) ? i : best), 0);
-    }
-    const step = Math.max(bounds.start, Math.min(bounds.end - 1, cell.measure * barSteps + offset));
-    return { systemGeom: sys, cell, voiceRow, voiceId: voiceRow.voiceId, measure: cell.measure, offset, step, position, hitNote };
+    if (pt.x < cell.left || pt.x > cell.right || pt.y < voiceRow.rowTop || pt.y > voiceRow.rowBottom) return null;
+    const hitNote = hitAnchor(anchors,pt.x,pt.y);
+    const scale = 2/quarter;
+    const base = cell.measure*barSteps;
+    const lo = Math.max(0,bounds.start-base)*scale;
+    const hi = Math.min(barSteps,bounds.end-base)*scale;
+    const editorOffset = nearestGrid(cell.editorX,pt.x,lo,hi);
+    const offset = hitNote?.step ?? Math.floor(editorOffset/scale);
+    return {systemGeom:sys,cell,voiceRow,voiceId:voiceRow.voiceId,measure:cell.measure,offset,
+      step:base+offset,position,hitNote,editorOffset,lo,hi};
   }
 
   function getCellsForVoice(voiceId, targetSvg = null) {
@@ -442,6 +462,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
           rowTop: vr.rowTop,
           rowHeight: vr.rowBottom - vr.rowTop,
           stepX: m.stepX,
+          editorX:m.editorX,
           anchors: m.anchorsByVoice[voiceId] || [],
           baseline: vr.baseline,
           stepHeight: vr.stepHeight,
@@ -461,6 +482,16 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
       sys.editGhost?.setAttribute('visibility', 'hidden');
     }
     if (!sel || sel.voiceId == null) return;
+    if (sel.picks?.length) {
+      for (const sys of systemGeomList) {
+        for (const cell of sys.measures) {
+          for (const id of piece.activeVoiceIds) {
+            paintPicks(sys.editRangeLayer,cell.anchorsByVoice[id],sel.picks,id,cell.measure*barSteps*2/quarter,2/quarter);
+          }
+        }
+      }
+      return;
+    }
     const { voiceId, step, selStart, selEnd, mode, ghostStep, ghostPosition } = sel;
     const hasRange = selStart != null && selEnd != null && selEnd > selStart;
 
@@ -485,11 +516,11 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
             class: 'editor-range-selection',
           }));
         }
-      } else if (step != null && step >= 0) {
+      } else if (mode === 'write' && step != null && step >= 0) {
         const mIdx = Math.floor(step / barSteps);
         const cell = sys.measures.find(m => m.measure === mIdx);
         if (cell) {
-          const bx = cell.stepX[step % barSteps];
+          const bx = cell.editorX[sel.editorStep % cell.editorX.length];
           sys.editSelection.setAttribute('x', bx - 8);
           sys.editSelection.setAttribute('y', vr.baseline - 46);
           sys.editSelection.setAttribute('width', 21);
@@ -508,7 +539,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
         const gm = Math.floor(ghostStep / barSteps);
         const cell = sys.measures.find(m => m.measure === gm);
         if (cell) {
-          sys.editGhost.setAttribute('cx', cell.stepX[ghostStep % barSteps]);
+          sys.editGhost.setAttribute('cx', cell.editorX[sel.editorStep % cell.editorX.length]);
           sys.editGhost.setAttribute('cy', vr.pitchY(ghostPosition));
           sys.editGhost.removeAttribute('visibility');
         }
@@ -516,6 +547,15 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     }
   }
 
+  function paintNotes(issue) {
+    const selected = issue?.severity && issueNoteKeys(piece, issue, validation);
+    for (const {group, key} of noteGroups) {
+      const color = selected?.size ? (selected.has(key) ? issue.severity : null) : noteColors.get(key);
+      if (color) group.setAttribute('data-rule-color', color);
+      else group.removeAttribute('data-rule-color');
+    }
+  }
+  paintNotes();
   let playbackLocation;
   let focusLocation, originLocation;
   return {
@@ -524,8 +564,10 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
       if (follow) playbackLocation?.playback.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
     showIssue(issue, follow = true) {
+      selectedIssue = issue;
+      paintNotes(issue);
       focusLocation = updateCursor('focus', focusLocation, issue?.step, follow, issue?.severity);
-      originLocation = updateCursor('origin', originLocation, issue?.fromStep, false, issue?.severity);
+      originLocation = updateCursor('origin', originLocation, issueOrigin(piece, issue), false, issue?.severity);
     },
     getSystems() { return systemGeomList; },
     getBarSteps() { return barSteps; },

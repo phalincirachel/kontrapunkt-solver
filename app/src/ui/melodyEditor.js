@@ -4,24 +4,25 @@ import { barLabel, timeBounds, barStepsFor } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
 import { buildVoiceTrack } from '../theory/score.js';
 import { formatSpelling, getLang, t } from './i18n.js';
-import { CLEFS, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } from './notation.js';
-import { createMarqueeDrag, getStaffClipboard, selectStepRangeFromMarquee, setStaffClipboard } from './staffInteraction.js';
+import { CLEFS, bindTenorClef, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } from './notation.js';
+import { createMarqueeDrag, createBeatGuide, adjacentPick, hitAnchor, nearestGrid, pickAt, paintPicks, togglePick, getStaffClipboard, selectStepRangeFromMarquee, setStaffClipboard } from './staffInteraction.js';
 import {
   EDITOR_QUARTER, EDITOR_DURATIONS, changePickup, changeDraftMeter, clearDraftRange, draftBarSteps, draftFromPitches,
-  editTie, endStep, extractDraftRange, insertDraftBar, isWholeNoteCantus, noteAtPosition, noteAtStep, noteLabel,
+  editTie, endStep, extractDraftRange, insertDraftBar, isWholeNoteCantus, noteAtPosition, noteAtStep,
   pasteDraftRange, removeDraftBars, shiftDraftRangeDiatonic, staffPosition, tieBoundary, transposeDraft,
-  transposeDraftRange, writtenPitch, writeDraftEvent,
+  editPickedEvents, overwriteEvent, pickedClip, transposeDraftRange, writtenPitch, writeDraftEvent,
 } from './melodyDraft.js';
 
 const LEFT = 14;
 const HEADER = 55;
 const SIGNATURES = ['Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#'];
-const KEYS = { '1': 'whole', '2': 'half', '3': 'quarter', '4': 'eighth' };
+const KEYS = { '1': 'whole', '2': 'half', '3': 'quarter', '4': 'eighth', '5': 'quarter', '6': 'half', '7': 'whole' };
 
 const HAND_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg>';
 const PENCIL_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
 
 function clefForMelody(draft, voiceId) {
+  if (voiceId === 2) return CLEFS[2];
   const barSteps = draftBarSteps(draft);
   const preferred = CLEFS[voiceId];
   const alternate = CLEFS[preferred.name === 'treble' ? 3 : 0];
@@ -45,7 +46,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
   const voiceMatches = clef.name === CLEFS[voiceId].name;
   const bottom = Math.min(clef.bottom - 2, voiceMatches ? staffPosition(spellPitch(range.min, keyCtx)) : clef.bottom, ...positions) - 1;
   const top = Math.max(clef.bottom + 10, voiceMatches ? staffPosition(spellPitch(range.max, keyCtx)) : clef.bottom, ...positions) + 1;
-  const topPadding = Math.max(0, (top - clef.bottom - 8) * 5 - 8);
+  const topPadding = Math.max(6, (top - clef.bottom - 8) * 5 - 8);
   const rowHeight = topPadding + 97 + Math.max(0, (clef.bottom - bottom) * 5 - 10);
   const totalMeasures = draft.measures + 1;
   const track = buildVoiceTrack(voiceId, 'melody', draft.notes, totalMeasures, EDITOR_QUARTER, meterId);
@@ -88,6 +89,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
         column === 0 && sig !== 'C' ? sig : null,
         bar.index === 0 ? meterId : null
       ).setContext(context).draw();
+      if (voiceId === 2 && column === 0) bindTenorClef(svg,stave,getLang());
       const placeholder = bar.index === draft.measures;
       const baseline = stave.getYForLine(4);
       const stepHeight = stave.getSpacingBetweenLines() / 2;
@@ -112,14 +114,16 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
       const anchors = [];
       for (const { event, offset: beat, position, tick } of drawn) {
         const center = tick.getAbsoluteX() + tick.getGlyphWidth() / 2;
-        anchors.push({ step: beat, x: center, y: position == null ? baseline - 17 : pitchY(position), event });
+        anchors.push({ step: beat, x: center, y: position == null ? (tick.getYs()[0] ?? baseline - 20) : pitchY(position), event });
         if (event.isRest) continue;
         if (event.tieStop) new StaveTie({ first_note: previousNote, last_note: tick }).setContext(context).draw();
         if (event.tieStart && column === system.measures.length - 1) new StaveTie({ first_note: tick }).setContext(context).draw();
         previousNote = tick;
       }
-      anchors.push({ step: barSteps, x: Math.max(right - 10, anchors.at(-1).x + 5) });
+      const lastStep = bar.index === draft.measures-1 && draft.finalSteps ? draft.finalSteps : barSteps;
+      anchors.push({ step: lastStep, x: Math.max(right - 10, anchors.at(-1).x + 5) });
       const stepX = Array.from({ length: barSteps }, (_, step) => {
+        if (step >= lastStep) return right-4;
         if (step <= anchors[0].step) return anchors[0].x;
         const upper = anchors.findIndex(anchor => anchor.step > step);
         const a = anchors[upper - 1];
@@ -168,14 +172,17 @@ export function initMelodyEditor(onChange, options = {}) {
   let clef = CLEFS[voiceId];
   let keyCtx = null;
   let vocalRanges = VOCAL_RANGES;
-  let mode = 'write';
+  let mode = 'select';
   let step = 0;
   let selStart = null;
   let selEnd = null;
   let selAnchor = null;
+  let picks = [];
+  const guide = createBeatGuide();
   let value = 'quarter';
   let dotted = false;
   let alter = 0;
+  let inputAlter = null;
   let keyboardPosition;
   let geometry;
   let playbackStep = -1;
@@ -192,22 +199,24 @@ export function initMelodyEditor(onChange, options = {}) {
   };
 
   function clearRange() {
+    picks = [];
     selStart = null;
     selEnd = null;
     selAnchor = null;
   }
 
   function setRange(start, end, anchor = start) {
-    const maxStep = Math.max(0, draft.measures * editorBar());
-    const lo = Math.max(0, Math.min(maxStep, Math.min(start, end)));
-    const hi = Math.max(0, Math.min(maxStep, Math.max(start, end)));
+    const {start:minStep,end:maxStep} = timeBounds(draft);
+    const lo = Math.max(minStep, Math.min(maxStep, Math.min(start, end)));
+    const hi = Math.max(minStep, Math.min(maxStep, Math.max(start, end)));
     if (hi <= lo) {
       clearRange();
       return;
     }
+    picks = [];
     selStart = lo;
     selEnd = hi;
-    selAnchor = Math.max(0, Math.min(maxStep, anchor));
+    selAnchor = Math.max(minStep, Math.min(maxStep, anchor));
   }
 
   function effectiveRange() {
@@ -223,8 +232,8 @@ export function initMelodyEditor(onChange, options = {}) {
   function syncModeButton() {
     if (!modeToggle) return;
     const isSelect = mode === 'select';
-    modeToggle.innerHTML = isSelect ? PENCIL_ICON_SVG : HAND_ICON_SVG;
-    modeToggle.setAttribute('aria-pressed', String(isSelect));
+    modeToggle.innerHTML = isSelect ? HAND_ICON_SVG : PENCIL_ICON_SVG;
+    modeToggle.setAttribute('aria-pressed', String(!isSelect));
     const label = isSelect ? t('modeToWrite') : t('modeToSelect');
     modeToggle.setAttribute('aria-label', label);
     modeToggle.setAttribute('title', label);
@@ -232,6 +241,9 @@ export function initMelodyEditor(onChange, options = {}) {
   }
 
   function setMode(nextMode) {
+    guide.hide();
+    inputAlter = null;
+    clearRange();
     mode = nextMode === 'select' ? 'select' : 'write';
     keyboardPosition = undefined;
     if (mode === 'select') geometry?.ghost?.setAttribute('visibility', 'hidden');
@@ -244,6 +256,10 @@ export function initMelodyEditor(onChange, options = {}) {
     geometry.rangeLayer.replaceChildren();
     if (!hasRange()) return;
     const bar = editorBar();
+    if (picks.length) {
+      for (const cell of geometry.cells) paintPicks(geometry.rangeLayer,cell.anchors,picks,voiceId,cell.measure*bar,1);
+      return;
+    }
     for (const cell of geometry.cells) {
       if (cell.measure >= draft.measures) continue;
       const barStart = cell.measure * bar;
@@ -266,15 +282,17 @@ export function initMelodyEditor(onChange, options = {}) {
 
   function syncTools() {
     const note = selectedNote();
-    if (!note) return;
+    if (mode === 'write') return;
+    const lengthSelected = note?.durationSteps ?? (picks.at(-1)?.rest ? selEnd-selStart : null);
+    if (!lengthSelected) return;
     for (const [name, length] of Object.entries(EDITOR_DURATIONS)) {
-      if (note.durationSteps === length || (supportsDot(name) && note.durationSteps === 1.5 * length)) {
+      if (lengthSelected === length || (supportsDot(name) && lengthSelected === 1.5 * length)) {
         value = name;
-        dotted = note.durationSteps !== length;
+        dotted = lengthSelected !== length;
         break;
       }
     }
-    alter = writtenPitch(note, keyCtx).alter;
+    if (note) alter = writtenPitch(note, keyCtx).alter;
   }
 
   function mark(element, at, size) {
@@ -303,7 +321,7 @@ export function initMelodyEditor(onChange, options = {}) {
     const { caret } = geometry;
 
     paintRangeSelection();
-    if (hasRange()) {
+    if (hasRange() || mode === 'select') {
       geometry.selection.setAttribute('visibility', 'hidden');
       caret.setAttribute('visibility', 'hidden');
     } else {
@@ -320,11 +338,20 @@ export function initMelodyEditor(onChange, options = {}) {
     }
 
     mark(geometry.playback, playbackStep, 22);
+    if (mode === 'write') {
+      const lo = cell.measure ? 0 : timeBounds(draft).start;
+      const hi = cell.measure === draft.measures-1 && draft.finalSteps ? draft.finalSteps : bar;
+      guide.show(geometry.svg,cell.stepX,cell.baseline,step%bar,lo,hi);
+    }
     if (mode === 'write' && keyboardPosition != null) showGhost(cell, step % bar, keyboardPosition);
     else geometry.ghost.setAttribute('visibility', 'hidden');
 
     const note = selectedNote();
-    if (hasRange()) {
+    if (picks.length === 1 && picks[0].rest) {
+      readout.textContent = formatBeatPos(step,bar) + (getLang()==='de' ? ' · Pause' : ' · Rest');
+    } else if (picks.length > 1) {
+      readout.textContent = picks.length + (getLang()==='de' ? ' ausgewählt' : ' selected');
+    } else if (hasRange()) {
       if (selStart % bar === 0 && selEnd % bar === 0) {
         const m1 = selStart / bar;
         const m2 = selEnd / bar - 1;
@@ -342,14 +369,14 @@ export function initMelodyEditor(onChange, options = {}) {
 
     staff.dataset.position = String(step);
     durations.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.noteValue === value)));
-    accidentals.forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.accidental) === alter)));
+    accidentals.forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.accidental) === (mode === 'write' ? inputAlter : alter))));
     dot.disabled = !supportsDot(value);
     dot.setAttribute('aria-pressed', String(dotted));
-    tie.disabled = !note;
+    tie.disabled = !note || picks.length>1 || (mode === 'select' && !picks.length);
     tie.setAttribute('aria-pressed', String(Boolean(note && tieBoundary(note, step, draft.meter) != null)));
     undo.disabled = !past.length;
     redo.disabled = !future.length;
-    remove.disabled = !note && !hasRange();
+    remove.disabled = !hasRange() && (mode === 'select' || !note);
     clear.disabled = !draft.measures;
   }
 
@@ -359,7 +386,10 @@ export function initMelodyEditor(onChange, options = {}) {
     geometry.ghost.removeAttribute('visibility');
   }
 
+  document.addEventListener('tenorclefchange', () => { if (voiceId === 2) render(); });
+
   function render() {
+    if (voiceId === 2) clef = CLEFS[2];
     geometry = drawEditorScore(staff, draft, voiceId, clef, keyCtx, vocalRanges);
     paint();
   }
@@ -384,7 +414,7 @@ export function initMelodyEditor(onChange, options = {}) {
   }
 
   function commit(next, at = step, nextClef = clef, preserveRange = false) {
-    past.push({ draft, step, clef, selStart, selEnd, selAnchor });
+    past.push({ draft, step, clef, selStart, selEnd, selAnchor, picks });
     if (past.length > 100) past.shift();
     future.length = 0;
     if (!preserveRange) clearRange();
@@ -394,7 +424,8 @@ export function initMelodyEditor(onChange, options = {}) {
   function traverse(from, to) {
     const previous = from.pop();
     if (!previous) return;
-    to.push({ draft, step, clef, selStart, selEnd, selAnchor });
+    to.push({ draft, step, clef, selStart, selEnd, selAnchor, picks });
+    picks = previous.picks ?? [];
     selStart = previous.selStart ?? null;
     selEnd = previous.selEnd ?? null;
     selAnchor = previous.selAnchor ?? null;
@@ -408,41 +439,49 @@ export function initMelodyEditor(onChange, options = {}) {
     if (focus) staff.focus({ preventScroll: true });
   }
 
-  function setValue(next, useDot = dotted) {
+  function setValue(next, useDot = false) {
     const withDot = supportsDot(next) && useDot;
-    const note = selectedNote();
     const length = EDITOR_DURATIONS[next] * (withDot ? 1.5 : 1);
-    const resized = note && note.durationSteps !== length ? writeDraftEvent(draft, note.startStep, length, note) : null;
     value = next;
     dotted = withDot;
-    if (resized) commit(resized, note.startStep);
+    if (mode === 'select' && picks.length) modifyPicks('duration',length);
     else paint();
   }
 
+  function modifyPicks(action, amount) {
+    const next = editPickedEvents(draft,picks,action,amount,keyCtx);
+    commit(next,step,clefForMelody(next,voiceId),true);
+    if (action === 'delete') clearRange();
+    if (action === 'duration') {
+      picks = picks.map(p => ({...p,end:p.rest ? p.start+amount : endStep(noteAtStep(next.notes,p.start))}));
+      selEnd = picks.at(-1).end;
+    }
+    paint();
+    return true;
+  }
+
   function writePitch(pitch, advancing = true) {
-    const note = selectedNote();
+    const note = mode === 'select' ? selectedNote() : null;
     const at = note?.startStep ?? step;
     const length = note?.durationSteps ?? duration();
-    const next = writeDraftEvent(draft, at, length, pitch);
-    if (note && noteLabel(note) === noteLabel(pitch)) select(advancing ? at + length : step);
-    else commit(next, advancing ? at + length : step);
+    const next = overwriteEvent(draft, at, length, pitch);
+    inputAlter = null;
+    commit(next, advancing ? at + length : at);
   }
 
   function insertRest() {
-    if (hasRange()) {
-      const target = selStart;
-      commit(clearDraftRange(draft, selStart, selEnd), target);
+    if (picks.length) return modifyPicks('delete');
+    if (mode === 'select' && !hasRange()) return;
+    if (mode === 'write') {
+      commit(overwriteEvent(draft,step,duration(),null),step+duration());
       return;
     }
-    const note = selectedNote();
-    const at = note?.startStep ?? step;
-    const length = note?.durationSteps ?? duration();
-    const next = writeDraftEvent(draft, at, length, null);
-    if (!note && next.measures === draft.measures) select(at + length, false);
-    else commit(next, at + length);
+    commit(clearDraftRange(draft,selStart,selEnd),selStart);
   }
 
   function erase(backward = false) {
+    if (mode === 'select' && !hasRange()) return;
+    if (picks.length) return modifyPicks('delete');
     if (hasRange()) {
       const target = selStart;
       commit(clearDraftRange(draft, selStart, selEnd), target);
@@ -453,10 +492,16 @@ export function initMelodyEditor(onChange, options = {}) {
   }
 
   function toggleTie() {
+    if (tie.disabled) return;
     if (selectedNote()) commit(editTie(draft, step, duration()));
   }
 
   function copySelection() {
+    if (picks.length) {
+      const copied = pickedClip(draft,picks);
+      setStaffClipboard(copied.clip);
+      return copied;
+    }
     const range = effectiveRange();
     if (!range) return null;
     const clip = extractDraftRange(draft, range[0], range[1]);
@@ -467,6 +512,7 @@ export function initMelodyEditor(onChange, options = {}) {
   function cutSelection() {
     const copied = copySelection();
     if (!copied) return;
+    if (picks.length) return modifyPicks('delete');
     const [lo, hi] = copied.range;
     commit(clearDraftRange(draft, lo, hi), lo);
   }
@@ -474,26 +520,25 @@ export function initMelodyEditor(onChange, options = {}) {
   function pasteAtCursor() {
     const clip = getStaffClipboard();
     if (!clip) return;
-    const bar = editorBar();
-    const target = hasRange()
-      ? (selEnd < draft.measures * bar ? selStart : selStart)
-      : step;
+    const target = hasRange() ? selStart : step;
     const next = pasteDraftRange(draft, target, clip);
-    setRange(target, target + clip.lengthSteps);
-    commit(next, target, clef, true);
+    commit(next,target);
+    setRange(target,target+clip.lengthSteps);
+    paint();
   }
 
   function repeatSelection() {
     const range = effectiveRange();
     if (!range) return;
-    const [lo, hi] = range;
-    const clip = extractDraftRange(draft, lo, hi);
-    const next = pasteDraftRange(draft, hi, clip);
-    setRange(hi, hi + clip.lengthSteps);
-    commit(next, hi, clef, true);
+    const copied = picks.length ? pickedClip(draft,picks) : {range,clip:extractDraftRange(draft,...range)};
+    const at = copied.range[1];
+    commit(pasteDraftRange(draft,at,copied.clip),at);
+    setRange(at,at+copied.clip.lengthSteps);
+    paint();
   }
 
   function transposeRangeOrNote(semitones) {
+    if (picks.length) return modifyPicks('transpose',semitones);
     if (hasRange()) {
       const [lo, hi] = [selStart, selEnd];
       const next = transposeDraftRange(draft, lo, hi, semitones, keyCtx);
@@ -508,6 +553,7 @@ export function initMelodyEditor(onChange, options = {}) {
   }
 
   function shiftDiatonicRangeOrNote(diatonicSteps) {
+    if (picks.length) return modifyPicks('diatonic',diatonicSteps);
     const range = hasRange()
       ? [selStart, selEnd]
       : (selectedNote() ? [selectedNote().startStep, endStep(selectedNote())] : null);
@@ -538,16 +584,19 @@ export function initMelodyEditor(onChange, options = {}) {
     if (!cell) return null;
     const position = clef.bottom + Math.round((cell.baseline - y) / cell.stepHeight);
     if (position < bottom || position > top) return null;
-    const hitNote = cell.anchors.find(anchor => anchor.event && !anchor.event.isRest && Math.abs(anchor.x - x) <= 10 && Math.abs(anchor.y - y) <= 8);
-    let offset = 0;
-    if (hitNote) offset = hitNote.step;
-    else if (cell.hasNotes || value !== 'whole') {
-      offset = cell.stepX.reduce((nearest, mark, i, all) => Math.abs(mark - x) < Math.abs(all[nearest] - x) ? i : nearest, 0);
-    }
-    const bounds = timeBounds(draft);
-    if (!cell.measure) offset = Math.max(bounds.start, offset);
-    if (draft.finalSteps && cell.measure === draft.measures-1) offset = Math.min(draft.finalSteps-1,offset);
-    return { cell, offset, position, hitNote };
+    const hitNote = hitAnchor(cell.anchors,x,y);
+    const lo = cell.measure ? 0 : timeBounds(draft).start;
+    const hi = cell.measure === draft.measures-1 && draft.finalSteps ? draft.finalSteps : editorBar();
+    const offset = nearestGrid(cell.stepX,x,lo,hi);
+    return { cell, offset, position, hitNote, lo, hi };
+  }
+
+  function choose(items) {
+    const item = items.at(-1);
+    if (!item) { clearRange(); paint(); return; }
+    setRange(item.start,item.end);
+    picks = items;
+    select(item.start,true,true);
   }
 
   const marquee = createMarqueeDrag({
@@ -555,6 +604,7 @@ export function initMelodyEditor(onChange, options = {}) {
     getSvg: () => geometry?.svg,
     shouldDrag: event => mode === 'select' || event.shiftKey,
     onDragSelect: (rect, _event, isLive) => {
+      if (mode === 'write') setMode('select');
       const bar = editorBar();
       const res = selectStepRangeFromMarquee(geometry.cells, rect, bar, draft.measures);
       if (res) {
@@ -578,51 +628,39 @@ export function initMelodyEditor(onChange, options = {}) {
       }
       const bar = editorBar();
       act(() => {
-        if (mode === 'select') {
-          if (target.cell.measure >= draft.measures) {
-            clearRange();
-            select(target.cell.measure * bar, false);
-            return;
-          }
-          const clickedNote = target.hitNote ? noteAtStep(draft.notes, target.cell.measure * bar + target.hitNote.step) : null;
-          const spanStart = clickedNote ? clickedNote.startStep : target.cell.measure * bar;
-          const spanEnd = clickedNote ? endStep(clickedNote) : (target.cell.measure + 1) * bar;
-          if (event.shiftKey && selAnchor != null) {
-            const anchorEnd = hasRange() ? selEnd : selAnchor + bar;
-            setRange(Math.min(selAnchor, spanStart), Math.max(anchorEnd, spanEnd), selAnchor);
-            select(spanStart, Boolean(clickedNote), true);
-          } else {
-            setRange(spanStart, spanEnd, spanStart);
-            select(spanStart, Boolean(clickedNote), true);
-          }
+        const {cell,offset,hitNote,lo,hi} = target;
+        const base = cell.measure * bar;
+        const additive = event.ctrlKey || event.metaKey;
+        if (mode === 'write' && !event.shiftKey && !additive) {
+          select(base+offset,false);
+          const letter = (target.position%7+7)%7;
+          writePitch(noteAtPosition(target.position,inputAlter ?? defaultKeySigAlter(letter,keyCtx?.fifths ?? 0)));
+          return;
+        }
+        if (mode === 'write') setMode('select');
+        if (cell.measure >= draft.measures) { select(base,false); return; }
+        const item = hitNote && pickAt(draft,voiceId,base+hitNote.step,hitNote.event);
+        if (item && !event.shiftKey) {
+          choose(togglePick(picks,item,additive));
         } else {
-          if (event.shiftKey && target.cell.measure < draft.measures) {
-            const anchor = selAnchor ?? step;
-            const clickedAt = target.cell.measure * bar + target.offset;
-            const clickedNote = noteAtStep(draft.notes, clickedAt);
-            const lo = Math.min(anchor, clickedAt);
-            const hi = Math.max(anchor + 1, clickedNote ? endStep(clickedNote) : clickedAt + 1);
-            setRange(lo, hi, anchor);
-            select(clickedAt, Boolean(target.hitNote), true);
-          } else {
-            select(target.cell.measure * bar + target.offset, Boolean(target.hitNote));
-            if (!target.hitNote) writePitch(noteAtPosition(target.position, alter));
-          }
+          const start = item?.start ?? base+lo;
+          const end = item?.end ?? base+hi;
+          const anchor = event.shiftKey ? (selAnchor ?? step) : start;
+          setRange(Math.min(anchor,start), Math.max(anchor+1,end,event.shiftKey ? selEnd ?? 0 : 0),anchor);
+          select(start,false,true);
         }
       });
     },
   });
 
   staff.addEventListener('pointermove', event => {
-    if (marquee.isDragging() || mode === 'select') {
-      geometry.ghost.setAttribute('visibility', 'hidden');
-      return;
-    }
-    const target = hit(event);
-    if (target && !target.hitNote) showGhost(target.cell, target.offset, target.position);
-    else geometry.ghost.setAttribute('visibility', 'hidden');
+    const target = mode === 'write' && !marquee.isDragging() && !event.shiftKey && !event.ctrlKey && !event.metaKey && hit(event);
+    geometry.ghost.setAttribute('visibility','hidden');
+    if (!target) { guide.hide(); return; }
+    const {cell,offset,lo,hi,position} = target;
+    guide.show(geometry.svg,cell.stepX,cell.baseline,offset,lo,hi,cell.pitchY(position));
   });
-  staff.addEventListener('pointerleave', () => geometry.ghost.setAttribute('visibility', 'hidden'));
+  staff.addEventListener('pointerleave', () => guide.hide());
 
   staff.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
@@ -763,11 +801,14 @@ export function initMelodyEditor(onChange, options = {}) {
           setRange(Math.min(anchor, next), Math.max(anchor, next), anchor);
           select(next, true, true);
         } else {
-          select(step + delta);
+          if (mode === 'select') {
+            const item = adjacentPick(geometry.cells,draft,voiceId,bar,1,step,delta);
+            if (item) choose([item]);
+          } else select(step + delta,false);
         }
       } else if (key === 'arrowup' || key === 'arrowdown') {
         const dir = key === 'arrowup' ? 1 : -1;
-        if (hasRange() || selectedNote()) {
+        if (mode === 'select' && (hasRange() || selectedNote())) {
           transposeRangeOrNote(dir);
         } else {
           const nextPosition = position + dir;
@@ -792,6 +833,9 @@ export function initMelodyEditor(onChange, options = {}) {
         const letter = 'cdefgab'.indexOf(letterKey);
         if (letter < 0) return;
         const nearest = 7 * Math.round((position - letter) / 7) + letter;
+        if (mode === 'write' && !(lang==='de' && (key==='b'||key==='h'))) {
+          effectiveAlter = inputAlter ?? defaultKeySigAlter(letter,keyCtx?.fifths ?? 0);
+        }
         writePitch(noteAtPosition(nearest, effectiveAlter));
       }
     }, false);
@@ -803,9 +847,9 @@ export function initMelodyEditor(onChange, options = {}) {
   for (const button of durations) button.addEventListener('click', () => act(() => setValue(button.dataset.noteValue)));
   for (const button of accidentals) button.addEventListener('click', () => act(() => {
     const accidental = Number(button.dataset.accidental);
-    const note = selectedNote();
-    if (note) writePitch(noteAtPosition(staffPosition(writtenPitch(note, keyCtx)), accidental), false);
-    alter = accidental;
+    if (picks.length) modifyPicks('accidental',accidental);
+    if (mode === 'write') inputAlter = inputAlter === accidental ? null : accidental;
+    else alter = accidental;
     paint();
   }));
   dot.addEventListener('click', () => act(() => setValue(value, !dotted)));
@@ -864,9 +908,9 @@ export function initMelodyEditor(onChange, options = {}) {
       vocalRanges = nextRanges || VOCAL_RANGES;
       render();
     },
-    setVoice(id) { voiceId = id; clef = clefForMelody(draft, id); render(); },
+    setVoice(id) { if (id !== voiceId) clearRange(); voiceId = id; clef = clefForMelody(draft, id); render(); },
     setPlayback(at) { playbackStep = at; mark(geometry.playback, at, 22); },
-    refreshLocale() { paint(); },
+    refreshLocale() { if (voiceId === 2) render(); else paint(); },
     getMode() { return mode; },
   };
 }

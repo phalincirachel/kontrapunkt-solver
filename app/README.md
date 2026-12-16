@@ -28,7 +28,7 @@ C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5:W | C5:W
 
 Ab drei Takten kann der Solver die Begleitstimmen berechnen. Eine Ganze auf jedem Taktbeginn verwendet die Cantus-Suche. Die floride Suche übernimmt das Achtelraster samt Pausen und Bindungen. Die Besetzung legt die Lage der Vorgabe und die Spezies der Begleitstimmen fest. Beim Transponieren werden alle Tonhöhen gemeinsam verschoben.
 
-Das Regelwerk erlaubt zwei Harmonien in der Penultima, wenn die zweite auf Schlag 3 oder 4 beginnt. Die Option für zusätzliche Harmoniewechsel erlaubt auch in früheren Takten einen Akkordwechsel auf Schlag 3. Solche Wechsel erscheinen als Abweichungen von §57/§59 im Ergebnis. Unveränderliche Eingabeeigenschaften wie Binnenpausen und Chromatik erscheinen als Hinweise zur Vorgabe. Eine ungeeignete Harmonisierung diatonischer Töne zählt weiterhin zur Regelprüfung.
+Das Regelwerk erlaubt zwei Harmonien in der Penultima, wenn die zweite auf Schlag 3 oder 4 beginnt. Die Option für zusätzliche Harmoniewechsel erlaubt auch in früheren Takten einen Akkordwechsel auf Schlag 3. Solche Wechsel erscheinen als Abweichungen von §57/§59 im Ergebnis. Eine ungeeignete Harmonisierung diatonischer Töne zählt weiterhin zur Regelprüfung.
 
 Die JavaScript-Schnittstelle `solveCounterpoint` akzeptiert `fixedMelody: { measures, stepsPerQuarter, notes }` mit `pitch`, `startStep` und `durationSteps` pro Note. Die Eingabe verwendet `stepsPerQuarter: 1` oder `2`. Pausen sind Lücken zwischen Spans. Überbindungen sind ein durchgehender Span. Die vorgegebene Stimme wird über die Rolle `melody` oder `cantus` ausgewählt. `harmonicRhythm: 'half-bars'` aktiviert die zusätzlichen Akkordwechsel. Der Ganze-Noten-Eingang verwendet `cantusPitches`.
 
@@ -41,16 +41,22 @@ Die JavaScript-Schnittstelle `solveCounterpoint` akzeptiert `fixedMelody: { meas
 
 MusicXML mit getrennten Stimmen enthält die meisten Informationen. Das Raster reicht bis zur Achtel. MIDI-Zeiten werden gerundet und die Anwendung meldet Abweichungen. Bei gemeinsam gespeicherten Stimmen ist die Aufteilung eine Schätzung. In ABC werden unter anderem einfache Einzelnoten, Pausen, Bindungen und getrennte Stimmen unterstützt. Komplexe ABC-Syntax und Taktwechsel sind nicht abgedeckt.
 
+## Besetzung und Wiedergabe
+
+**Aus** nimmt die Stimme aus der nächsten Berechnung. Weise die Vorgabemelodie genau einer aktiven Stimme zu. Die Schaltflächen bei **Wiedergabe** schalten einzelne Stimmen sofort stumm oder wieder hörbar. Sie ändern weder die Partitur noch den Export.
+
+Der Tenor steht zunächst im Violinschlüssel mit einer kleinen 8 darunter. Ein Klick auf diesen Schlüssel wechselt zum Bassschlüssel und zurück. Die Wahl gilt für beide Notenfelder und den SATB-Export. Die klingende Tonhöhe bleibt gleich.
+
 ## Einen Satz verbessern
 
-1. **Bearbeiten** öffnet die Werkzeuge. Mit **N** oder dem Stift wechselst du in den Schreibmodus. Klicke über oder unter dem Notenkopf auf die gewünschte Linie oder in den Zwischenraum. Der Ton behält Einsatz und Länge. Im selben System kannst du auch eine Pause mit einer Note füllen.
-2. Im Auswahlmodus kannst du eine Note oder Pause anklicken oder einen Abschnitt in einer Stimme aufziehen. **Auswahl fixieren** schützt Töne samt Schreibweise und Dauer sowie freie Stellen im Abschnitt. Eine Bindung schützt den gesamten klingenden Ton. Für parallele Quinten beide Stimmen getrennt fixieren. Türkise Striche zeigen den Schutz. Im Akkordfenster gibt es **Aktuellen Akkord fixieren**. Unter **Fixierungen** lassen sich einzelne Sperren lösen.
-3. **Satz verbessern** prüft Änderungen einzelner Töne, Tonpaare und Harmonien im aktiven Regelprofil. Die Aktion bewahrt Rhythmus, Vorgabestimme, manuelle Akkorde, Akkorde aus der Datei und geschützte Stellen. Sie kann Fehler neben einer gesperrten Stelle beheben, ohne den gesperrten Fehler zu verbergen. Der ganze Schritt ist rückgängig zu machen. Eine neue Generierung ersetzt die Partitur einschließlich der Sperren nach Rückfrage. Die Sperren gelten in dieser Bearbeitung und werden nicht als Teil der Notendatei exportiert.
+1. **Bearbeiten** öffnet die Werkzeuge. Mit **N** wechselst du zwischen Auswahl und Eingabe. Im Schreibmodus zeigt das Raster die Zählzeit, etwa **2+** für das Achtel nach Schlag 2. Beim Verlängern über einen Taktstrich entsteht ein Haltebogen.
+2. Im Auswahlmodus wählst du Noten oder Pausen mit einem Klick aus, mit **Strg** auch mehrere. Ein Klick daneben markiert den Takt. **Auswahl fixieren** schützt eine einzelne Note, eine Pause oder einen zusammenhängenden Abschnitt einer Stimme. Für mehrere Stimmen setzt du die Fixierungen einzeln. Türkise Striche zeigen den Schutz. Im Akkordfenster gibt es **Aktuellen Akkord fixieren**.
+3. **Satz verbessern** erscheint bei Fixierungen. Die Gründlichkeit oben bestimmt, wie viele Varianten die Suche höchstens prüft. Rhythmus und fixierte Stellen bleiben erhalten. Änderungen lassen sich rückgängig machen.
 4. **Dissonanzen zusammen anhören** erscheint bei auffälligen Paaren. Ein Klick spielt die Passage ab einer Zählzeit vor der Stelle. Die Klanghinweise sind unabhängig von der Ampel. Die [Erläuterung zu Basssprüngen und Dissonanzen](../KLANGPRUEFUNG.md) beschreibt die Grenzen dieser Auswahl.
 
 ## Regeln einstellen
 
-Unter **Regeln** findest du alle 71 Abschnitte mit deutscher Kurzbeschreibung und englischem Original. **Nur Befunde im Satz** zeigt die betroffenen Prüfungen mit Anzahl und Punktwert. Manche Abschnitte beschreiben Grundlagen oder teilen sich eine Prüfung. Die verfügbaren Regler beziehen sich auf die automatisch erkannten Befunde.
+Unter **Regeln** findest du die Prüfungen nach musikalischen Themen geordnet. **Nur Befunde im Satz** zeigt die betroffenen Prüfungen mit Anzahl und Punktwert. Manche Abschnitte beschreiben Grundlagen oder teilen sich eine Prüfung. Die verfügbaren Regler beziehen sich auf die automatisch erkannten Befunde.
 
 Die erste Änderung von Farbe oder Gewicht aktiviert das persönliche Profil. Die Anwendung bewertet die vorhandenen Noten sofort neu. Mit **Referenz anzeigen** vergleichst du den Satz mit dem Standard. **Sichern** und **Laden** übertragen das Profil als JSON. Je nach Browser bleibt ein lokal gespeichertes Profil an die geöffnete Datei gebunden.
 

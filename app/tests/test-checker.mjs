@@ -12,13 +12,26 @@ import { solveCounterpoint } from '../src/solver/solver.js';
 import { parseMelodyDraft, formatMelodyDraft, changePickup, insertDraftBar, removeDraftBars, pasteDraftRange } from '../src/ui/melodyDraft.js';
 import { applyVoiceNotesToPiece } from '../src/ui/resultEditor.js';
 import { assignParts } from '../src/ui/scoreControls.js';
-import { issueText } from '../src/ui/diagnostics.js';
+import { issueText, issueNoteKeys, issueOrigin } from '../src/ui/diagnostics.js';
 import { ARTINFUSER_RULES, validatePiece } from '../src/validator/validator.js';
 import { PROFILE_RULES, evaluateProfile, normalizeProfile } from '../src/validator/ruleProfile.js';
 import { RULE_SOURCE } from '../src/ui/ruleSource.js';
 
 const keyCtx = buildKeyContext(0,'major');
 const tonic = keyCtx.chords[0];
+{
+  const notes = [52,55,53,52].map((pitch,i)=>({pitch,startStep:4*i,durationSteps:4}));
+  const tenor = buildPiece({keyCtx,measures:4,voices:{2:{role:'cantus',notes}}});
+  const treble = exportMusicXML(tenor);
+  const bass = exportMusicXML(tenor,'satb','bass');
+  assert.match(treble,/<clef><sign>G<\/sign><line>2<\/line><clef-octave-change>-1<\/clef-octave-change>/);
+  assert.match(bass,/<clef><sign>F<\/sign><line>4<\/line>/);
+  assert.equal(treble.replace(/<clef>.*?<\/clef>/,''),bass.replace(/<clef>.*?<\/clef>/,''));
+  for (const xml of [treble,bass]) {
+    const imported = await importMusicXML(xml);
+    assert.deepEqual(imported.draft.notes.map(n=>n.pitch),notes.map(n=>n.pitch));
+  }
+}
 const packed = assembleImport({
   meterId:'4/4',maxBarCount:2,barLengths:[4,4],
   rawStreams:new Map([[0,{partName:'Piano',partIdx:0,staffNum:1,voiceNum:1,
@@ -80,6 +93,26 @@ const free=assignParts(imported.data,[{id:0,target:0,role:'sp1'},{id:3,target:3,
 const issue=free.reference.violations.find(v=>v.code==='R42_PAR_5_8');
 assert.ok(issue);
 assert.doesNotMatch(issueText(free.piece,issue,'de'),/§/);
+
+{
+  const voice = (...notes) => ({role:'sp1',notes:notes.map(([pitch,startStep,durationSteps]) =>
+    ({pitch,startStep,durationSteps}))});
+  const part = buildPiece({keyCtx,measures:3,voices:{
+    0:voice([65,0,2],[67,2,2],[69,4,4],[72,8,4]),
+    1:voice([60,0,4],[62,4,4],[64,8,4]),
+    3:voice([40,0,4],[41,4,4],[53,8,4]),
+  }});
+  const motion = {code:'G37_SIMILAR',voices:[0,3],step:4,severity:'green'};
+  assert.deepEqual(issueNoteKeys(part,motion),new Set(['0:1','0:2','3:0','3:1']));
+  assert.match(issueText(part,motion,'de'),/steigen.*Terz.*G4–E2 → A4–F2/);
+  assert.match(issueText(part,motion,'en'),/rise.*third.*Contrary motion/);
+  assert.match(issueText(part,{...motion,step:8},'de'),/Verdeckte Quinte/);
+  assert.match(issueText(part,{...motion,step:8},'en'),/Hidden fifth/);
+  assert.deepEqual(issueNoteKeys(part,{...motion,code:'R54_FOURTH'}),new Set(['0:2','3:1']));
+  const separated = {...motion,code:'R43_BATTUTA',step:8,fromStep:0};
+  assert.equal(issueOrigin(part,separated),0);
+  assert.deepEqual(issueNoteKeys(part,separated),new Set(['0:0','0:3','3:0','3:2']));
+}
 const fixed=applyVoiceNotesToPiece(free.piece,0,[voices[0].notes[0],{...voices[0].notes[1],pitch:65},voices[0].notes[2]]);
 assert.ok(!fixed.validation.violations.some(v=>v.code==='R42_PAR_5_8'));
 const manual=makeChord(keyCtx,4,'major',2);

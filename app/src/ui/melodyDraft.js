@@ -124,6 +124,45 @@ export function writeDraftEvent(draft, startStep, durationSteps, note) {
   return { ...draft, notes: retained, measures: Math.max(draft.measures, Math.ceil(end / bar)) };
 }
 
+// The interactive editor overwrites time, while import and tie validation
+// still use writeDraftEvent's strict overlap checks.
+export function overwriteEvent(draft, start, length, note, resize = false) {
+  const previous = resize && noteAtStep(draft.notes, start);
+  const end = Math.max(start + length, previous ? endStep(previous) : start);
+  return writeDraftEvent(clearDraftRange(draft, start, end), start, length, note);
+}
+
+export function editPickedEvents(draft, items, action, amount, keyCtx) {
+  let next = draft;
+  const ordered = [...items].sort((a,b) => a.start-b.start);
+  for (const [i, item] of ordered.entries()) {
+    const {start,end,rest} = item;
+    if (action === 'delete') next = clearDraftRange(next, start, end);
+    else if (action === 'duration') {
+      // Preserve separately selected onsets in a monophonic voice.
+      const length = Math.min(amount, (ordered[i+1]?.start ?? Infinity)-start);
+      const note = rest ? null : noteAtStep(draft.notes,start);
+      next = overwriteEvent(next,start,length,note,!rest);
+    } else if (!rest) {
+      if (action === 'accidental') {
+        const pos = staffPosition(writtenPitch(noteAtStep(draft.notes,start),keyCtx));
+        next = overwriteEvent(next,start,end-start,noteAtPosition(pos,amount));
+      } else {
+        const move = action === 'diatonic' ? shiftDraftRangeDiatonic : transposeDraftRange;
+        next = move(next,start,end,amount,keyCtx);
+      }
+    }
+  }
+  return next;
+}
+
+export function pickedClip(draft, items) {
+  const start = Math.min(...items.map(item => item.start));
+  const end = Math.max(...items.map(item => item.end));
+  const notes = draft.notes.filter(n => items.some(item => !item.rest && item.start === n.startStep));
+  return {range:[start,end],clip:extractDraftRange({...draft,notes},start,end)};
+}
+
 export function tieBoundary(note, step = note.startStep, meter = '4/4') {
   const bar = barStepsFor(meter, EDITOR_QUARTER);
   const firstBarline = (Math.floor(note.startStep / bar) + 1) * bar;

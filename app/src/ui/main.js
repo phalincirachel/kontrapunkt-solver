@@ -15,7 +15,8 @@ import { evaluateProfile } from '../validator/ruleProfile.js';
 import { checkedResult } from '../theory/checkedScore.js';
 import { repairScore } from '../solver/repair.js';
 import { renderReview, renderAssignments, openChordDialog, uiText } from './scoreControls.js';
-import { exportMidiBytes } from '../io/musicxml.js';
+import { CLEFS } from './notation.js';
+import { exportMidiBytes, exportMusicXML } from '../io/musicxml.js';
 import { solveCounterpoint } from '../solver/solver.js';
 import { CounterpointAudioPlayer } from './audioPlayer.js';
 import {
@@ -34,13 +35,12 @@ import {
   t,
   toggleLang,
   translateDiagnosticDetail,
-  translateLocation,
   voiceName,
 } from './i18n.js';
 import { initMelodyEditor } from './melodyEditor.js';
 import { draftBarSteps, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, parseMelodyDraft } from './melodyDraft.js';
 import { initResultEditor } from './resultEditor.js';
-import { issueText, issuePosition, cleanDetail, closeIssuePopup } from './diagnostics.js';
+import { issueText, issuePosition, closeIssuePopup } from './diagnostics.js';
 import { renderScore } from './scoreRenderer.js';
 
 export const ENSEMBLE_PRESETS = [
@@ -322,7 +322,7 @@ export function initApp() {
 
   const voiceSetup = document.getElementById('voiceSetup');
   const voiceSelects = {};
-  const voiceRows = {};
+  document.addEventListener('tenorclefchange', () => { if (lastResult) updateScore(); });
   const voicePopovers = {};
 
   function updateVoiceRoleLabels(meterId = meterSelect.value) {
@@ -432,7 +432,6 @@ export function initApp() {
     row.append(select, popover);
     voiceSetup.append(row);
     voiceSelects[id] = select;
-    voiceRows[id] = row;
     voicePopovers[id] = popover;
 
     const badgeBtn = document.getElementById(`voiceBadge_${id}`);
@@ -444,11 +443,6 @@ export function initApp() {
       renderRangePopover(id);
     });
 
-    row.addEventListener('click', (e) => {
-      if (select.value !== 'off' || e.target === select) return;
-      select.value = 'sp2';
-      select.dispatchEvent(new Event('change'));
-    });
   }
 
   // Mutual-exclusion when user assigns 'cantus' across all 5 voice slots!
@@ -463,9 +457,9 @@ export function initApp() {
           }
         }
         lastCantusVoice = vId;
-      } else if (!VOICE_IDS.some(id => voiceSelects[id].value === 'cantus')) {
-        voiceSelects[lastCantusVoice].value = 'cantus';
       }
+      // Never undo a deliberate "Off" choice or silently change another part.
+      updateVoiceRangeHints(lastAdaptedRanges);
       if (sel.value === 'off' && openRangeVoiceId === vId) {
         openRangeVoiceId = null;
         renderRangePopover(vId);
@@ -769,7 +763,7 @@ export function initApp() {
     },
   });
 
-  const repairBtn=document.getElementById('repairBtn');
+  const repairBtn=document.getElementById('lockedRepairBtn');
   const repairStatus=document.getElementById('repairStatus');
   let repairing=false, stopped=false;
   repairBtn.onclick=async()=>{
@@ -785,6 +779,7 @@ export function initApp() {
     try {
       const r=await repairScore(cur.piece,{
         reference:cur.reference,locks:cur.locks,profile,
+        budget:({fast:500,standard:1500,thorough:3500,deep:6500})[effortSelect.value]??1500,
         shouldCancel:()=>stopped || stale(),
         onProgress:count=>{repairStatus.textContent=count+uiText(' Varianten geprüft',' alternatives checked');},
       });
@@ -811,7 +806,7 @@ export function initApp() {
   document.getElementById('editScoreBtn').addEventListener('click',()=>{player.stop();resultEditor.open();});
   document.getElementById('dlSatbBtn').addEventListener('click', () => {
     if (!lastResult) return;
-    triggerDownload(lastResult.xmlSatb, 'counterpoint_satb.musicxml', 'application/vnd.recordare.musicxml+xml');
+    triggerDownload(exportMusicXML(lastResult.piece,'satb',CLEFS[2].name), 'counterpoint_satb.musicxml', 'application/vnd.recordare.musicxml+xml');
   });
   document.getElementById('dlPianoBtn').addEventListener('click', () => {
     if (!lastResult) return;
@@ -844,6 +839,11 @@ export function initApp() {
 
     const voiceRoles = {};
     for (const v of VOICE_IDS) voiceRoles[v] = voiceSelects[v].value;
+    if (!Object.values(voiceRoles).includes('cantus')) {
+      setStatus(uiText('Bitte einer Stimme die Vorgabe zuweisen.','Assign the input melody to a voice.'),'error');
+      voiceSelects[lastCantusVoice].focus();
+      return;
+    }
     const activeCount = Object.values(voiceRoles).filter(r => r !== 'off').length;
     if (activeCount < 2) {
       setStatus(t('statusNeedVoice'), 'error');
@@ -901,8 +901,8 @@ export function initApp() {
     meterSelect.setAttribute('title', t('meterLabel'));
 
     const valKeys = { whole: 'noteWhole', half: 'noteHalf', quarter: 'noteQuarter', eighth: 'noteEighth' };
-    for (const btn of document.querySelectorAll('[data-note-value]')) {
-      const lbl = t(valKeys[btn.dataset.noteValue]);
+    for (const btn of document.querySelectorAll('[data-note-value], [data-se-note-value]')) {
+      const lbl = t(valKeys[btn.dataset.noteValue ?? btn.dataset.seNoteValue]);
       btn.setAttribute('aria-label', lbl);
       btn.setAttribute('title', lbl);
     }
@@ -939,7 +939,6 @@ export function initApp() {
     document.getElementById('melodyClear').textContent = t('melodyClear');
     document.getElementById('melodyTextLabel').textContent = t('melodyTextLabel');
     melodyInput.placeholder = t('melodyTextPlaceholder');
-    document.getElementById('melodySyntax').textContent = t('melodySyntax');
     document.getElementById('melodyApplyText').textContent = t('melodyApplyText');
 
     document.getElementById('settingsTitle').textContent = t('settingsTitle');
@@ -996,7 +995,7 @@ export function initApp() {
     document.getElementById('exportIcon').setAttribute('title', t('exportAria'));
     document.getElementById('dlSatbBtn').textContent = t('dlSatb');
     document.getElementById('dlPianoBtn').textContent = t('dlPiano');
-    document.getElementById('repairBtn').textContent=uiText('Satz verbessern','Improve score');
+    repairBtn.textContent=uiText('Satz verbessern','Improve score');
   document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
     document.getElementById('dlMidiBtn').textContent = t('dlMidi');
     document.getElementById('voiceMuteBar').setAttribute('aria-label', t('voiceMuteAria'));
@@ -1056,6 +1055,7 @@ function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
     badge.setAttribute('aria-label', `${voiceName(v, lang)}: ${badge.textContent} · ${t('rangeEditTitle')}`);
   }
 }
+
 
 function startSolve(payload) {
   isSolving = true;
@@ -1212,6 +1212,7 @@ function setStatus(text, kind = 'info') {
 const issueRows = new Map();
 
 function selectIssue(issue, scrollTable = false) {
+  if (focusedIssue === issue && !scrollTable) issue = null;
   focusedIssue = issue;
   scoreView?.showIssue(issue);
   for (const [v, row] of issueRows.entries()) {
@@ -1259,7 +1260,6 @@ function refreshLocalizedResult(data) {
     : '';
 
   const exceptions = validation.styleExceptions ?? [];
-  const inputWarnings = validation.inputWarnings ?? [];
   const summary = [
     label,
     ...['red','yellow','green'].map((level,i)=>{
@@ -1269,33 +1269,38 @@ function refreshLocalizedResult(data) {
     }),
   ];
   if (exceptions.length) summary.push(`${exceptions.length} ${t(exceptions.length === 1 ? 'extraHarmonySingular' : 'extraHarmonyPlural')}`);
-  if (inputWarnings.length) summary.push(`${inputWarnings.length} ${t(inputWarnings.length === 1 ? 'inputWarningSingular' : 'inputWarningPlural')}`);
   const checked = data.imported || data.revision>0;
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
   if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
-  setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length || inputWarnings.length ? 'warn' : 'success');
+  setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length ? 'warn' : 'success');
 
   document.getElementById('resultKey').textContent = `${formatKeyLabel(piece.keyCtx, lang)}${shiftTxt}`;
 
+  document.getElementById('lockedRepairBtn').hidden = !data.locks?.length;
   const muteBar = document.getElementById('voiceMuteBar');
-  muteBar.replaceChildren();
+  const heading = document.createElement('span');
+  heading.textContent = uiText('Wiedergabe','Playback');
+  muteBar.replaceChildren(heading);
   for (const vId of piece.activeVoiceIds) {
-    const role = piece.voices[vId].role;
     const chip = document.createElement('button');
     chip.type = 'button';
-    chip.className = mutedVoices.has(vId) ? 'btn-sm voice-chip muted' : 'btn-sm voice-chip';
-    chip.textContent = `${voiceName(vId, lang)} · ${role === 'cantus' ? 'Cantus' : role === 'melody' ? t('chipFixed') : t('chipSpecies', { n: role.slice(2) })}`;
-    chip.setAttribute('aria-pressed', String(!mutedVoices.has(vId)));
+    chip.className = 'btn-sm voice-chip';
+    const name = voiceName(vId,lang);
+    const refresh = () => {
+      const muted = mutedVoices.has(vId);
+      chip.classList.toggle('muted',muted);
+      chip.textContent = name + (muted ? uiText(' · stumm',' · muted') : uiText(' · an',' · on'));
+      chip.title = name + (muted ? uiText(' einschalten',' · Unmute') : uiText(' stummschalten',' · Mute'));
+      chip.setAttribute('aria-label',name+' · '+heading.textContent);
+      chip.setAttribute('aria-pressed',String(!muted));
+    };
+    refresh();
     chip.addEventListener('click', () => {
-      if (mutedVoices.has(vId)) {
-        mutedVoices.delete(vId);
-        chip.classList.remove('muted');
-      } else {
-        mutedVoices.add(vId);
-        chip.classList.add('muted');
-      }
-      chip.setAttribute('aria-pressed', String(!mutedVoices.has(vId)));
+      if (mutedVoices.has(vId)) mutedVoices.delete(vId);
+      else mutedVoices.add(vId);
+      if (player.lastPiece === piece) player.setVoiceMuted(vId,mutedVoices.has(vId));
+      refresh();
     });
     muteBar.appendChild(chip);
   }
@@ -1309,7 +1314,6 @@ function refreshLocalizedResult(data) {
   document.getElementById('badgeGreen').textContent = `${validation.greenCount} ${t(validation.greenCount === 1 ? 'greenSingular' : 'greenPlural')}`;
 
   renderViolationTable(piece, validation);
-  renderMelodyWarnings(validation);
 }
 
 function presentResult(data) {
@@ -1339,19 +1343,6 @@ function presentResult(data) {
     document.getElementById(id)?.setAttribute('aria-pressed', 'true');
   }
   refreshLocalizedResult(data);
-}
-
-function renderMelodyWarnings({ inputWarnings = [], styleExceptions = [] }) {
-  const warnings = [...inputWarnings, ...styleExceptions];
-  const panel = document.getElementById('melodyWarnings');
-  panel.hidden = warnings.length === 0;
-  panel.open = warnings.length > 0;
-  document.getElementById('melodyWarningSummary').textContent = `${warnings.length} ${t('warningSummarySuffix')}`;
-  document.getElementById('melodyWarningList').replaceChildren(...warnings.map(warning => {
-    const item = document.createElement('li');
-    item.textContent = `${translateLocation({ location: warning.location })} · ${cleanDetail(warning.detail)}`;
-    return item;
-  }));
 }
 
 function formatViolationVoices(voices = []) {

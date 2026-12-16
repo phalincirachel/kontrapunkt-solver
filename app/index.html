@@ -89,10 +89,10 @@
       border: 1px dashed var(--border);
       border-radius: 7px;
       background: transparent;
-      opacity: 0.56;
-      cursor: pointer;
+      opacity: 0.55;
+      filter: grayscale(1);
     }
-    .voice-row[data-off="true"]:hover { opacity: 0.85; border-color: #9ab8a7; }
+    .voice-row[data-off="true"]:focus-within { opacity: 0.7; }
     .voice-row[data-off="true"] .voice-heading { margin-bottom: 0; }
     .voice-row[data-off="true"] .voice-name { font-weight: 600; color: var(--muted); }
     .voice-row[data-off="true"] .range-badge-btn,
@@ -221,6 +221,16 @@
     .editor-marquee { fill: rgba(40, 97, 76, 0.14); stroke: var(--accent); stroke-width: 1.25px; stroke-dasharray: 4 2; pointer-events: none; }
     .editor-playback { fill: #d8e6eb; }
     .editor-caret { stroke: var(--accent); stroke-width: 1.4px; pointer-events: none; }
+    .beat-guide { pointer-events:none; color:var(--accent); animation:beat-in .13s ease-out; }
+    @keyframes beat-in { from { opacity:.15 } to { opacity:1 } }
+    .beat-guide line { stroke:currentColor; stroke-width:1; }
+    .beat-guide .beat { opacity:.27 }
+    .beat-guide .subbeat { opacity:.18; stroke-dasharray:3 3 }
+    .beat-target line { opacity:.7; stroke-width:1.6 }
+    .beat-target rect, .beat-pitch { fill:currentColor }
+    .beat-pitch { opacity:.65 }
+    .beat-target text { fill:white; font:600 11px system-ui,sans-serif }
+    .editor-picked { fill:#1684d529; stroke:#1475ba; stroke-width:1.4; pointer-events:none }
     .editor-ghost { fill: var(--accent); opacity: 0.63; pointer-events: none; }
     .editor-beat { stroke: #a4b0a7; stroke-width: 1px; }
     .editor-measure, .score-measure { fill: var(--muted); font: 11px system-ui, sans-serif; text-anchor: middle; }
@@ -246,6 +256,9 @@
     #bpmSlider { width: 82px; }
     #bpmLabel { min-width: 58px; font-size: 0.78rem; }
     #voiceMuteBar { margin-bottom: 12px; }
+    .tenor-clef { fill:transparent; cursor:pointer; }
+    .tenor-clef:hover, .tenor-clef:focus-visible { fill:#1684d51a; outline:none; }
+    #voiceMuteBar > span { font-size:.8rem; color:var(--muted); font-weight:600; }
     .voice-chip { font-weight: 500; }
     .voice-chip.muted { opacity: 0.65; text-decoration: line-through; background: var(--subtle); }
     .score-system + .score-system { border-top: 1px solid var(--border); }
@@ -272,6 +285,11 @@
     .rule-detail { display: block; color: var(--muted); }
     .rule-voices { white-space: nowrap; font-size: 0.78rem; color: var(--muted); }
     .score-issue { fill: var(--severity-ink); cursor: pointer; }
+    [data-rule-color="red"] { --note-ink: var(--red); }
+    [data-rule-color="yellow"] { --note-ink: #ad7700; }
+    [data-rule-color="green"] { --note-ink: #168047; }
+    [data-rule-color], [data-rule-color] [fill]:not([fill="none"]) { fill: var(--note-ink); }
+    [data-rule-color] [stroke]:not([stroke="none"]) { stroke: var(--note-ink); }
     .score-issue-chip { cursor: pointer; }
     .score-issue-chip rect { fill: var(--severity-bg); stroke: var(--severity-ink); stroke-width: 0.7px; }
     .score-issue-chip text { fill: var(--severity-ink); font: 700 9px system-ui, sans-serif; text-anchor: middle; }
@@ -324,7 +342,6 @@
     #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
     #repairStatus { font-size:.84rem; overflow-wrap:anywhere }
     #selectionLock[aria-pressed=true] { border-color:#087f78; color:#087f78 }
-    #chordHint { margin:5px 0; font-size:.8rem }
     #ruleMenuBtn { margin-left:auto }
     #ruleDialog { width:min(940px,96vw); padding-top:0; overscroll-behavior:contain }
     .rule-menu-head { display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:white; padding:8px 0; z-index:1 }
@@ -385,13 +402,13 @@
               <select id="pickupSelect" aria-label="Pickup" style="width:auto;font-size:.8rem"></select>
             </div>
             <div class="editor-tools" aria-label="Note values" role="group">
-              <button type="button" class="editor-tool note-value" data-note-value="whole" aria-label="Whole (1)" aria-pressed="false" title="Whole (1)">
+              <button type="button" class="editor-tool note-value" data-note-value="whole" aria-label="Whole (7)" aria-pressed="false" title="Whole (7)">
                 <span class="tool-symbol" aria-hidden="true">𝅝</span>
               </button>
-              <button type="button" class="editor-tool note-value" data-note-value="half" aria-label="Half (2)" aria-pressed="false" title="Half (2)">
+              <button type="button" class="editor-tool note-value" data-note-value="half" aria-label="Half (6)" aria-pressed="false" title="Half (6)">
                 <span class="tool-symbol" aria-hidden="true">𝅗𝅥</span>
               </button>
-              <button type="button" class="editor-tool note-value" data-note-value="quarter" aria-label="Quarter (3)" aria-pressed="true" title="Quarter (3)">
+              <button type="button" class="editor-tool note-value" data-note-value="quarter" aria-label="Quarter (5)" aria-pressed="true" title="Quarter (5)">
                 <span class="tool-symbol" aria-hidden="true">𝅘𝅥</span>
               </button>
               <button type="button" class="editor-tool note-value" data-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)">
@@ -424,7 +441,7 @@
               <button type="button" class="editor-tool" id="melodyRemove" aria-label="Delete note (Del)" title="Delete note (Del)"><span class="tool-symbol" aria-hidden="true">×</span></button>
             </div>
           </div>
-          <div class="notation-paper" id="melodyStaff" tabindex="0" role="group" aria-labelledby="melodyTitle" data-mode="write"></div>
+          <div class="notation-paper" id="melodyStaff" tabindex="0" role="group" aria-labelledby="melodyTitle" data-mode="select"></div>
           <div class="editor-footer">
             <output class="editor-status" id="melodySelection" aria-live="polite"></output>
           </div>
@@ -448,8 +465,7 @@
 
         <div class="editor-text" id="melodyTextPanel" hidden>
           <label class="field-label" id="melodyTextLabel" for="melodyTextInput">Notes as text</label>
-          <textarea id="melodyTextInput" rows="3" spellcheck="false" placeholder="D4 F4 E4 D4 or C5:Q. D5:E E5:H | F5:H. E5:E D5:E" aria-describedby="melodySyntax melodyTextStatus"></textarea>
-          <p class="muted" id="melodySyntax">Note letters suffice for a cantus. W, H, Q, E set whole, half, quarter, eighth. Add . for dotted, R for rest, ~ for tie, and | for barlines.</p>
+          <textarea id="melodyTextInput" rows="3" spellcheck="false" aria-describedby="melodyTextStatus"></textarea>
           <div class="btn-group">
             <button type="button" class="btn-sm" id="melodyApplyText">Apply to score</button>
             <p class="muted" id="melodyTextStatus" role="status"></p>
@@ -568,7 +584,6 @@
         </div>
       </div>
       <details class="input-options" id="scoreAssignments"></details>
-      <p class="muted" id="chordHint"></p>
       <dialog id="chordDialog"></dialog>
       <div class="score-editor-drawer" id="scoreEditorDrawer" aria-hidden="true">
         <div class="score-editor-drawer-inner">
@@ -580,9 +595,9 @@
                 </button>
               </div>
               <div class="editor-tools" role="group">
-                <button type="button" class="editor-tool" data-se-note-value="whole" aria-label="Whole (1)" aria-pressed="false" title="Whole (1)"><span class="tool-symbol" aria-hidden="true">𝅝</span></button>
-                <button type="button" class="editor-tool" data-se-note-value="half" aria-label="Half (2)" aria-pressed="false" title="Half (2)"><span class="tool-symbol" aria-hidden="true">𝅗𝅥</span></button>
-                <button type="button" class="editor-tool" data-se-note-value="quarter" aria-label="Quarter (3)" aria-pressed="true" title="Quarter (3)"><span class="tool-symbol" aria-hidden="true">𝅘𝅥</span></button>
+                <button type="button" class="editor-tool" data-se-note-value="whole" aria-label="Whole (7)" aria-pressed="false" title="Whole (7)"><span class="tool-symbol" aria-hidden="true">𝅝</span></button>
+                <button type="button" class="editor-tool" data-se-note-value="half" aria-label="Half (6)" aria-pressed="false" title="Half (6)"><span class="tool-symbol" aria-hidden="true">𝅗𝅥</span></button>
+                <button type="button" class="editor-tool" data-se-note-value="quarter" aria-label="Quarter (5)" aria-pressed="true" title="Quarter (5)"><span class="tool-symbol" aria-hidden="true">𝅘𝅥</span></button>
                 <button type="button" class="editor-tool" data-se-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)"><span class="tool-symbol" aria-hidden="true">𝅘𝅥𝅮</span></button>
               </div>
               <div class="editor-tools" role="group">
@@ -614,7 +629,7 @@
       </div>
       <div id="scoreRepair">
         <button type="button" class="btn-sm" id="selectionLock">Lock selection</button>
-        <button type="button" class="btn-sm" id="repairBtn">Improve score</button>
+        <button type="button" class="btn-sm" id="lockedRepairBtn" hidden>Improve score</button>
         <output id="repairStatus" aria-live="polite"></output>
       </div>
       <details id="scoreLocks" hidden></details>
@@ -622,10 +637,6 @@
       <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Playback voice toggles"></div>
       <div class="notation-paper" id="scoreContainer" tabindex="0"></div>
       <h3 class="rule-heading" id="ruleHeading">Rule check</h3>
-      <details class="input-options" id="melodyWarnings" open hidden>
-        <summary id="melodyWarningSummary"></summary>
-        <ul id="melodyWarningList"></ul>
-      </details>
       <div class="rule-pills" id="rulePillsGroup" role="group" aria-label="Filter rule diagnostics">
         <button type="button" class="rule-pill rule-pill-btn severity-red" id="badgeRed" data-sev="red" aria-pressed="true"></button>
         <button type="button" class="rule-pill rule-pill-btn severity-yellow" id="badgeYellow" data-sev="yellow" aria-pressed="true"></button>

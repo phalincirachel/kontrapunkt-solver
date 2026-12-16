@@ -5,6 +5,116 @@
 
 let clipboard = null;
 
+export function togglePick(items, item, additive) {
+  if (!additive) return [item];
+  const rest = items.filter(p => p.voice !== item.voice || p.start !== item.start);
+  return rest.length === items.length ? [...items,item] : rest;
+}
+
+export function pickAt(draft, voice, at, event, scale = 1) {
+  if (event.isRest) return {voice,start:at,end:at+event.dur*scale,rest:true};
+  const note = draft.notes[event.noteIndex];
+  return {voice,start:note.startStep,end:note.startStep+note.durationSteps,rest:false};
+}
+
+// Walk engraved events, including independent rest glyphs. A tie is one
+// logical note even when it has heads in several measures.
+export function adjacentPick(cells, draft, voice, bar, scale, at, direction) {
+  let nearest = null;
+  for (const cell of cells) {
+    if (cell.measure >= draft.measures) continue;
+    for (const anchor of cell.anchors) {
+      if (!anchor.event || anchor.event.tieStop) continue;
+      const start = cell.measure*bar + anchor.step*scale;
+      if ((start-at)*direction <= 0) continue;
+      if (!nearest || Math.abs(start-at)<Math.abs(nearest.start-at)) {
+        nearest = pickAt(draft,voice,start,anchor.event,scale);
+      }
+    }
+  }
+  return nearest;
+}
+
+export function paintPicks(layer, anchors, picks, voice, barStart, scale) {
+  for (const a of anchors) {
+    if (!a.event) continue;
+    const at = barStart + a.step*scale;
+    if (!picks.some(p => p.voice === voice && p.rest === !!a.event.isRest && at >= p.start && at < p.end)) continue;
+    const box = document.createElementNS(layer.namespaceURI,'rect');
+    const height = a.event.isRest ? 28 : 18;
+    for (const [key,val] of Object.entries({x:a.x-10,y:a.y-height/2,width:20,height,rx:5,class:'editor-picked'})) box.setAttribute(key,val);
+    layer.append(box);
+  }
+}
+
+export function hitAnchor(anchors, x, y) {
+  let hit, distance = Infinity;
+  for (const a of anchors) {
+    if (!a.event) continue;
+    const dx = a.x-x, dy = a.y-y;
+    if (Math.abs(dx)>10 || Math.abs(dy)>(a.event.isRest ? 13 : 8)) continue;
+    const d = dx*dx + dy*dy;
+    if (d < distance) { hit = a; distance = d; }
+  }
+  return hit;
+}
+
+// Convert the score's native positions to the same eighth-note grid used
+// by both editing surfaces, including scores stored at quarter resolution.
+export function eighthGrid(cell, quarter) {
+  if (quarter === 2) return cell.stepX;
+  return cell.stepX.flatMap((x,i) => [x, (x+(cell.stepX[i+1] ?? cell.right-8))/2]);
+}
+
+export function nearestGrid(points, x, lo, hi) {
+  let closest = lo;
+  for (let i=lo+1; i<hi; i++) {
+    if (Math.abs(points[i]-x)<Math.abs(points[closest]-x)) closest = i;
+  }
+  return closest;
+}
+
+export function createBeatGuide() {
+  let layer, active, label, previous;
+  function hide() {
+    layer?.remove();
+    layer = previous = null;
+  }
+  function show(svg, points, baseline, offset, lo, hi, pitchY = null) {
+    const el = (tag, attrs) => {
+      const node = document.createElementNS(svg.namespaceURI,tag);
+      for (const [name,val] of Object.entries(attrs)) node.setAttribute(name,val);
+      layer.append(node);
+      return node;
+    };
+    if (previous !== points || layer?.ownerSVGElement !== svg || layer?.dataset.y !== String(baseline)) {
+      hide();
+      previous = points;
+      layer = document.createElementNS(svg.namespaceURI,'g');
+      layer.setAttribute('class','beat-guide');
+      layer.dataset.y = baseline;
+      svg.append(layer);
+      for (let i=lo;i<hi;i++) {
+        el('line',{x1:points[i],x2:points[i],y1:baseline-44,y2:baseline+4,
+          class:i%2 ? 'subbeat' : 'beat'});
+      }
+      active = el('g',{class:'beat-target'});
+      const line = el('line',{x1:0,x2:0,y1:baseline-48,y2:baseline+6});
+      const box = el('rect',{x:-11,y:baseline-65,width:22,height:15,rx:4});
+      label = el('text',{x:0,y:baseline-54,'text-anchor':'middle'});
+      active.append(line,box,label);
+      el('ellipse',{rx:5.7,ry:4,class:'beat-pitch'});
+    }
+    active.setAttribute('transform','translate('+points[offset]+' 0)');
+    label.textContent = String(Math.floor(offset/2)+1)+(offset%2 ? '+' : '');
+    const head = layer.lastElementChild;
+    head.setAttribute('cx',points[offset]);
+    head.setAttribute('cy',pitchY ?? baseline);
+    head.setAttribute('visibility',pitchY == null ? 'hidden' : 'visible');
+  }
+  return {show,hide};
+}
+
 export function setStaffClipboard(clip) {
   clipboard = clip ? structuredClone(clip) : null;
 }

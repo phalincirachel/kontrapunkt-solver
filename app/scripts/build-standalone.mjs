@@ -5,7 +5,6 @@
  * Uses isolated per-module closures (eliminating any variable collisions) and validates syntax via `node:vm`.
  */
 import fs from 'node:fs';
-import './build-rules.mjs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -51,7 +50,6 @@ const ALL_MODULES = [
   'src/ui/scoreRenderer.js',
   'src/ui/resultEditor.js',
   'src/ui/scoreControls.js',
-  'src/ui/ruleSource.js',
   'src/ui/ruleMenu.js',
   'src/validator/ruleProfile.js',
   'src/ui/main.js',

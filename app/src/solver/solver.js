@@ -11,6 +11,7 @@
  *  4. Stage 3: Multi-Pass Large Neighborhood Search (1-bar, 2-bar, coupled 2-voice, and full-piece Musicality Fine-Tuning)
  *              evaluated strictly by the FROZEN Artinfuser Validator (`validatePiece`) + `computeMusicalityPenalty`.
  */
+import { PREVIEW_INTERVAL_MS } from './preview.js';
 import { VOCAL_RANGES, VOICE_IDS, getVoiceRegister, isAdjacentUpperPair, isHigherVoice } from '../theory/constants.js';
 import { quartersPerMeasure, resolveMeter } from '../theory/meter.js';
 import { detectKey, mod12, analyzeInterval, spellPitch, expectedTritoneResolutionPcs } from '../theory/key.js';
@@ -106,7 +107,7 @@ export async function solveCounterpoint(options, plannedEntries = null) {
   const polished=await repairScore(result.piece,{
     reference:result.reference??result.validation,profile:custom?options.ruleProfile:null,
     manual:false,budget:({fast:110,standard:210,thorough:310,deep:460})[options.effort]??120,
-    shouldCancel:options.shouldCancel,
+    shouldCancel:options.shouldCancel, onPreview:options.onPreview,
   });
   options.onRepair?.(polished);
   if (polished.changed) {
@@ -182,10 +183,12 @@ async function solveBase({
 
   // Sample the search without waiting for the browser to engrave a frame.
   let nextPreviewAt = 0;
+  let previewPhase;
   const preview = onPreview && {
-    due: () => Date.now() >= nextPreviewAt,
+    due: phase => phase !== previewPhase || Date.now() >= nextPreviewAt,
     publish(phase, outcome, first, last, key, harmonies, notesForVoice) {
-      nextPreviewAt = Date.now() + 300;
+      previewPhase = phase;
+      nextPreviewAt = Date.now() + PREVIEW_INTERVAL_MS;
       const voices = {};
       for (const id of activeVoiceIds) {
         const role = voiceRoles[id];
@@ -261,7 +264,7 @@ async function solveBase({
       beamWidth: tierBeamSkel,
       tier: searchTier,
       feedbackPenalty,
-      previewDue: preview?.due,
+      previewDue: preview && (() => preview.due('skeleton')),
       onPreview: preview && ((m, notes, harmonies, discarded) => {
         preview.publish('skeleton', discarded ? 'discarded' : 'searching', m, m, searchKey, harmonies, id => notes[id]);
       }),
@@ -317,7 +320,7 @@ async function solveBase({
       let result;
       if (floridVoiceIds.length === 0) {
         const piece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skel.harmonies, skel.fixedVoiceNotes, meterId, ranges);
-        if (preview?.due()) preview.piece('florid', 'searching', 0, measures - 1, piece);
+        if (preview?.due('florid')) preview.piece('florid', 'searching', 0, measures - 1, piece);
         const validation = validatePiece(piece);
         result = { piece, validation, music: computeMusicalityPenalty(piece, validation) };
       } else {
@@ -713,7 +716,7 @@ function solveFloridForSkeleton({
   }];
 
   const previewBeam = (m, discarded = false) => {
-    if (!preview?.due()) return;
+    if (!preview?.due('florid')) return;
     preview.publish('florid', discarded ? 'discarded' : 'searching', m, m, keyCtx, skeleton.harmonies,
       id => skeleton.fixedVoiceNotes[id] ?? beam[0].spansByVoice[id]);
   };
@@ -2316,7 +2319,7 @@ async function polishWithLNS({
           improvedInPass = accepted = true;
         }
       }
-      if (preview?.due()) preview.piece('lns', accepted ? 'accepted' : 'discarded', firstMeasure, lastMeasure, candPiece);
+      if (preview?.due('lns')) preview.piece('lns', accepted ? 'accepted' : 'discarded', firstMeasure, lastMeasure, candPiece);
       return accepted;
     };
 

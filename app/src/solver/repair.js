@@ -1,3 +1,4 @@
+import { scorePreview } from './preview.js';
 import { buildVoiceTrack, buildPiece } from '../theory/score.js';
 import { VOCAL_RANGES } from '../theory/constants.js';
 import { assertLocks, intersects, lockWindow } from '../theory/locks.js';
@@ -70,7 +71,7 @@ function pitches(piece,id,n) {
 
 // For a new chord, keep existing notes wherever possible. Move at most two
 // structural pitches to nearby chord tones, then recheck the complete piece.
-function* reharmonizations(state,locks) {
+function* reharmonizations(state,locks,preview) {
   const {piece,validation:v}=state;
   const windows=new Set();
   for (const issue of [...state.texture,...v.violations.filter(i=>i.severity!=='green')]) {
@@ -81,6 +82,7 @@ function* reharmonizations(state,locks) {
     }
   }
   for (const h of windows) {
+    preview?.(piece,h.startStep);
     const ids=piece.activeVoiceIds.filter(id=>piece.voices[id].atStep[h.startStep]);
     if (ids.length<2) continue;
     const pitchesAtStart=ids.map(id=>piece.voices[id].atStep[h.startStep].pitch);
@@ -130,7 +132,8 @@ function* reharmonizations(state,locks) {
 // Rhythm-preserving repair operates directly on the displayed score. There
 // is no regeneration, octave retry, or fallback that can bypass the locks.
 export async function repairScore(piece,{reference=validatePiece(piece),profile=null,locks=[],
-  manual=true,budget=1500,shouldCancel,onProgress}={}) {
+  manual=true,budget=1500,shouldCancel,onProgress,onPreview}={}) {
+  const preview = scorePreview(onPreview, 'repair');
   const before=describe(piece,reference,profile);
   let best=before, tested=0;
   const consider=p=>{
@@ -150,7 +153,7 @@ export async function repairScore(piece,{reference=validatePiece(piece),profile=
     const start=best;
     if (!manual && !best.texture.length && !best.validation.redCount && !best.validation.yellowCount) break;
     const chordLimit=tested+Math.floor((budget-tested)/2);
-    for (const candidate of reharmonizations(start,locks)) {
+    for (const candidate of reharmonizations(start,locks,preview)) {
       if (tested>=chordLimit) break;
       if (tested%48===0) await pause();
       consider(candidate);
@@ -158,6 +161,7 @@ export async function repairScore(piece,{reference=validatePiece(piece),profile=
     const targets=locations(best,locks,manual);
     for (const {id,n} of targets) {
       const base=best.piece;
+      preview?.(base,n.startStep);
       for (const pitch of pitches(base,id,n).slice(0,manual?10:4)) {
         if (tested>=budget) break;
         if (tested%48===0) await pause();
@@ -170,6 +174,7 @@ export async function repairScore(piece,{reference=validatePiece(piece),profile=
       for (const {id,n} of targets) {
         if (tested>=budget) break;
         const base=best.piece;
+        preview?.(base,n.startStep);
         const nearby=targets.filter (t=>t.id===id ? t.n.index===n.index+1 :
           t.id>id && t.n.startStep<n.endStep && n.startStep<t.n.endStep);
         for (const other of nearby.slice(0,3)) {

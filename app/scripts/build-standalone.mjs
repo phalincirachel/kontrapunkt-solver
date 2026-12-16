@@ -32,6 +32,7 @@ const ALL_MODULES = [
   'src/solver/figures.js',
   'src/solver/musicality.js',
   'src/solver/texture.js',
+  'src/solver/preview.js',
   'src/solver/repair.js',
   'src/solver/skeleton.js',
   'src/solver/melodyHarmony.js',

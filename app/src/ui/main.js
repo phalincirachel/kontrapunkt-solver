@@ -2,6 +2,7 @@
  * Main Browser UI Controller for the Artinfuser Mixed Species Counterpoint Generator
  * Supports GitHub Pages (ES Module Worker) AND local standalone file:// execution.
  */
+import { barLabel } from '../theory/meter.js';
 import { buildVocalRange, shiftVocalRanges, VOCAL_RANGES, VOICE_IDS, VOICE_NAMES } from '../theory/constants.js';
 import { buildKeyContext, detectKey, detectKeyFromMelody, mod12, spellPitch } from '../theory/key.js';
 import {
@@ -1243,13 +1244,14 @@ function queueSearchPreview(frame) {
   if (previewAnimation) return;
   previewAnimation = requestAnimationFrame(() => {
     previewAnimation = 0;
-    const { piece, phase, outcome, focus } = pendingPreview;
-    const phaseKeys = { skeleton: 'phaseSkeleton', florid: 'phaseFlorid', lns: 'phaseLns' };
+    const { piece, phase, outcome, focus, foundation } = pendingPreview;
+    const phaseKeys = { skeleton: 'phaseSkeleton', florid: 'phaseFlorid', lns: 'phaseLns', profile: 'phaseProfile', repair: 'phaseRepair' };
     const outcomeKeys = { searching: 'outcomeSearching', discarded: 'outcomeDiscarded', accepted: 'outcomeAccepted' };
-    const first = focus[0] + 1;
-    const last = focus[1] + 1;
-    const position = first === last ? `${t('barWord')} ${first}` : `${t('barsWord')} ${first}–${last}`;
-    document.getElementById('searchPreviewCaption').textContent = `${t(phaseKeys[phase] || phase)} · ${t(outcomeKeys[outcome] || outcome)} · ${position}`;
+    const first = barLabel(piece, focus[0], getLang());
+    const last = barLabel(piece, focus[1], getLang());
+    const stage = (foundation ? t('phaseFoundation') + ' · ' : '') + t(phaseKeys[phase] || phase);
+    const position = piece.pickupSteps && !focus[0] && !focus[1] ? first : first === last ? `${t('barWord')} ${first}` : `${t('barsWord')} ${first}–${last}`;
+    document.getElementById('searchPreviewCaption').textContent = `${stage} · ${t(outcomeKeys[outcome] || outcome)} · ${position}`;
     const score = document.getElementById('searchPreviewScore');
     score.hidden = false;
     previewSystems = renderScore(score, piece, null, null, { focus, outcome, systems: previewSystems });

@@ -262,6 +262,7 @@
     .status-warn { color: var(--yellow); }
     #resultSection, #searchPreview { margin-top: 20px; }
     #searchPreview { overflow-anchor: none; }
+    #searchPreviewScore { max-height: 76vh; scrollbar-gutter: stable; }
     .toolbar { margin-bottom: 12px; }
     #bpmSlider { width: 82px; }
     #bpmLabel { min-width: 58px; font-size: 0.78rem; }
@@ -8748,7 +8749,45 @@ function textureIssues(piece,validation) {
 __exports.overlapCost = overlapCost;
 __exports.textureIssues = textureIssues;
 },
+"src/solver/preview.js": function(__exports, __require) {
+const { barStepsFor, shortBars } = __require("src/theory/meter.js");
+const PREVIEW_INTERVAL_MS = 85;
+
+// Sample the current complete score without sending its per-step lookup tables.
+function scorePreview(onPreview, phase) {
+  if (!onPreview) return null;
+  let next = 0;
+  return (piece, step) => {
+    const now = Date.now();
+    if (now < next) return;
+    next = now + PREVIEW_INTERVAL_MS;
+    const quarter = piece.stepsPerQuarter ?? 1;
+    const measure = Math.floor(step / barStepsFor(piece.meter, quarter));
+    const voices = {};
+    for (const id of piece.activeVoiceIds) {
+      const track = piece.voices[id];
+      voices[id] = {
+        role: track.role, availableMeasures: piece.measures,
+        notes: track.notes.map(({ pitch, spelling, startStep, endStep }) => ({ pitch, spelling, startStep, endStep })),
+      };
+    }
+    onPreview({
+      phase, outcome: 'searching', focus: [measure, measure],
+      piece: {
+        ...shortBars(piece), stepsPerQuarter: quarter, meter: piece.meter,
+        measures: piece.measures, activeVoiceIds: piece.activeVoiceIds,
+        voices, keyCtx: piece.keyCtx,
+        harmonies: piece.harmonies.map(h => ({ startStep: h.startStep, label: h.chord.label })),
+      },
+    });
+  };
+}
+
+__exports.PREVIEW_INTERVAL_MS = PREVIEW_INTERVAL_MS;
+__exports.scorePreview = scorePreview;
+},
 "src/solver/repair.js": function(__exports, __require) {
+const { scorePreview } = __require("src/solver/preview.js");
 const { buildVoiceTrack, buildPiece } = __require("src/theory/score.js");
 const { VOCAL_RANGES } = __require("src/theory/constants.js");
 const { assertLocks, intersects, lockWindow } = __require("src/theory/locks.js");
@@ -8820,7 +8859,7 @@ function pitches(piece,id,n) {
 
 // For a new chord, keep existing notes wherever possible. Move at most two
 // structural pitches to nearby chord tones, then recheck the complete piece.
-function* reharmonizations(state,locks) {
+function* reharmonizations(state,locks,preview) {
   const {piece,validation:v}=state;
   const windows=new Set();
   for (const issue of [...state.texture,...v.violations.filter(i=>i.severity!=='green')]) {
@@ -8831,6 +8870,7 @@ function* reharmonizations(state,locks) {
     }
   }
   for (const h of windows) {
+    preview?.(piece,h.startStep);
     const ids=piece.activeVoiceIds.filter(id=>piece.voices[id].atStep[h.startStep]);
     if (ids.length<2) continue;
     const pitchesAtStart=ids.map(id=>piece.voices[id].atStep[h.startStep].pitch);
@@ -8880,7 +8920,8 @@ function* reharmonizations(state,locks) {
 // Rhythm-preserving repair operates directly on the displayed score. There
 // is no regeneration, octave retry, or fallback that can bypass the locks.
 async function repairScore(piece,{reference=validatePiece(piece),profile=null,locks=[],
-  manual=true,budget=1500,shouldCancel,onProgress}={}) {
+  manual=true,budget=1500,shouldCancel,onProgress,onPreview}={}) {
+  const preview = scorePreview(onPreview, 'repair');
   const before=describe(piece,reference,profile);
   let best=before, tested=0;
   const consider=p=>{
@@ -8900,7 +8941,7 @@ async function repairScore(piece,{reference=validatePiece(piece),profile=null,lo
     const start=best;
     if (!manual && !best.texture.length && !best.validation.redCount && !best.validation.yellowCount) break;
     const chordLimit=tested+Math.floor((budget-tested)/2);
-    for (const candidate of reharmonizations(start,locks)) {
+    for (const candidate of reharmonizations(start,locks,preview)) {
       if (tested>=chordLimit) break;
       if (tested%48===0) await pause();
       consider(candidate);
@@ -8908,6 +8949,7 @@ async function repairScore(piece,{reference=validatePiece(piece),profile=null,lo
     const targets=locations(best,locks,manual);
     for (const {id,n} of targets) {
       const base=best.piece;
+      preview?.(base,n.startStep);
       for (const pitch of pitches(base,id,n).slice(0,manual?10:4)) {
         if (tested>=budget) break;
         if (tested%48===0) await pause();
@@ -8920,6 +8962,7 @@ async function repairScore(piece,{reference=validatePiece(piece),profile=null,lo
       for (const {id,n} of targets) {
         if (tested>=budget) break;
         const base=best.piece;
+        preview?.(base,n.startStep);
         const nearby=targets.filter (t=>t.id===id ? t.n.index===n.index+1 :
           t.id>id && t.n.startStep<n.endStep && n.startStep<t.n.endStep);
         for (const other of nearby.slice(0,3)) {
@@ -11653,6 +11696,7 @@ __exports.createMelodyHarmonyEvaluator = createMelodyHarmonyEvaluator;
 __exports.melodyHarmonyPlans = melodyHarmonyPlans;
 },
 "src/solver/fixedMelody.js": function(__exports, __require) {
+const { PREVIEW_INTERVAL_MS } = __require("src/solver/preview.js");
 const { FLORID_STEPS_PER_QUARTER: QUARTER, VOCAL_RANGES, VOICE_IDS, isHigherVoice } = __require("src/theory/constants.js");
 const { barStepsFor, quartersPerMeasure } = __require("src/theory/meter.js");
 const { analyzeInterval, detectKeyFromMelody, mod12 } = __require("src/theory/key.js");
@@ -11695,6 +11739,7 @@ async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/
   const width = measures >= 10 && companionIds.length >= 3 ? Math.max(baseWidth, 130) : baseWidth;
   let best;
   let nextPreview = 0;
+  let previewPhase;
 
   const makeContext = offset => {
     const shift = fit.shiftSemitones + offset;
@@ -11716,18 +11761,20 @@ async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/
   };
 
   const publish = (phase, measure, outcome, piece, melodyNotes = piece.voices[melodyId].notes) => {
-    if (!onPreview || Date.now() < nextPreview) return;
-    nextPreview = Date.now() + 300;
+    if (!onPreview || (phase === previewPhase && Date.now() < nextPreview)) return;
+    previewPhase = phase;
+    nextPreview = Date.now() + PREVIEW_INTERVAL_MS;
     onPreview({ phase, outcome, focus: [measure, measure], piece: {
       ...timing, measures, stepsPerQuarter: QUARTER, ...(meterId !== '4/4' ? { meter: meterId } : {}), activeVoiceIds: activeIds, keyCtx: piece.keyCtx,
       voices: Object.fromEntries(activeIds.map(id => [id, {
         role: piece.voices[id].role, notes: id === melodyId ? melodyNotes : piece.voices[id].notes,
-        availableMeasures: id === melodyId ? measures : measure + 1,
+        availableMeasures: id === melodyId || phase === 'lns' ? measures : measure + 1,
       }])),
       harmonies: piece.harmonies.map(harmony => ({ startStep: harmony.startStep, label: harmony.chord.label })),
     } });
   };
 
+  const showPolish = (measure, piece, outcome) => publish('lns', measure, outcome, piece);
   const contexts = registrations.map(makeContext);
   for (const tier of ['strict', 'expanded', 'best_effort']) {
     const attempts = tier === 'strict' ? contexts : tier === 'expanded'
@@ -11741,7 +11788,7 @@ async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/
           publish('florid', measure, 'searching', piece, context.track.notes);
         }, checkCancelled);
       if (candidate && tier !== 'best_effort' && candidate.validation.redCount > 0 && candidate.validation.redCount <= 2) {
-        candidate = await polishMelodyAccompaniment({ ...candidate, context, tier }, 1, checkCancelled, () => {});
+        candidate = await polishMelodyAccompaniment({ ...candidate, context, tier }, 1, checkCancelled, showPolish);
       }
       if (candidate && betterCandidate(candidate, best)) best = { ...candidate, context, tier };
       if (best?.validation.redCount === 0 && (best.validation.yellowCount === 0 || effort === 'fast')) break;
@@ -11752,8 +11799,7 @@ async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/
 
   report('lns', 78, 'Prüfe Stimmführung und alternative Harmonisierungen …');
   const passes = Object.hasOwn(POLISH_PASSES, effort) ? POLISH_PASSES[effort] : POLISH_PASSES.standard;
-  best = await polishMelodyAccompaniment(best, passes, checkCancelled,
-    (measure, piece) => publish('lns', measure, 'accepted', piece));
+  best = await polishMelodyAccompaniment(best, passes, checkCancelled, showPolish);
   const { piece, validation, music, context, tier } = best;
   const elapsedMs = Date.now() - started;
   report('done', 100, `Fertig · Rot: ${validation.redCount} · Gelb: ${validation.yellowCount}`);
@@ -12278,7 +12324,7 @@ function betterCandidate(candidate, best) {
     || (a.greenCost - b.greenCost) * GREEN_COST_WEIGHT + candidate.music - best.music) < 0;
 }
 
-async function polishMelodyAccompaniment(initial, passes, checkCancelled, onImproved) {
+async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPreview) {
   let best = initial;
   const { context } = initial;
   const { companionIds, measures, meterId, barSteps, customRanges, keyCtx, track, activeIds, harmonicRhythm } = context;
@@ -12289,12 +12335,13 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onImpr
     const validation = validatePiece(piece);
     if (validation.redCount > best.validation.redCount) return;
     const candidate = { ...best, piece, validation, plans, music: computeMusicalityPenalty(piece, validation) };
-    if (betterCandidate(candidate, best)) { best = candidate; onImproved(measure, piece); }
+    if (betterCandidate(candidate, best)) { best = candidate; onPreview(measure, piece, 'accepted'); }
   };
   for (let pass = 0; pass < passes; pass++) {
     const before = best;
     for (let measure = 0; measure < measures; measure++) {
       checkCancelled();
+      onPreview(measure, best.piece, 'searching');
       const current = best.plans[measure];
       for (const plan of harmonyOptions[measure]) {
         if (plan.key === current.key) continue;
@@ -12442,6 +12489,7 @@ async function repairNotePairs(getCandidate, attempt, checkCancelled, targetSeve
 __exports.solveFixedMelody = solveFixedMelody;
 },
 "src/solver/speciesFive.js": function(__exports, __require) {
+const { scorePreview } = __require("src/solver/preview.js");
 const { FLORID_STEPS_PER_QUARTER: QUARTER, VOCAL_RANGES, VOICE_IDS } = __require("src/theory/constants.js");
 const { floridEntriesForMeter, floridRhythmsForMeasure, floridWholeForMeter, measureRhythm, rhythmKey } = __require("src/theory/floridRhythm.js");
 const { shortBars, timeBounds, barStepsFor, quartersPerMeasure } = __require("src/theory/meter.js");
@@ -12506,7 +12554,8 @@ async function solveSpeciesFive(options, solveFoundation) {
     const foundation = await solveFoundation({
       ...options, ...registration, voiceRoles: foundationRoles,
       effort: primary ? effort : 'fast',
-      onProgress: null, onPreview: null, onCandidate:null,
+      onProgress: null, onCandidate: null,
+      onPreview: preview && (frame => preview({ ...frame, foundation: true })),
     }, plannedEntries);
 
     let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles));
@@ -12550,9 +12599,9 @@ async function solveSpeciesFive(options, solveFoundation) {
     for (const [index, plan] of alternatives.entries()) {
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
       report('lns', 99, `Spezies 5 · Alternatives Harmoniegerüst ${index + 1} von ${alternatives.length} …`);
-      let candidate = await searchFoundation(plan, false, quiet, null);
+      let candidate = await searchFoundation(plan, false, quiet, onPreview);
       if (!candidate || candidate.validation.redCount || !candidate.floridReady) continue;
-      candidate = await polishVoiceLeading(candidate, floridIds, { ...profile, report: quiet, shouldCancel });
+      candidate = await polishVoiceLeading(candidate, floridIds, { ...profile, report: quiet, onPreview, shouldCancel });
       const voicing = measureVoicing(candidate.piece);
       if (canReplaceFoundation(candidate, voicing, initial, originalVoicing)
         && (voicing.bass - bestVoicing.bass || voicing.crossings - bestVoicing.crossings
@@ -12686,12 +12735,13 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
   const entryRhythms = floridEntriesForMeter(initial.piece.meter);
   const limit = effort === 'fast' ? 6 : 9;
   const hasFixedMelody = initial.piece.activeVoiceIds.some(id => initial.piece.voices[id].role === 'melody');
-  let lastPreview = 0;
+  const preview = scorePreview(onPreview, 'florid');
   for (let pass = 0; pass < passes; pass++) {
     let changed = false;
     for (let index = 0; index < measures; index++) {
       const measure = pass % 2 === 0 ? index : measures - 1 - index;
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
+      preview?.(best.piece, measure * barSteps);
       report('florid', 35 + Math.round(58 * (pass * measures + index) / (passes * measures)), `Spezies 5 · Rhythmus und Stimmführung · Takt ${measure + 1}`);
       await yieldSearch();
       for (const voiceId of floridIds) {
@@ -12727,10 +12777,6 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
           }
         }
       }
-      if (onPreview && Date.now() - lastPreview > 300) {
-        lastPreview = Date.now();
-        onPreview(previewFrame(best.piece, measure));
-      }
     }
     if (!changed) break;
   }
@@ -12746,14 +12792,14 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
   const barSteps = barStepsFor(meterId, QUARTER);
   const wholeRhythm = floridWholeForMeter(meterId);
   const rhythmsByVoice = new Map(floridIds.map(id => [id, summarizeRhythms(best.piece.voices[id], best.piece.measures, meterId)]));
-  let lastPreview = 0;
+  const preview = scorePreview(onPreview, 'lns');
   const { measures } = initial.piece;
   for (let pass = 0; pass < passes; pass++) {
     const before = best;
     for (let index = 0; index < measures; index++) {
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
       const measure = pass % 2 === 0 ? index : measures - 1 - index;
-      const previous = best;
+      preview?.(best.piece, measure * barSteps);
       report('lns', 94 + Math.floor(6 * (pass * measures + index) / (passes * measures)), `Spezies 5 · Stimmführung prüfen · Takt ${measure + 1}`);
       await yieldSearch();
       for (const voiceId of floridIds) {
@@ -12788,10 +12834,6 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
             rhythmsByVoice.set(voiceId, voiceRhythms);
           }
         }
-      }
-      if (best !== previous && onPreview && Date.now() - lastPreview > 300) {
-        lastPreview = Date.now();
-        onPreview(previewFrame(best.piece, measure));
       }
     }
     if (best === before) break;
@@ -13165,28 +13207,10 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
   return cost;
 }
 
-function previewFrame(piece, measure) {
-  const voices = {};
-  for (const id of piece.activeVoiceIds) {
-    const track = piece.voices[id];
-    voices[id] = {
-      role: track.role, availableMeasures: piece.measures,
-      notes: track.notes.map(({ pitch, startStep, endStep }) => ({ pitch, startStep, endStep })),
-    };
-  }
-  return {
-    phase: 'florid', outcome: 'searching', focus: [measure, measure], measureOffset: 0,
-    piece: {
-      stepsPerQuarter: QUARTER, ...(piece.meter ? { meter: piece.meter } : {}), measures: piece.measures, activeVoiceIds: piece.activeVoiceIds,
-      voices, keyCtx: piece.keyCtx,
-      harmonies: piece.harmonies.map(h => ({ startStep: h.startStep, label: h.chord.label })),
-    },
-  };
-}
-
 __exports.solveSpeciesFive = solveSpeciesFive;
 },
 "src/solver/profileSearch.js": function(__exports, __require) {
+const { scorePreview } = __require("src/solver/preview.js");
 const { normalizeProfile, evaluateProfile } = __require("src/validator/ruleProfile.js");
 const { validatePiece } = __require("src/validator/validator.js");
 const { buildPiece } = __require("src/theory/score.js");
@@ -13205,6 +13229,7 @@ function better(a,b) {
 // The additional pass enumerates pitches independently of the strict figure
 // filters, so downgraded rules can actually be violated by a candidate.
 async function searchWithProfile(input, solve) {
+  const preview = scorePreview(input.onPreview, 'profile');
   const profile=normalizeProfile(input.ruleProfile);
   const started=Date.now();
   let best;
@@ -13239,6 +13264,7 @@ async function searchWithProfile(input, solve) {
       for (const index of indices) {
         const {voices,keyCtx}=best.piece;
         const track=voices[id], n=track.notes[index];
+        preview?.(best.piece, n.startStep);
         for (let pitch=range.min;pitch<=range.max;pitch++) {
           if (pitch===n.pitch || !keyCtx.allowedPcs.has(pitch%12)) continue;
           const notes=track.notes.slice();
@@ -13249,6 +13275,7 @@ async function searchWithProfile(input, solve) {
     }
     for (const [i,h] of best.piece.harmonies.entries()) {
       if (h.source==='manual' || h.source==='file') continue;
+      preview?.(best.piece, h.startStep);
       for (const chord of best.keyCtx.chords) {
         if (chord.id===h.chord.id) continue;
         test({harmonies:best.piece.harmonies.map((old,j)=>j===i?{...old,chord}:{...old})});
@@ -13279,6 +13306,7 @@ __exports.searchWithProfile = searchWithProfile;
  *  4. Stage 3: Multi-Pass Large Neighborhood Search (1-bar, 2-bar, coupled 2-voice, and full-piece Musicality Fine-Tuning)
  *              evaluated strictly by the FROZEN Artinfuser Validator (`validatePiece`) + `computeMusicalityPenalty`.
  */
+const { PREVIEW_INTERVAL_MS } = __require("src/solver/preview.js");
 const { VOCAL_RANGES, VOICE_IDS, getVoiceRegister, isAdjacentUpperPair, isHigherVoice } = __require("src/theory/constants.js");
 const { quartersPerMeasure, resolveMeter } = __require("src/theory/meter.js");
 const { detectKey, mod12, analyzeInterval, spellPitch, expectedTritoneResolutionPcs } = __require("src/theory/key.js");
@@ -13372,7 +13400,7 @@ async function solveCounterpoint(options, plannedEntries = null) {
   const polished=await repairScore(result.piece,{
     reference:result.reference??result.validation,profile:custom?options.ruleProfile:null,
     manual:false,budget:({fast:110,standard:210,thorough:310,deep:460})[options.effort]??120,
-    shouldCancel:options.shouldCancel,
+    shouldCancel:options.shouldCancel, onPreview:options.onPreview,
   });
   options.onRepair?.(polished);
   if (polished.changed) {
@@ -13448,10 +13476,12 @@ async function solveBase({
 
   // Sample the search without waiting for the browser to engrave a frame.
   let nextPreviewAt = 0;
+  let previewPhase;
   const preview = onPreview && {
-    due: () => Date.now() >= nextPreviewAt,
+    due: phase => phase !== previewPhase || Date.now() >= nextPreviewAt,
     publish(phase, outcome, first, last, key, harmonies, notesForVoice) {
-      nextPreviewAt = Date.now() + 300;
+      previewPhase = phase;
+      nextPreviewAt = Date.now() + PREVIEW_INTERVAL_MS;
       const voices = {};
       for (const id of activeVoiceIds) {
         const role = voiceRoles[id];
@@ -13527,7 +13557,7 @@ async function solveBase({
       beamWidth: tierBeamSkel,
       tier: searchTier,
       feedbackPenalty,
-      previewDue: preview?.due,
+      previewDue: preview && (() => preview.due('skeleton')),
       onPreview: preview && ((m, notes, harmonies, discarded) => {
         preview.publish('skeleton', discarded ? 'discarded' : 'searching', m, m, searchKey, harmonies, id => notes[id]);
       }),
@@ -13583,7 +13613,7 @@ async function solveBase({
       let result;
       if (floridVoiceIds.length === 0) {
         const piece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skel.harmonies, skel.fixedVoiceNotes, meterId, ranges);
-        if (preview?.due()) preview.piece('florid', 'searching', 0, measures - 1, piece);
+        if (preview?.due('florid')) preview.piece('florid', 'searching', 0, measures - 1, piece);
         const validation = validatePiece(piece);
         result = { piece, validation, music: computeMusicalityPenalty(piece, validation) };
       } else {
@@ -13979,7 +14009,7 @@ function solveFloridForSkeleton({
   }];
 
   const previewBeam = (m, discarded = false) => {
-    if (!preview?.due()) return;
+    if (!preview?.due('florid')) return;
     preview.publish('florid', discarded ? 'discarded' : 'searching', m, m, keyCtx, skeleton.harmonies,
       id => skeleton.fixedVoiceNotes[id] ?? beam[0].spansByVoice[id]);
   };
@@ -15582,7 +15612,7 @@ async function polishWithLNS({
           improvedInPass = accepted = true;
         }
       }
-      if (preview?.due()) preview.piece('lns', accepted ? 'accepted' : 'discarded', firstMeasure, lastMeasure, candPiece);
+      if (preview?.due('lns')) preview.piece('lns', accepted ? 'accepted' : 'discarded', firstMeasure, lastMeasure, candPiece);
       return accepted;
     };
 
@@ -16710,6 +16740,9 @@ const DICT = Object.freeze({
     phaseSkeleton: 'Harmonic skeleton',
     phaseFlorid: 'Counterpoint elaboration',
     phaseLns: 'Fine polishing',
+    phaseFoundation: 'Species 5 foundation',
+    phaseProfile: 'Rule profile',
+    phaseRepair: 'Final corrections',
     outcomeSearching: 'Intermediate',
     outcomeDiscarded: 'Variant discarded',
     outcomeAccepted: 'Improvement accepted',
@@ -16835,6 +16868,9 @@ const DICT = Object.freeze({
     phaseSkeleton: 'Harmoniegerüst',
     phaseFlorid: 'Ausarbeitung der Gegenstimmen',
     phaseLns: 'Feinpolitur',
+    phaseFoundation: 'Grundsatz für Spezies 5',
+    phaseProfile: 'Regelprofil',
+    phaseRepair: 'Schlusskorrekturen',
     outcomeSearching: 'Zwischenstand',
     outcomeDiscarded: 'Variante verworfen',
     outcomeAccepted: 'Verbesserung übernommen',
@@ -20035,6 +20071,7 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
 
   if (preview) {
     const [first, last] = preview.focus;
+    let activeMarker;
     previewSystems.forEach(({ system, searchMarkers }, i) => {
       const current = container.children[i];
       if (!current) container.append(system);
@@ -20043,12 +20080,25 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
         if (index >= first && index <= last) {
           marker.setAttribute('class', `score-search-focus ${preview.outcome}`);
           marker.removeAttribute('visibility');
+          if (index === first) activeMarker = marker;
         } else {
           marker.setAttribute('visibility', 'hidden');
         }
       }
     });
     while (container.children.length > previewSystems.length) container.lastElementChild.remove();
+    // Follow the active bar inside the preview without moving the page.
+    if (activeMarker) {
+      const area = container.getBoundingClientRect();
+      const bar = activeMarker.getBoundingClientRect();
+      const height = container.clientHeight;
+      if (bar.top < area.top || bar.bottom > area.top + height) {
+        container.scrollTop += bar.top - area.top - Math.max(0, (height - bar.height) / 2);
+      }
+      if (bar.left < area.left || bar.right > area.left + container.clientWidth) {
+        container.scrollLeft += bar.left - area.left - Math.max(0, (container.clientWidth - bar.width) / 2);
+      }
+    }
     return previewSystems;
   }
   container.replaceChildren(fragment);
@@ -21746,6 +21796,7 @@ __exports.evaluateProfile = evaluateProfile;
  * Main Browser UI Controller for the Artinfuser Mixed Species Counterpoint Generator
  * Supports GitHub Pages (ES Module Worker) AND local standalone file:// execution.
  */
+const { barLabel } = __require("src/theory/meter.js");
 const { buildVocalRange, shiftVocalRanges, VOCAL_RANGES, VOICE_IDS, VOICE_NAMES } = __require("src/theory/constants.js");
 const { buildKeyContext, detectKey, detectKeyFromMelody, mod12, spellPitch } = __require("src/theory/key.js");
 const { PRESET_CANTUS_FIRMI, PRESET_MELODIES } = __require("src/io/parsers.js");
@@ -22965,13 +23016,14 @@ function queueSearchPreview(frame) {
   if (previewAnimation) return;
   previewAnimation = requestAnimationFrame(() => {
     previewAnimation = 0;
-    const { piece, phase, outcome, focus } = pendingPreview;
-    const phaseKeys = { skeleton: 'phaseSkeleton', florid: 'phaseFlorid', lns: 'phaseLns' };
+    const { piece, phase, outcome, focus, foundation } = pendingPreview;
+    const phaseKeys = { skeleton: 'phaseSkeleton', florid: 'phaseFlorid', lns: 'phaseLns', profile: 'phaseProfile', repair: 'phaseRepair' };
     const outcomeKeys = { searching: 'outcomeSearching', discarded: 'outcomeDiscarded', accepted: 'outcomeAccepted' };
-    const first = focus[0] + 1;
-    const last = focus[1] + 1;
-    const position = first === last ? `${t('barWord')} ${first}` : `${t('barsWord')} ${first}–${last}`;
-    document.getElementById('searchPreviewCaption').textContent = `${t(phaseKeys[phase] || phase)} · ${t(outcomeKeys[outcome] || outcome)} · ${position}`;
+    const first = barLabel(piece, focus[0], getLang());
+    const last = barLabel(piece, focus[1], getLang());
+    const stage = (foundation ? t('phaseFoundation') + ' · ' : '') + t(phaseKeys[phase] || phase);
+    const position = piece.pickupSteps && !focus[0] && !focus[1] ? first : first === last ? `${t('barWord')} ${first}` : `${t('barsWord')} ${first}–${last}`;
+    document.getElementById('searchPreviewCaption').textContent = `${stage} · ${t(outcomeKeys[outcome] || outcome)} · ${position}`;
     const score = document.getElementById('searchPreviewScore');
     score.hidden = false;
     previewSystems = renderScore(score, piece, null, null, { focus, outcome, systems: previewSystems });

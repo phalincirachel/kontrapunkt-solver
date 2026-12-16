@@ -1,3 +1,4 @@
+import { scorePreview } from './preview.js';
 import { normalizeProfile, evaluateProfile } from '../validator/ruleProfile.js';
 import { validatePiece } from '../validator/validator.js';
 import { buildPiece } from '../theory/score.js';
@@ -17,6 +18,7 @@ function better(a,b) {
 // The additional pass enumerates pitches independently of the strict figure
 // filters, so downgraded rules can actually be violated by a candidate.
 export async function searchWithProfile(input, solve) {
+  const preview = scorePreview(input.onPreview, 'profile');
   const profile=normalizeProfile(input.ruleProfile);
   const started=Date.now();
   let best;
@@ -51,6 +53,7 @@ export async function searchWithProfile(input, solve) {
       for (const index of indices) {
         const {voices,keyCtx}=best.piece;
         const track=voices[id], n=track.notes[index];
+        preview?.(best.piece, n.startStep);
         for (let pitch=range.min;pitch<=range.max;pitch++) {
           if (pitch===n.pitch || !keyCtx.allowedPcs.has(pitch%12)) continue;
           const notes=track.notes.slice();
@@ -61,6 +64,7 @@ export async function searchWithProfile(input, solve) {
     }
     for (const [i,h] of best.piece.harmonies.entries()) {
       if (h.source==='manual' || h.source==='file') continue;
+      preview?.(best.piece, h.startStep);
       for (const chord of best.keyCtx.chords) {
         if (chord.id===h.chord.id) continue;
         test({harmonies:best.piece.harmonies.map((old,j)=>j===i?{...old,chord}:{...old})});

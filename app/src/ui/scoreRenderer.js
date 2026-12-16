@@ -379,6 +379,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
 
   if (preview) {
     const [first, last] = preview.focus;
+    let activeMarker;
     previewSystems.forEach(({ system, searchMarkers }, i) => {
       const current = container.children[i];
       if (!current) container.append(system);
@@ -387,12 +388,25 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
         if (index >= first && index <= last) {
           marker.setAttribute('class', `score-search-focus ${preview.outcome}`);
           marker.removeAttribute('visibility');
+          if (index === first) activeMarker = marker;
         } else {
           marker.setAttribute('visibility', 'hidden');
         }
       }
     });
     while (container.children.length > previewSystems.length) container.lastElementChild.remove();
+    // Follow the active bar inside the preview without moving the page.
+    if (activeMarker) {
+      const area = container.getBoundingClientRect();
+      const bar = activeMarker.getBoundingClientRect();
+      const height = container.clientHeight;
+      if (bar.top < area.top || bar.bottom > area.top + height) {
+        container.scrollTop += bar.top - area.top - Math.max(0, (height - bar.height) / 2);
+      }
+      if (bar.left < area.left || bar.right > area.left + container.clientWidth) {
+        container.scrollLeft += bar.left - area.left - Math.max(0, (container.clientWidth - bar.width) / 2);
+      }
+    }
     return previewSystems;
   }
   container.replaceChildren(fragment);

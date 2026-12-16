@@ -1,3 +1,4 @@
+import { PREVIEW_INTERVAL_MS } from './preview.js';
 import { FLORID_STEPS_PER_QUARTER as QUARTER, VOCAL_RANGES, VOICE_IDS, isHigherVoice } from '../theory/constants.js';
 import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
 import { analyzeInterval, detectKeyFromMelody, mod12 } from '../theory/key.js';
@@ -42,6 +43,7 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
   const width = measures >= 10 && companionIds.length >= 3 ? Math.max(baseWidth, 130) : baseWidth;
   let best;
   let nextPreview = 0;
+  let previewPhase;
 
   const makeContext = offset => {
     const shift = fit.shiftSemitones + offset;
@@ -63,18 +65,20 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
   };
 
   const publish = (phase, measure, outcome, piece, melodyNotes = piece.voices[melodyId].notes) => {
-    if (!onPreview || Date.now() < nextPreview) return;
-    nextPreview = Date.now() + 300;
+    if (!onPreview || (phase === previewPhase && Date.now() < nextPreview)) return;
+    previewPhase = phase;
+    nextPreview = Date.now() + PREVIEW_INTERVAL_MS;
     onPreview({ phase, outcome, focus: [measure, measure], piece: {
       ...timing, measures, stepsPerQuarter: QUARTER, ...(meterId !== '4/4' ? { meter: meterId } : {}), activeVoiceIds: activeIds, keyCtx: piece.keyCtx,
       voices: Object.fromEntries(activeIds.map(id => [id, {
         role: piece.voices[id].role, notes: id === melodyId ? melodyNotes : piece.voices[id].notes,
-        availableMeasures: id === melodyId ? measures : measure + 1,
+        availableMeasures: id === melodyId || phase === 'lns' ? measures : measure + 1,
       }])),
       harmonies: piece.harmonies.map(harmony => ({ startStep: harmony.startStep, label: harmony.chord.label })),
     } });
   };
 
+  const showPolish = (measure, piece, outcome) => publish('lns', measure, outcome, piece);
   const contexts = registrations.map(makeContext);
   for (const tier of ['strict', 'expanded', 'best_effort']) {
     const attempts = tier === 'strict' ? contexts : tier === 'expanded'
@@ -88,7 +92,7 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
           publish('florid', measure, 'searching', piece, context.track.notes);
         }, checkCancelled);
       if (candidate && tier !== 'best_effort' && candidate.validation.redCount > 0 && candidate.validation.redCount <= 2) {
-        candidate = await polishMelodyAccompaniment({ ...candidate, context, tier }, 1, checkCancelled, () => {});
+        candidate = await polishMelodyAccompaniment({ ...candidate, context, tier }, 1, checkCancelled, showPolish);
       }
       if (candidate && betterCandidate(candidate, best)) best = { ...candidate, context, tier };
       if (best?.validation.redCount === 0 && (best.validation.yellowCount === 0 || effort === 'fast')) break;
@@ -99,8 +103,7 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
 
   report('lns', 78, 'Prüfe Stimmführung und alternative Harmonisierungen …');
   const passes = Object.hasOwn(POLISH_PASSES, effort) ? POLISH_PASSES[effort] : POLISH_PASSES.standard;
-  best = await polishMelodyAccompaniment(best, passes, checkCancelled,
-    (measure, piece) => publish('lns', measure, 'accepted', piece));
+  best = await polishMelodyAccompaniment(best, passes, checkCancelled, showPolish);
   const { piece, validation, music, context, tier } = best;
   const elapsedMs = Date.now() - started;
   report('done', 100, `Fertig · Rot: ${validation.redCount} · Gelb: ${validation.yellowCount}`);
@@ -625,7 +628,7 @@ function betterCandidate(candidate, best) {
     || (a.greenCost - b.greenCost) * GREEN_COST_WEIGHT + candidate.music - best.music) < 0;
 }
 
-async function polishMelodyAccompaniment(initial, passes, checkCancelled, onImproved) {
+async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPreview) {
   let best = initial;
   const { context } = initial;
   const { companionIds, measures, meterId, barSteps, customRanges, keyCtx, track, activeIds, harmonicRhythm } = context;
@@ -636,12 +639,13 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onImpr
     const validation = validatePiece(piece);
     if (validation.redCount > best.validation.redCount) return;
     const candidate = { ...best, piece, validation, plans, music: computeMusicalityPenalty(piece, validation) };
-    if (betterCandidate(candidate, best)) { best = candidate; onImproved(measure, piece); }
+    if (betterCandidate(candidate, best)) { best = candidate; onPreview(measure, piece, 'accepted'); }
   };
   for (let pass = 0; pass < passes; pass++) {
     const before = best;
     for (let measure = 0; measure < measures; measure++) {
       checkCancelled();
+      onPreview(measure, best.piece, 'searching');
       const current = best.plans[measure];
       for (const plan of harmonyOptions[measure]) {
         if (plan.key === current.key) continue;

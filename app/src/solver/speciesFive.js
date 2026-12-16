@@ -1,3 +1,4 @@
+import { scorePreview } from './preview.js';
 import { FLORID_STEPS_PER_QUARTER as QUARTER, VOCAL_RANGES, VOICE_IDS } from '../theory/constants.js';
 import { floridEntriesForMeter, floridRhythmsForMeasure, floridWholeForMeter, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
 import { shortBars, timeBounds, barStepsFor, quartersPerMeasure } from '../theory/meter.js';
@@ -63,7 +64,8 @@ export async function solveSpeciesFive(options, solveFoundation) {
     const foundation = await solveFoundation({
       ...options, ...registration, voiceRoles: foundationRoles,
       effort: primary ? effort : 'fast',
-      onProgress: null, onPreview: null, onCandidate:null,
+      onProgress: null, onCandidate: null,
+      onPreview: preview && (frame => preview({ ...frame, foundation: true })),
     }, plannedEntries);
 
     let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles));
@@ -107,9 +109,9 @@ export async function solveSpeciesFive(options, solveFoundation) {
     for (const [index, plan] of alternatives.entries()) {
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
       report('lns', 99, `Spezies 5 · Alternatives Harmoniegerüst ${index + 1} von ${alternatives.length} …`);
-      let candidate = await searchFoundation(plan, false, quiet, null);
+      let candidate = await searchFoundation(plan, false, quiet, onPreview);
       if (!candidate || candidate.validation.redCount || !candidate.floridReady) continue;
-      candidate = await polishVoiceLeading(candidate, floridIds, { ...profile, report: quiet, shouldCancel });
+      candidate = await polishVoiceLeading(candidate, floridIds, { ...profile, report: quiet, onPreview, shouldCancel });
       const voicing = measureVoicing(candidate.piece);
       if (canReplaceFoundation(candidate, voicing, initial, originalVoicing)
         && (voicing.bass - bestVoicing.bass || voicing.crossings - bestVoicing.crossings
@@ -243,12 +245,13 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
   const entryRhythms = floridEntriesForMeter(initial.piece.meter);
   const limit = effort === 'fast' ? 6 : 9;
   const hasFixedMelody = initial.piece.activeVoiceIds.some(id => initial.piece.voices[id].role === 'melody');
-  let lastPreview = 0;
+  const preview = scorePreview(onPreview, 'florid');
   for (let pass = 0; pass < passes; pass++) {
     let changed = false;
     for (let index = 0; index < measures; index++) {
       const measure = pass % 2 === 0 ? index : measures - 1 - index;
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
+      preview?.(best.piece, measure * barSteps);
       report('florid', 35 + Math.round(58 * (pass * measures + index) / (passes * measures)), `Spezies 5 · Rhythmus und Stimmführung · Takt ${measure + 1}`);
       await yieldSearch();
       for (const voiceId of floridIds) {
@@ -284,10 +287,6 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
           }
         }
       }
-      if (onPreview && Date.now() - lastPreview > 300) {
-        lastPreview = Date.now();
-        onPreview(previewFrame(best.piece, measure));
-      }
     }
     if (!changed) break;
   }
@@ -303,14 +302,14 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
   const barSteps = barStepsFor(meterId, QUARTER);
   const wholeRhythm = floridWholeForMeter(meterId);
   const rhythmsByVoice = new Map(floridIds.map(id => [id, summarizeRhythms(best.piece.voices[id], best.piece.measures, meterId)]));
-  let lastPreview = 0;
+  const preview = scorePreview(onPreview, 'lns');
   const { measures } = initial.piece;
   for (let pass = 0; pass < passes; pass++) {
     const before = best;
     for (let index = 0; index < measures; index++) {
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
       const measure = pass % 2 === 0 ? index : measures - 1 - index;
-      const previous = best;
+      preview?.(best.piece, measure * barSteps);
       report('lns', 94 + Math.floor(6 * (pass * measures + index) / (passes * measures)), `Spezies 5 · Stimmführung prüfen · Takt ${measure + 1}`);
       await yieldSearch();
       for (const voiceId of floridIds) {
@@ -345,10 +344,6 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
             rhythmsByVoice.set(voiceId, voiceRhythms);
           }
         }
-      }
-      if (best !== previous && onPreview && Date.now() - lastPreview > 300) {
-        lastPreview = Date.now();
-        onPreview(previewFrame(best.piece, measure));
       }
     }
     if (best === before) break;
@@ -720,23 +715,4 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
     }
   }
   return cost;
-}
-
-function previewFrame(piece, measure) {
-  const voices = {};
-  for (const id of piece.activeVoiceIds) {
-    const track = piece.voices[id];
-    voices[id] = {
-      role: track.role, availableMeasures: piece.measures,
-      notes: track.notes.map(({ pitch, startStep, endStep }) => ({ pitch, startStep, endStep })),
-    };
-  }
-  return {
-    phase: 'florid', outcome: 'searching', focus: [measure, measure], measureOffset: 0,
-    piece: {
-      stepsPerQuarter: QUARTER, ...(piece.meter ? { meter: piece.meter } : {}), measures: piece.measures, activeVoiceIds: piece.activeVoiceIds,
-      voices, keyCtx: piece.keyCtx,
-      harmonies: piece.harmonies.map(h => ({ startStep: h.startStep, label: h.chord.label })),
-    },
-  };
 }

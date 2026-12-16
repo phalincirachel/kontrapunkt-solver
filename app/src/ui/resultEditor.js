@@ -3,7 +3,7 @@
  * Reuses shared marquee selection & clipboard from staffInteraction.js and draft helpers from melodyDraft.js.
  */
 import { defaultKeySigAlter } from '../io/musicxml.js';
-import { assertLocks, intersects, lockWindow, toggleLock } from '../theory/locks.js';
+import { assertLocks, intersects, lockWindow } from '../theory/locks.js';
 import { buildKeyContext, spellPitch } from '../theory/key.js';
 import { barStepsFor, timeBounds, shortBars, barLabel } from '../theory/meter.js';
 import { reviseScore, inferHarmonies } from '../theory/checkedScore.js';
@@ -191,20 +191,23 @@ export function initResultEditor({
     if (note) alter = spellPitch(note.pitch, draft.keyCtx).alter;
   }
 
-  function selectionLock() {
+  function selectionLocks() {
+    if (!hasRange()) return [];
     const draft=getPieceDraft();
-    if (!draft || picks.length>1) return null;
-    const span=effectiveRange();
-    if (!span) return null;
+    if (!draft) return [];
     const bounds=timeBounds(draft);
-    return lockWindow(draft,activeVoiceId,Math.max(span[0],bounds.start),Math.min(span[1],bounds.end));
+    const selected=picks.length ? picks : [{voice:activeVoiceId,start:selStart,end:selEnd}];
+    return selected.map(({voice,start,end})=>
+      lockWindow(draft,voice,Math.max(start,bounds.start),Math.min(end,bounds.end)));
   }
 
   lockButton.onclick=()=>act(()=>{
-    const cur=getResult(), span=selectionLock();
-    if (!cur || !span) return;
+    const cur=getResult(), spans=selectionLocks();
+    if (!cur || !spans.length || isPlaying()) return;
+    const unlocked=spans.filter(span=>!cur.locks.some(lock=>intersects(lock,span)));
     const next=reviseScore(cur,{},getBpm());
-    next.locks=toggleLock(cur.locks,span);
+    next.locks=unlocked.length ? [...cur.locks,...unlocked]
+      : cur.locks.filter(lock=>!spans.some(span=>intersects(lock,span)));
     past.push({data:cur,voiceId:activeVoiceId,step,selStart,selEnd,selAnchor,picks});
     if (past.length>80) past.shift();
     future.length=0;
@@ -217,9 +220,9 @@ export function initResultEditor({
     const scoreView = getScoreView();
     const res = getResult();
     const playing = isPlaying();
-    const span=selectionLock();
-    const locked=span && res.locks.some(l=>intersects(l,span));
-    lockButton.disabled=playing || !span;
+    const spans=selectionLocks();
+    const locked=spans.length>0 && spans.every(span=>res.locks.some(lock=>intersects(lock,span)));
+    lockButton.disabled=playing || !spans.length;
     lockButton.setAttribute('aria-pressed',String(!!locked));
     lockButton.textContent=(getLang()==='de' ? (locked?'Fixierung lösen':'Auswahl fixieren') :
       (locked?'Unlock selection':'Lock selection'))+(res?.locks?.length?' · '+res.locks.length:'');

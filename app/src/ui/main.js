@@ -431,7 +431,15 @@ export function initApp() {
     popover.className = 'range-popover';
     popover.id = `voiceRangePop_${id}`;
     popover.hidden = true;
-    row.append(select, popover);
+    const activate = document.createElement('button');
+    activate.type = 'button';
+    activate.className = 'voice-activate';
+    activate.addEventListener('click', () => {
+      select.value = 'sp2';
+      select.dispatchEvent(new Event('change'));
+      select.focus({preventScroll: true});
+    });
+    row.append(activate, select, popover);
     voiceSetup.append(row);
     voiceSelects[id] = select;
     voicePopovers[id] = popover;
@@ -444,7 +452,6 @@ export function initApp() {
       if (prev != null && prev !== id) renderRangePopover(prev);
       renderRangePopover(id);
     });
-
   }
 
   // Mutual-exclusion when user assigns 'cantus' across all 5 voice slots!
@@ -536,8 +543,8 @@ export function initApp() {
   }
   function canReplaceResult() {
     if (lastResult?.locks.length) return confirm(uiText(
-      'Eine neue Partitur ersetzt den aktuellen Satz einschließlich aller Fixierungen. Zum Erhalten der Fixierungen „Satz verbessern“ verwenden. Trotzdem ersetzen?',
-      'A new score replaces the current score and all locks. Use “Improve score” to keep them. Replace anyway?'));
+      'Den aktuellen Satz und alle Fixierungen ersetzen?',
+      'Replace the current score and all locks?'));
     return !lastResult?.revision || confirm(uiText('Die bearbeitete Partitur ersetzen?','Replace the edited score?'));
   }
   function clearFileResult() {
@@ -768,13 +775,15 @@ export function initApp() {
   const repairBtn=document.getElementById('lockedRepairBtn');
   const repairStatus=document.getElementById('repairStatus');
   const composeBtn=document.getElementById('recomposeBtn');
-  const composeLabel=()=>uiText('Mit Fixierungen neu komponieren','Recompose with locks');
+  const composeLabel=()=>uiText('Mit Fixierungen neu berechnen','Recompose with locks');
+  const repairLabel=()=>uiText('Satz punktuell verbessern','Improve score locally');
   let activeSearch=null, stopped=false, rejectJob;
   repairBtn.onclick=()=>search(false);
   composeBtn.onclick=()=>search(true);
   async function search(full) {
     const button=full?composeBtn:repairBtn;
     if (activeSearch) {
+      if (activeSearch!==button) return;
       stopped=true;
       rejectJob?.(new Error('Cancelled'));
       return;
@@ -847,10 +856,11 @@ export function initApp() {
       job?.terminate();
       rejectJob=null;
       activeSearch=null;
-      other.disabled=false;
+      repairBtn.disabled=false;
+      updateRecomposeControl(lastResult);
       composeBtn.textContent=composeLabel();
       stopped=false;
-      repairBtn.textContent=uiText('Satz verbessern','Improve score');
+      repairBtn.textContent=repairLabel();
     }
   };
   document.getElementById('editScoreBtn').addEventListener('click',()=>{player.stop();resultEditor.open();});
@@ -1045,7 +1055,7 @@ export function initApp() {
     document.getElementById('exportIcon').setAttribute('title', t('exportAria'));
     document.getElementById('dlSatbBtn').textContent = t('dlSatb');
     document.getElementById('dlPianoBtn').textContent = t('dlPiano');
-    repairBtn.textContent=uiText('Satz verbessern','Improve score');
+    repairBtn.textContent=activeSearch===repairBtn?t('cancelBtn'):repairLabel();
     composeBtn.textContent=activeSearch===composeBtn?t('cancelBtn'):composeLabel();
     document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
     document.getElementById('dlMidiBtn').textContent = t('dlMidi');
@@ -1100,6 +1110,8 @@ function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
     const isOff = selection.value === 'off';
     row.dataset.fixed = String(fixed);
     row.dataset.off = String(isOff);
+    row.querySelector('.voice-activate').setAttribute('aria-label',
+      uiText(`${voiceName(v, lang)} aktivieren`, `Activate ${voiceName(v, lang)}`));
     badge.textContent = `${formatSpelling(spellPitch(range.min, dummy), lang)}–${formatSpelling(spellPitch(range.max, dummy), lang)}`;
     badge.className = fixed ? 'range-badge range-badge-btn cf-active' : 'range-badge range-badge-btn';
     badge.title = t('rangeEditTitle');
@@ -1294,6 +1306,21 @@ function updateScore() {
   resultEditor?.paint();
 }
 
+function updateRecomposeControl(data) {
+  const hint = document.getElementById('recomposeHint');
+  const button = document.getElementById('recomposeBtn');
+  const piece = data?.piece;
+  const hasLocks = Boolean(data?.locks?.length);
+  const supported = piece && piece.measures>=3 && piece.activeVoiceIds.length>=2 &&
+    piece.activeVoiceIds.filter(id=>['melody','cantus'].includes(piece.voices[id].role)).length===1;
+  button.disabled = !supported || !hasLocks;
+  hint.textContent = !supported
+    ? uiText('Erfordert mindestens drei Takte, eine Vorgabestimme und eine weitere Stimme.',
+      'Requires at least three bars, one given voice and at least one other voice.')
+    : hasLocks ? '' : uiText('Noten auswählen und fixieren.', 'Select and lock notes.');
+  hint.hidden = !hint.textContent;
+}
+
 function refreshLocalizedResult(data) {
   document.getElementById('repairStatus').textContent='';
   const lang = getLang();
@@ -1328,8 +1355,7 @@ function refreshLocalizedResult(data) {
 
   document.getElementById('resultKey').textContent = `${formatKeyLabel(piece.keyCtx, lang)}${shiftTxt}`;
 
-  document.getElementById('recomposeBtn').hidden = !data.locks?.length || piece.measures<3 ||
-    piece.activeVoiceIds.length<2 || piece.activeVoiceIds.filter(id=>['melody','cantus'].includes(piece.voices[id].role)).length!==1;
+  updateRecomposeControl(data);
   document.getElementById('lockedRepairBtn').hidden = !data.locks?.length;
   const muteBar = document.getElementById('voiceMuteBar');
   const heading = document.createElement('span');

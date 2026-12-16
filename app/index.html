@@ -89,15 +89,25 @@
       border: 1px dashed var(--border);
       border-radius: 7px;
       background: transparent;
-      opacity: 0.55;
-      filter: grayscale(1);
+      opacity: 0.56;
     }
-    .voice-row[data-off="true"]:focus-within { opacity: 0.7; }
+    .voice-row[data-off="true"]:is(:hover, :focus-within) { opacity: 0.85; border-color: #9ab8a7; }
+    .voice-activate { display: none; }
+    .voice-row[data-off="true"] .voice-activate {
+      display: block;
+      position: absolute;
+      inset: 0;
+      padding: 0;
+      border: 0;
+      border-radius: inherit;
+      background: transparent;
+    }
     .voice-row[data-off="true"] .voice-heading { margin-bottom: 0; }
     .voice-row[data-off="true"] .voice-name { font-weight: 600; color: var(--muted); }
     .voice-row[data-off="true"] .range-badge-btn,
     .voice-row[data-off="true"] .range-popover { display: none; }
     .voice-row[data-off="true"] select {
+      position: relative;
       width: auto;
       min-width: 74px;
       min-height: 27px;
@@ -340,7 +350,8 @@
     #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
     #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
     #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
-    #repairStatus { font-size:.84rem; overflow-wrap:anywhere }
+    #repairStatus, #recomposeHint { font-size:.84rem; overflow-wrap:anywhere }
+    #recomposeHint { color:var(--muted) }
     #selectionLock[aria-pressed=true] { border-color:#087f78; color:#087f78 }
     #ruleMenuBtn { margin-left:auto }
     #ruleDialog { width:min(940px,96vw); padding-top:0; overscroll-behavior:contain }
@@ -628,9 +639,10 @@
         </div>
       </div>
       <div id="scoreRepair">
-        <button type="button" class="btn-sm" id="selectionLock">Lock selection</button>
-        <button type="button" class="btn-sm" id="lockedRepairBtn" hidden>Improve score</button>
-        <button type="button" class="btn-sm" id="recomposeBtn" hidden>Recompose with locks</button>
+        <button type="button" class="btn-sm" id="selectionLock" disabled>Lock selection</button>
+        <button type="button" class="btn-sm btn-play" id="recomposeBtn" disabled aria-describedby="recomposeHint">Recompose with locks</button>
+        <button type="button" class="btn-sm" id="lockedRepairBtn" hidden>Improve score locally</button>
+        <span id="recomposeHint"></span>
         <output id="repairStatus" aria-live="polite"></output>
       </div>
       <details id="scoreLocks" hidden></details>

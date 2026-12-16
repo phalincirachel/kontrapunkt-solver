@@ -89,15 +89,25 @@
       border: 1px dashed var(--border);
       border-radius: 7px;
       background: transparent;
-      opacity: 0.55;
-      filter: grayscale(1);
+      opacity: 0.56;
     }
-    .voice-row[data-off="true"]:focus-within { opacity: 0.7; }
+    .voice-row[data-off="true"]:is(:hover, :focus-within) { opacity: 0.85; border-color: #9ab8a7; }
+    .voice-activate { display: none; }
+    .voice-row[data-off="true"] .voice-activate {
+      display: block;
+      position: absolute;
+      inset: 0;
+      padding: 0;
+      border: 0;
+      border-radius: inherit;
+      background: transparent;
+    }
     .voice-row[data-off="true"] .voice-heading { margin-bottom: 0; }
     .voice-row[data-off="true"] .voice-name { font-weight: 600; color: var(--muted); }
     .voice-row[data-off="true"] .range-badge-btn,
     .voice-row[data-off="true"] .range-popover { display: none; }
     .voice-row[data-off="true"] select {
+      position: relative;
       width: auto;
       min-width: 74px;
       min-height: 27px;
@@ -340,7 +350,8 @@
     #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
     #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
     #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
-    #repairStatus { font-size:.84rem; overflow-wrap:anywhere }
+    #repairStatus, #recomposeHint { font-size:.84rem; overflow-wrap:anywhere }
+    #recomposeHint { color:var(--muted) }
     #selectionLock[aria-pressed=true] { border-color:#087f78; color:#087f78 }
     #ruleMenuBtn { margin-left:auto }
     #ruleDialog { width:min(940px,96vw); padding-top:0; overscroll-behavior:contain }
@@ -628,9 +639,10 @@
         </div>
       </div>
       <div id="scoreRepair">
-        <button type="button" class="btn-sm" id="selectionLock">Lock selection</button>
-        <button type="button" class="btn-sm" id="lockedRepairBtn" hidden>Improve score</button>
-        <button type="button" class="btn-sm" id="recomposeBtn" hidden>Recompose with locks</button>
+        <button type="button" class="btn-sm" id="selectionLock" disabled>Lock selection</button>
+        <button type="button" class="btn-sm btn-play" id="recomposeBtn" disabled aria-describedby="recomposeHint">Recompose with locks</button>
+        <button type="button" class="btn-sm" id="lockedRepairBtn" hidden>Improve score locally</button>
+        <span id="recomposeHint"></span>
         <output id="repairStatus" aria-live="polite"></output>
       </div>
       <details id="scoreLocks" hidden></details>
@@ -20230,7 +20242,7 @@ __exports.renderScore = renderScore;
  * Reuses shared marquee selection & clipboard from staffInteraction.js and draft helpers from melodyDraft.js.
  */
 const { defaultKeySigAlter } = __require("src/io/musicxml.js");
-const { assertLocks, intersects, lockWindow, toggleLock } = __require("src/theory/locks.js");
+const { assertLocks, intersects, lockWindow } = __require("src/theory/locks.js");
 const { buildKeyContext, spellPitch } = __require("src/theory/key.js");
 const { barStepsFor, timeBounds, shortBars, barLabel } = __require("src/theory/meter.js");
 const { reviseScore, inferHarmonies } = __require("src/theory/checkedScore.js");
@@ -20411,20 +20423,23 @@ function initResultEditor({
     if (note) alter = spellPitch(note.pitch, draft.keyCtx).alter;
   }
 
-  function selectionLock() {
+  function selectionLocks() {
+    if (!hasRange()) return [];
     const draft=getPieceDraft();
-    if (!draft || picks.length>1) return null;
-    const span=effectiveRange();
-    if (!span) return null;
+    if (!draft) return [];
     const bounds=timeBounds(draft);
-    return lockWindow(draft,activeVoiceId,Math.max(span[0],bounds.start),Math.min(span[1],bounds.end));
+    const selected=picks.length ? picks : [{voice:activeVoiceId,start:selStart,end:selEnd}];
+    return selected.map(({voice,start,end})=>
+      lockWindow(draft,voice,Math.max(start,bounds.start),Math.min(end,bounds.end)));
   }
 
   lockButton.onclick=()=>act(()=>{
-    const cur=getResult(), span=selectionLock();
-    if (!cur || !span) return;
+    const cur=getResult(), spans=selectionLocks();
+    if (!cur || !spans.length || isPlaying()) return;
+    const unlocked=spans.filter(span=>!cur.locks.some(lock=>intersects(lock,span)));
     const next=reviseScore(cur,{},getBpm());
-    next.locks=toggleLock(cur.locks,span);
+    next.locks=unlocked.length ? [...cur.locks,...unlocked]
+      : cur.locks.filter(lock=>!spans.some(span=>intersects(lock,span)));
     past.push({data:cur,voiceId:activeVoiceId,step,selStart,selEnd,selAnchor,picks});
     if (past.length>80) past.shift();
     future.length=0;
@@ -20437,9 +20452,9 @@ function initResultEditor({
     const scoreView = getScoreView();
     const res = getResult();
     const playing = isPlaying();
-    const span=selectionLock();
-    const locked=span && res.locks.some(l=>intersects(l,span));
-    lockButton.disabled=playing || !span;
+    const spans=selectionLocks();
+    const locked=spans.length>0 && spans.every(span=>res.locks.some(lock=>intersects(lock,span)));
+    lockButton.disabled=playing || !spans.length;
     lockButton.setAttribute('aria-pressed',String(!!locked));
     lockButton.textContent=(getLang()==='de' ? (locked?'Fixierung lösen':'Auswahl fixieren') :
       (locked?'Unlock selection':'Lock selection'))+(res?.locks?.length?' · '+res.locks.length:'');
@@ -22138,7 +22153,15 @@ function initApp() {
     popover.className = 'range-popover';
     popover.id = `voiceRangePop_${id}`;
     popover.hidden = true;
-    row.append(select, popover);
+    const activate = document.createElement('button');
+    activate.type = 'button';
+    activate.className = 'voice-activate';
+    activate.addEventListener('click', () => {
+      select.value = 'sp2';
+      select.dispatchEvent(new Event('change'));
+      select.focus({preventScroll: true});
+    });
+    row.append(activate, select, popover);
     voiceSetup.append(row);
     voiceSelects[id] = select;
     voicePopovers[id] = popover;
@@ -22151,7 +22174,6 @@ function initApp() {
       if (prev != null && prev !== id) renderRangePopover(prev);
       renderRangePopover(id);
     });
-
   }
 
   // Mutual-exclusion when user assigns 'cantus' across all 5 voice slots!
@@ -22243,8 +22265,8 @@ function initApp() {
   }
   function canReplaceResult() {
     if (lastResult?.locks.length) return confirm(uiText(
-      'Eine neue Partitur ersetzt den aktuellen Satz einschließlich aller Fixierungen. Zum Erhalten der Fixierungen „Satz verbessern“ verwenden. Trotzdem ersetzen?',
-      'A new score replaces the current score and all locks. Use “Improve score” to keep them. Replace anyway?'));
+      'Den aktuellen Satz und alle Fixierungen ersetzen?',
+      'Replace the current score and all locks?'));
     return !lastResult?.revision || confirm(uiText('Die bearbeitete Partitur ersetzen?','Replace the edited score?'));
   }
   function clearFileResult() {
@@ -22475,13 +22497,15 @@ function initApp() {
   const repairBtn=document.getElementById('lockedRepairBtn');
   const repairStatus=document.getElementById('repairStatus');
   const composeBtn=document.getElementById('recomposeBtn');
-  const composeLabel=()=>uiText('Mit Fixierungen neu komponieren','Recompose with locks');
+  const composeLabel=()=>uiText('Mit Fixierungen neu berechnen','Recompose with locks');
+  const repairLabel=()=>uiText('Satz punktuell verbessern','Improve score locally');
   let activeSearch=null, stopped=false, rejectJob;
   repairBtn.onclick=()=>search(false);
   composeBtn.onclick=()=>search(true);
   async function search(full) {
     const button=full?composeBtn:repairBtn;
     if (activeSearch) {
+      if (activeSearch!==button) return;
       stopped=true;
       rejectJob?.(new Error('Cancelled'));
       return;
@@ -22554,10 +22578,11 @@ function initApp() {
       job?.terminate();
       rejectJob=null;
       activeSearch=null;
-      other.disabled=false;
+      repairBtn.disabled=false;
+      updateRecomposeControl(lastResult);
       composeBtn.textContent=composeLabel();
       stopped=false;
-      repairBtn.textContent=uiText('Satz verbessern','Improve score');
+      repairBtn.textContent=repairLabel();
     }
   };
   document.getElementById('editScoreBtn').addEventListener('click',()=>{player.stop();resultEditor.open();});
@@ -22752,7 +22777,7 @@ function initApp() {
     document.getElementById('exportIcon').setAttribute('title', t('exportAria'));
     document.getElementById('dlSatbBtn').textContent = t('dlSatb');
     document.getElementById('dlPianoBtn').textContent = t('dlPiano');
-    repairBtn.textContent=uiText('Satz verbessern','Improve score');
+    repairBtn.textContent=activeSearch===repairBtn?t('cancelBtn'):repairLabel();
     composeBtn.textContent=activeSearch===composeBtn?t('cancelBtn'):composeLabel();
     document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
     document.getElementById('dlMidiBtn').textContent = t('dlMidi');
@@ -22807,6 +22832,8 @@ function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
     const isOff = selection.value === 'off';
     row.dataset.fixed = String(fixed);
     row.dataset.off = String(isOff);
+    row.querySelector('.voice-activate').setAttribute('aria-label',
+      uiText(`${voiceName(v, lang)} aktivieren`, `Activate ${voiceName(v, lang)}`));
     badge.textContent = `${formatSpelling(spellPitch(range.min, dummy), lang)}–${formatSpelling(spellPitch(range.max, dummy), lang)}`;
     badge.className = fixed ? 'range-badge range-badge-btn cf-active' : 'range-badge range-badge-btn';
     badge.title = t('rangeEditTitle');
@@ -23001,6 +23028,21 @@ function updateScore() {
   resultEditor?.paint();
 }
 
+function updateRecomposeControl(data) {
+  const hint = document.getElementById('recomposeHint');
+  const button = document.getElementById('recomposeBtn');
+  const piece = data?.piece;
+  const hasLocks = Boolean(data?.locks?.length);
+  const supported = piece && piece.measures>=3 && piece.activeVoiceIds.length>=2 &&
+    piece.activeVoiceIds.filter(id=>['melody','cantus'].includes(piece.voices[id].role)).length===1;
+  button.disabled = !supported || !hasLocks;
+  hint.textContent = !supported
+    ? uiText('Erfordert mindestens drei Takte, eine Vorgabestimme und eine weitere Stimme.',
+      'Requires at least three bars, one given voice and at least one other voice.')
+    : hasLocks ? '' : uiText('Noten auswählen und fixieren.', 'Select and lock notes.');
+  hint.hidden = !hint.textContent;
+}
+
 function refreshLocalizedResult(data) {
   document.getElementById('repairStatus').textContent='';
   const lang = getLang();
@@ -23035,8 +23077,7 @@ function refreshLocalizedResult(data) {
 
   document.getElementById('resultKey').textContent = `${formatKeyLabel(piece.keyCtx, lang)}${shiftTxt}`;
 
-  document.getElementById('recomposeBtn').hidden = !data.locks?.length || piece.measures<3 ||
-    piece.activeVoiceIds.length<2 || piece.activeVoiceIds.filter(id=>['melody','cantus'].includes(piece.voices[id].role)).length!==1;
+  updateRecomposeControl(data);
   document.getElementById('lockedRepairBtn').hidden = !data.locks?.length;
   const muteBar = document.getElementById('voiceMuteBar');
   const heading = document.createElement('span');

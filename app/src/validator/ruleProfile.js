@@ -65,7 +65,7 @@ export function normalizeProfile(raw) {
   const profile = {};
   // Preserve settings exported before the upper-voice climax correction.
   const settings = {...raw};
-  for (const [legacy,updated] of [['Y32_MELODY.climax','G32_CLIMAX.top'],['G32_CLIMAX','G32_CLIMAX.other']]) {
+  for (const [legacy,updated] of [['Y32_MELODY.climax','G32_CLIMAX.top'],['G32_CLIMAX','G32_CLIMAX.other'],['Y26_BASS_ENTRY','G26_OPEN_LEAP']]) {
     if (Object.hasOwn(settings,legacy)) {
       if (!Object.hasOwn(settings,updated)) settings[updated]=settings[legacy];
       delete settings[legacy];

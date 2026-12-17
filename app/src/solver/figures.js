@@ -923,8 +923,9 @@ function barlineLeapPenalty(prevPrev, prev, next, chord, nextChord) {
   const dist = Math.abs(next - prev);
   if (dist <= 2) return 0;
   const bigLeapExtra = dist >= 7 ? 75 : (dist >= 5 ? 28 : 0);
-  if (harmonicLeapException(chord,nextChord)) return 4 + bigLeapExtra;
-  if (prevPrev != null && Math.sign(prev - prevPrev) === -Math.sign(next - prev)) return 6 + bigLeapExtra; // prepared opposite (§26 exc 1)
+  if (harmonicLeapException(chord, nextChord)) return 4 + bigLeapExtra;
+  if (prevPrev == null) return (dist >= 6 ? 32 : 4) + bigLeapExtra; // G26_OPEN_LEAP (5th+ green; 3rd/4th allowed)
+  if (Math.sign(prev - prevPrev) === -Math.sign(next - prev)) return 6 + bigLeapExtra; // prepared opposite (§26 exc 1)
   return 590 + bigLeapExtra; // Y26_BAR_LEAP (strictly outweighs 2 greens!)
 }
 

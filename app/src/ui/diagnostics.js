@@ -44,7 +44,7 @@ export function issueOrigin(piece, issue) {
     const start = [index-2,index-3].find(j => Math.abs(voice.notes[j]?.pitch - voice.notes[index].pitch) === 6);
     return voice.notes[start]?.startStep ?? null;
   }
-  if (/^(R27_|R31_|Y26_|G25_|R25_|Y25_|Y24_)/.test(code)
+  if (/^(R27_|R31_|Y26_|G26_|G25_|R25_|Y25_|Y24_)/.test(code)
       || /Tonwiederholung|löst sich nach Tonika|unmittelbar neben/.test(detail)) {
     if (/Sprungdichte/.test(detail)) return null;
     const count = /zwei (gleichgerichtete|aufeinanderfolgende)/i.test(detail) ? 2 : 1;
@@ -225,6 +225,7 @@ function describeIssue(piece, issue, origin, lang) {
     Y24_STEPS: ['Ein Richtungswechsel oder Sprung kann die Schrittfolge gliedern','A change of direction or a leap can break up the run'],
     Y40_PAR_3_6: ['Gegenbewegung oder ein liegen bleibender Ton unterbricht die Folge','Contrary motion or a held note can break the sequence'],
     Y26_BAR_LEAP: ['Vor dem Sprung sollte die Linie in die Gegenrichtung führen','Approach the leap from the opposite direction'],
+    G26_OPEN_LEAP: ['Ein Schritt oder kleiner Sprung (Terz/Quarte) eröffnet die Linie ruhiger','A step or smaller leap (3rd/4th) opens the line more smoothly'],
     Y52_TRITONE_DBL: ['Verdopple möglichst einen anderen Akkordton','Try doubling a different chord tone'],
     Y17_SYNC_BREAK: ['Die Überbindung über den Taktstrich entfällt','The tie across the barline is missing'],
     R28_TRITONE: ['Anfangs- und Zielton liegen sechs Halbtöne auseinander','The first and last pitches are six semitones apart'],

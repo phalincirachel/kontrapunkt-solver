@@ -51,11 +51,15 @@ assertLocks(invalid,(await repairScore(invalid,{locks:locked,budget:64})).piece,
 
 const example=score([64,67,65,67,64],[48,55,53,55,48],[0,4,3,4,0]);
 const reference=validatePiece(example);
-for (const code of ['G32_CLIMAX','G57_ENTRY','G57_END','Y26_BASS_ENTRY']) {
-  assert.equal(reference.violations.find(v=>v.code===code)?.severity,code.startsWith('G')?'green':'yellow',code);
+for (const code of ['G32_CLIMAX','G57_ENTRY','G57_END','G26_OPEN_LEAP']) {
+  assert.equal(reference.violations.find(v=>v.code===code)?.severity,'green',code);
 }
-const profile=normalizeProfile({Y26_BASS_ENTRY:{severity:'green',cost:5}});
-assert.equal(evaluateProfile(reference,profile).yellowCount,reference.yellowCount-1);
+assert.ok(!reference.violations.some(v=>v.code==='Y26_BAR_LEAP' && v.measure===2), 'opening 3rd/5th should not trigger yellow Y26_BAR_LEAP');
+const openingFourth=validatePiece(score([64,65,64,62,60],[43,48,45,47,48],[4,0,3,4,0]));
+assert.ok(!openingFourth.violations.some(v=>v.code==='G26_OPEN_LEAP' || (v.code==='Y26_BAR_LEAP' && v.measure===2)), 'opening 4th (G2->C3) across barline should be allowed cleanly');
+const profile=normalizeProfile({Y26_BASS_ENTRY:{severity:'yellow',cost:150}});
+assert.ok(profile.G26_OPEN_LEAP, 'legacy Y26_BASS_ENTRY profile key migrates to G26_OPEN_LEAP');
+assert.equal(evaluateProfile(reference,profile).yellowCount,reference.yellowCount+1);
 assert.ok(normalizeProfile({'Y32_MELODY.climax':{severity:'red',cost:42}})['G32_CLIMAX.top']);
 const cantus=buildPiece({...example,voices:{...example.voices,0:{role:'cantus',notes:example.voices[0].notes}}});
 assert.ok(!validatePiece(cantus).violations.some(v=>v.code==='G32_CLIMAX' && v.voices.includes(0)));

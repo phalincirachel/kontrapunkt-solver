@@ -578,12 +578,16 @@ function expandVoicesForMeasure({
 
         // §26 Barline leap check (for SP1, every move crosses a barline!)
         const dist = Math.abs(p - prevEnd);
-        if (dist >= 3 && !harmonicLeapException(state.chord,chord)) {
+        if (dist >= 3 && !harmonicLeapException(state.chord, chord)) {
           const prevPrev = state.parent?.endPitches?.[vId];
-          const prevDir = prevPrev != null ? Math.sign(prevEnd - prevPrev) : 0;
-          const currDir = Math.sign(p - prevEnd);
-          if (!(prevDir !== 0 && prevDir === -currDir)) {
-            c += 590; // Y26_BAR_LEAP
+          if (prevPrev == null) {
+            if (dist >= 6) c += 36; // G26_OPEN_LEAP (5th+ opening leap; 3rd/4th allowed cleanly)
+          } else {
+            const prevDir = Math.sign(prevEnd - prevPrev);
+            const currDir = Math.sign(p - prevEnd);
+            if (!(prevDir !== 0 && prevDir === -currDir)) {
+              c += 590; // Y26_BAR_LEAP
+            }
           }
         }
 

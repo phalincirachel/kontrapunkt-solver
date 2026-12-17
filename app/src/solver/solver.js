@@ -495,7 +495,7 @@ async function solveBase({
         && firstBarVoices.filter(other => other !== id).length >= 2)
       .filter(id => allCandidates[0].validation.violations.some(v =>
         v.severity === 'yellow' && v.measure != null && v.measure <= 2
-        && (v.code === 'Y26_BAR_LEAP' || v.code === 'Y26_BASS_ENTRY' || v.code === 'Y57_MOD_CAD')
+        && (v.code === 'Y26_BAR_LEAP' || v.code === 'Y57_MOD_CAD')
         && v.voices?.includes(id)))
       .sort((a, b) => (voiceRoles[a] === 'sp2' ? 0 : 1) - (voiceRoles[b] === 'sp2' ? 0 : 1))[0];
     if (delayCandidate != null) {

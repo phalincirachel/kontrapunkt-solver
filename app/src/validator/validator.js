@@ -63,7 +63,6 @@ export const ARTINFUSER_RULES = Object.freeze({
   Y68_SP5_LENGTH: { sec: '§68/§69',   severity: 'yellow', cost: 260, title: 'Unübliche Notenlängen in Doppelwechselnote oder Cambiata' },
   Y24_STEPS:      { sec: '§24',       severity: 'yellow', cost: 220, title: 'Übermäßig lange Stufenkette in einer Richtung' },
   Y25_LEAPS:      { sec: '§25/§27',   severity: 'yellow', cost: 300, title: 'Sprungdichte, fehlende Quint-Kompensation, Sprunghäufung oder gleichgerichtete Sprünge' },
-  Y26_BASS_ENTRY: { sec: '§26', severity: 'yellow', cost: 200, title: 'Erster Basssprung über den Taktstrich' },
   Y26_BAR_LEAP:   { sec: '§26',       severity: 'yellow', cost: 200, title: 'Unvorbereiteter Sprung über den Taktstrich' },
   Y28_TRITONE_LEN:{ sec: '§28C',      severity: 'yellow', cost: 300, title: 'Melodischer Tritonus mit verlängerter oder wiederholter Zielnote ohne Auflösung' },
   Y31_SP1_REPEAT: { sec: '§31',       severity: 'yellow', cost: 220, title: 'Tonwiederholung in Spezies 1 oder Antizipation' },
@@ -89,6 +88,7 @@ export const ARTINFUSER_RULES = Object.freeze({
   G20_SP5_MIX:    { sec: '§20',       severity: 'green',  cost: 18,  title: 'Floride Stimme mit Spezies 2, 3 oder 4 kombiniert' },
   G25_SP5_THIRDS: { sec: '§25',       severity: 'green',  cost: 22,  title: 'Zwei gleichgerichtete Terzsprünge in Spezies 5' },
   G25_TWO_THIRDS: { sec: '§25',       severity: 'green',  cost: 22,  title: 'Zwei gleichgerichtete Terzsprünge in Folge (SP1/SP4)' },
+  G26_OPEN_LEAP:  { sec: '§26',       severity: 'green',  cost: 28,  title: 'Großer Anfangssprung über den Taktstrich' },
   G32_CLIMAX:     { sec: '§32',       severity: 'green',  cost: 24,  title: 'Melodischer Hochpunkt innerhalb einer Stimme mehrfach erreicht' },
   G32_MOTIF_SP3:  { sec: '§32Aa',     severity: 'green',  cost: 26,  title: 'Unmittelbare 2-Ton-Motivwiederholung in Spezies 3' },
   G37_SIMILAR:    { sec: '§37-§39',   severity: 'green',  cost: 18,  title: 'Gerade Bewegung der Außenstimmen (Gegen-/Seitenbewegung bevorzugt)' },
@@ -790,15 +790,23 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       if (isLeap && (b.startStep % barSteps === 0) && a.endStep === b.startStep) {
         const hA = harmonyAtStep[b.startStep - 1];
         const hB = harmonyAtStep[b.startStep];
-        const exempt = harmonicLeapException(hA?.chord,hB?.chord);
-        const prevDir = i > 0 ? Math.sign(notes[i].pitch - notes[i - 1].pitch) : 0;
-        const currDir = Math.sign(b.pitch - a.pitch);
-        const preparedOpposite = prevDir !== 0 && prevDir === -currDir;
-        if (!exempt && !preparedOpposite) {
-          const openingBass = i === 0 && vId === activeVoiceIds.at(-1);
-          const why = openingBass ? 'erster Sprung über den Taktstrich ohne vorausgehende Gegenbewegung' : 'unvorbereiteter Sprung über den Taktstrich';
-          addV(openingBass ? 'Y26_BASS_ENTRY' : 'Y26_BAR_LEAP', b.startStep,
-            `${vName}: ${why} (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId], null, a.startStep);
+        const exempt = harmonicLeapException(hA?.chord, hB?.chord);
+        if (!exempt) {
+          if (i === 0) {
+            // Opening note of voice (no preceding motion): 3rd/4th allowed cleanly; 5th+ is a green hint
+            if (iv.genericInterval >= 5) {
+              addV('G26_OPEN_LEAP', b.startStep,
+                `${vName}: großer Anfangssprung über den Taktstrich (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId], null, a.startStep);
+            }
+          } else {
+            const prevDir = Math.sign(notes[i].pitch - notes[i - 1].pitch);
+            const currDir = Math.sign(b.pitch - a.pitch);
+            const preparedOpposite = prevDir !== 0 && prevDir === -currDir;
+            if (!preparedOpposite) {
+              addV('Y26_BAR_LEAP', b.startStep,
+                `${vName}: unvorbereiteter Sprung über den Taktstrich (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId], null, a.startStep);
+            }
+          }
         }
       }
 

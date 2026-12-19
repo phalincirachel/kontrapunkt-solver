@@ -14,7 +14,7 @@ import { harmonicLeapException } from '../theory/barLeap.js';
 import { VOCAL_RANGES, getVoiceRegister, VOICE_NAMES_DE } from '../theory/constants.js';
 import { resolveMeter } from '../theory/meter.js';
 import { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
-import { mod12, analyzeInterval, spellPitch, pitchName, expectedTritoneResolutionPcs, modulatingProgression } from '../theory/key.js';
+import { mod12, analyzeInterval, spellPitch, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } from '../theory/key.js';
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } from './nct.js';
 
 export const ARTINFUSER_RULES = Object.freeze({
@@ -110,7 +110,7 @@ function formatLoc(step, quarter, barSteps) {
 /**
  * Validates a complete `CounterpointPiece` against all Artinfuser rules (§§1–71).
  */
-export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
+export function validatePiece(piece, { throughStep = piece.totalSteps, includeStrictNotes = true } = {}) {
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
   const meterObj = resolveMeter(piece.meter);
@@ -410,6 +410,13 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
     }
     if (chord.isSeventh && !(isPenult && numVoices >= 4 && chord.rootDeg === 4)) {
       addV('R08_CHORD', h.startStep, `Septakkord ${chord.label} außerhalb der 4-stimmigen Penultima nicht erlaubt (§8 Fn. 6).`);
+    }
+    if (chord.isMusicaFicta) {
+      if (chord.fictaRole === 'cadence' && !isPenult) {
+        addV('R08_CHORD', h.startStep, `Musica-Ficta-Kadenzakkord ${chord.label} ist nur in der Penultima zulässig.`);
+      } else if (chord.fictaRole === 'final' && !isLast) {
+        addV('R08_CHORD', h.startStep, `Picardische Terz (${chord.label}) ist nur im Schlussakkord zulässig.`);
+      }
     }
 
     // Verify only 1 harmony per measure except penultimate measure (§57/§59)
@@ -732,8 +739,16 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       const iv = analyzeInterval(a.pitch, b.pitch, keyCtx);
       intervals.push(iv);
 
-      // §4 / §27Ba Non-diatonic pitch check
-      if (!keyCtx.allowedPcs.has(mod12(a.pitch)) || !keyCtx.allowedPcs.has(mod12(b.pitch))) {
+      // §4 / §27Ba Non-diatonic pitch check (allowing active Musica Ficta cadential/Picardy chord tones)
+      const hA = harmonyAtStep[a.startStep];
+      const hB = harmonyAtStep[b.startStep];
+      const aLastBar = Math.floor(a.startStep / barSteps) === measures - 1;
+      const bLastBar = Math.floor(b.startStep / barSteps) === measures - 1;
+      const aOk = isPitchAllowedForChord(mod12(a.pitch), keyCtx, hA?.chord, aLastBar)
+        || (a.endStep > a.startStep + 1 && isPitchAllowedForChord(mod12(a.pitch), keyCtx, harmonyAtStep[a.endStep - 1]?.chord, Math.floor((a.endStep - 1) / barSteps) === measures - 1));
+      const bOk = isPitchAllowedForChord(mod12(b.pitch), keyCtx, hB?.chord, bLastBar)
+        || (b.endStep > b.startStep + 1 && isPitchAllowedForChord(mod12(b.pitch), keyCtx, harmonyAtStep[b.endStep - 1]?.chord, Math.floor((b.endStep - 1) / barSteps) === measures - 1));
+      if (!aOk || !bOk) {
         addV('R27_MEL_INT', b.startStep, `${vName}: leiterfremder Ton (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §27B).`, [vId]);
       }
 
@@ -810,9 +825,12 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
         }
       }
 
-      // §6 Leading tone resolution at end of V/VII/III -> I
-      if (keyCtx.hasLeadingTone && mod12(a.pitch) === keyCtx.leadingTonePc && ncts[i]?.type === 'chord') {
-        const hEndA = harmonyAtStep[a.endStep - 1];
+      // §6 Leading tone resolution at end of V/VII/III -> I (including Musica Ficta subsemitonium!)
+      const hEndA = harmonyAtStep[a.endStep - 1];
+      const activeLtPc = hEndA?.chord?.usesFictaLeadingTone
+        ? keyCtx.fictaRaised7Pc
+        : (keyCtx.hasLeadingTone ? keyCtx.leadingTonePc : null);
+      if (activeLtPc != null && mod12(a.pitch) === activeLtPc && ncts[i]?.type === 'chord') {
         const hStartB = harmonyAtStep[b.startStep];
         if (
           hEndA && hStartB && hEndA !== hStartB &&
@@ -826,7 +844,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
             if (oId === vId) return false;
             const oSt = voices[oId].atStep[a.endStep - 1];
             const oNext = voices[oId].atStep[b.startStep];
-            return oSt && oNext && mod12(oSt.pitch) === keyCtx.leadingTonePc
+            return oSt && oNext && mod12(oSt.pitch) === activeLtPc
               && (oNext.pitch - oSt.pitch === 1) && mod12(oNext.pitch) === keyCtx.root;
           });
           if (!resolvesUpToTonic && !otherLtResolvesUp) {
@@ -1399,11 +1417,14 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
     }
 
     // §52 Leading tone doubling & Suspension doubling & §65 Suspension resolution clash & §36B Simultaneous false relation
-    if (keyCtx.hasLeadingTone && h?.chord) {
+    const activeChordLtPc = h?.chord?.usesFictaLeadingTone
+      ? keyCtx.fictaRaised7Pc
+      : (keyCtx.hasLeadingTone ? keyCtx.leadingTonePc : null);
+    if (activeChordLtPc != null && h?.chord) {
       // §6 Table: VII/VII# is NOT a leading tone when current chord is III and next chord is not I
       const nextHAtEnd = h.endStep < totalSteps ? harmonyAtStep[h.endStep] : null;
       const isNotLtInIII = h.chord.rootDeg === 2 && nextHAtEnd?.chord?.rootDeg !== 0;
-      const ltHolders = isNotLtInIII ? [] : sounding.filter(x => mod12(x.pitch) === keyCtx.leadingTonePc && isChordToneAtStep(x.nct, s));
+      const ltHolders = isNotLtInIII ? [] : sounding.filter(x => mod12(x.pitch) === activeChordLtPc && isChordToneAtStep(x.nct, s));
       if (ltHolders.length >= 2) {
         const allSp1 = activeVoiceIds.every(v => voices[v].role === 'cantus' || voices[v].role === 'sp1');
         if (isHarmonyStart && !allSp1) {
@@ -1423,22 +1444,29 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
       }
     }
 
-    // §36B Simultaneous & close-proximity cross-voice false chromatic relation in Melodic Minor
-    if (keyCtx.isMinor) {
+    // §36B Simultaneous & close-proximity cross-voice false chromatic relation (Melodic Minor & Musica Ficta)
+    if (keyCtx.isMinor || keyCtx.musicaFicta) {
+      const isChromaticClash = (pcA, pcB) => {
+        if (keyCtx.isMinor) {
+          if ((pcA === keyCtx.natural6Pc && pcB === keyCtx.raised6Pc) || (pcA === keyCtx.raised6Pc && pcB === keyCtx.natural6Pc)) return true;
+          if ((pcA === keyCtx.natural7Pc && pcB === keyCtx.raised7Pc) || (pcA === keyCtx.raised7Pc && pcB === keyCtx.natural7Pc)) return true;
+        }
+        if (keyCtx.musicaFicta) {
+          if (keyCtx.fictaRaised7Pc != null && ((pcA === keyCtx.natural7Pc && pcB === keyCtx.fictaRaised7Pc) || (pcA === keyCtx.fictaRaised7Pc && pcB === keyCtx.natural7Pc))) return true;
+          if (keyCtx.fictaPicardyPc != null && ((pcA === keyCtx.baseScalePcs[2] && pcB === keyCtx.fictaPicardyPc) || (pcA === keyCtx.fictaPicardyPc && pcB === keyCtx.baseScalePcs[2]))) return true;
+        }
+        return false;
+      };
       for (let i = 0; i < sounding.length; i++) {
         for (let j = i + 1; j < sounding.length; j++) {
           const a = sounding[i];
           const b = sounding[j];
-          const pcA = mod12(a.pitch);
-          const pcB = mod12(b.pitch);
-          const clash6 = (pcA === keyCtx.natural6Pc && pcB === keyCtx.raised6Pc) || (pcA === keyCtx.raised6Pc && pcB === keyCtx.natural6Pc);
-          const clash7 = (pcA === keyCtx.natural7Pc && pcB === keyCtx.raised7Pc) || (pcA === keyCtx.raised7Pc && pcB === keyCtx.natural7Pc);
-          if ((clash6 || clash7) && isChordToneAtStep(a.nct, s) && isChordToneAtStep(b.nct, s) && (a.st.isOnset || b.st.isOnset)) {
-            addV('R36_CHROM_RED', s, 'Gleichzeitiger chromatischer Querstand zweier Akkordtöne in Melodisch Moll (§36B).', [a.vId, b.vId]);
+          if (isChromaticClash(mod12(a.pitch), mod12(b.pitch)) && isChordToneAtStep(a.nct, s) && isChordToneAtStep(b.nct, s) && (a.st.isOnset || b.st.isOnset)) {
+            addV('R36_CHROM_RED', s, 'Gleichzeitiger chromatischer Querstand zweier Akkordtöne (§36B).', [a.vId, b.vId]);
           }
         }
       }
-      // Close-proximity (< 1 measure = < 4 steps, with no intervening harmony) cross-voice false relation of two chord tones (§36B p. 29)
+      // Close-proximity (< 1 measure, no intervening harmony) cross-voice false relation of two chord tones (§36B p. 29)
       for (const cur of sounding) {
         if (!cur.st.isOnset || !isChordToneAtStep(cur.nct, s)) continue;
         const pcCur = mod12(cur.pitch);
@@ -1449,13 +1477,9 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
             if (!oPrev) continue;
             const oNct = nctMap.get(oId)[oPrev.noteIndex];
             if (!isChordToneAtStep(oNct, s - back)) continue;
-            // Skip if already simultaneous at step `s`
             const oNow = voices[oId].atStep[s];
             if (oNow && mod12(oNow.pitch) === mod12(oPrev.pitch)) break;
-            const pcPrev = mod12(oPrev.pitch);
-            const clash6 = (pcCur === keyCtx.natural6Pc && pcPrev === keyCtx.raised6Pc) || (pcCur === keyCtx.raised6Pc && pcPrev === keyCtx.natural6Pc);
-            const clash7 = (pcCur === keyCtx.natural7Pc && pcPrev === keyCtx.raised7Pc) || (pcCur === keyCtx.raised7Pc && pcPrev === keyCtx.natural7Pc);
-            if (clash6 || clash7) {
+            if (isChromaticClash(pcCur, mod12(oPrev.pitch))) {
               const hPrev = harmonyAtStep[s - back];
               const interveningHarmony = h && hPrev && Math.abs(h.index - hPrev.index) > 1;
               if (!interveningHarmony) {
@@ -1464,7 +1488,6 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
                 if (numVoices === 2 || isOuterPair) {
                   addV('Y35_MEL_MINOR', s, `Naher chromatischer Querstand zweier Akkordtöne zwischen ${VOICE_NAMES_DE[oId]} und ${VOICE_NAMES_DE[cur.vId]} (§36B).`, [oId, cur.vId]);
                 } else {
-                  // §36B p. 29 [YELLOW-BG]: In 3-4 voices non-outer chord-tone false relation is still not recommended
                   addV('Y35_MEL_MINOR', s, `Naher chromatischer Querstand zweier Akkordtöne in Innenstimmen (${VOICE_NAMES_DE[oId]}/${VOICE_NAMES_DE[cur.vId]}, §36B).`, [oId, cur.vId]);
                 }
               }
@@ -1614,7 +1637,10 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
                 const strictOverlap = loCurr > hiPrev || hiCurr < loPrev;
                 const touchOverlap = !strictOverlap && (loCurr === hiPrev || hiCurr === loPrev);
                 if (strictOverlap || (touchOverlap && !(numVoices >= 4 && isAdjacentPair))) {
-                  addV('Y50_OVERLAP', s, `Stimmüberlappung zwischen ${VOICE_NAMES_DE[uId]} und ${VOICE_NAMES_DE[lId]} (§50).`, [uId, lId]);
+                  // §50 Exc.: Starting from 5 voices and above, voice overlapping is allowed between adjacent voices
+                  if (!(numVoices >= 5 && isAdjacentPair)) {
+                    addV('Y50_OVERLAP', s, `Stimmüberlappung zwischen ${VOICE_NAMES_DE[uId]} und ${VOICE_NAMES_DE[lId]} (§50).`, [uId, lId]);
+                  }
                 }
               }
             }
@@ -1694,13 +1720,12 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
           }
         }
 
-        // §55 Harmonic tritone (`semiMod === 6`) — prohibited in ancient modes (§55B) and with bass (§55A)
-        // Note: §55C cross-barline resolution is checked systematically per harmony below so sustained whole/half-note tritones are NEVER skipped!
+        // §55 Harmonic tritone (`semiMod === 6`) — prohibited in ancient modes (§55B, except Musica Ficta cadential #vii°6) and with bass (§55A)
         if (semiMod === 6 && bothChordTones) {
-          if (keyCtx.isAncient) {
-            addV('R55_TRITONE', s, `Harmonischer Tritonus zweier Akkordtöne in Kirchentonart verboten (§55B).`, [uId, lId]);
-          } else if (involvesActualBass) {
+          if (involvesActualBass) {
             addV('R55_TRITONE', s, `Harmonischer Tritonus zweier Akkordtöne mit dem Bass verboten (§55A).`, [uId, lId]);
+          } else if (keyCtx.isAncient && !h?.chord?.isMusicaFicta) {
+            addV('R55_TRITONE', s, `Harmonischer Tritonus zweier Akkordtöne in Kirchentonart verboten (§55B).`, [uId, lId]);
           }
         }
 
@@ -1766,11 +1791,12 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
   }
 
   // §55C Systematic harmonic tritone resolution check across EVERY harmony (fixes sustained whole/half-note tritones!)
-  if (!keyCtx.isAncient) {
+  if (!keyCtx.isAncient || keyCtx.musicaFicta) {
     for (let hIdx = 0; hIdx < harmonies.length - 1; hIdx++) {
       const h = harmonies[hIdx];
       const nextH = harmonies[hIdx + 1];
       if (!h?.chord || !nextH?.chord) continue;
+      if (keyCtx.isAncient && !h.chord.isMusicaFicta) continue;
       const reportedTritoneVoices = new Set();
 
       for (let idxU = 0; idxU < activeVoiceIds.length; idxU++) {
@@ -2055,7 +2081,9 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
                 && ((earlier.uOnset && !earlier.lOnset && !curr.uOnset && curr.lOnset)
                   || (!earlier.uOnset && earlier.lOnset && curr.uOnset && !curr.lOnset));
               if (!excA && !excB && !excC && !excDoubleOblique) {
-                if (numVoices >= 4) {
+                if (numVoices >= 5) {
+                  // §43: Starting from 5 voices and above, upbeat separated 5ths/8ves are allowed without extra conditions
+                } else if (numVoices >= 4) {
                   // §43 Fn. 23 [YELLOW-BG]: In difficult cases allowed in 4 voices on upbeat
                   addV('Y43_UPBEAT_5_8', curr.step, `Nahe ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher leichter Zählzeit (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43 Fn. 23).`, [uId, lId], null, earlier.step);
                 } else {
@@ -2157,7 +2185,16 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
   }
 
   // =========================================================================
-  // 5. AGGREGATE SUMMARY
+  // 5. NON-BLOCKING "STRICT STYLE" ANNOTATIONS (Informational only, 0 cost)
+  // Highlights musically valid Renaissance+ turns that ultra-strict 16th-c. /
+  // strictly diatonic Artinfuser style would disallow or avoid.
+  // =========================================================================
+  const strictNotes = (complete && includeStrictNotes)
+    ? collectStrictStyleNotes(piece, harmonies, nctMap, quarter, barSteps, qPerBar)
+    : [];
+
+  // =========================================================================
+  // 6. AGGREGATE SUMMARY
   // =========================================================================
   let redCount = 0;
   let yellowCount = 0;
@@ -2182,10 +2219,165 @@ export function validatePiece(piece, { throughStep = piece.totalSteps } = {}) {
     greenCost,
     totalCost: redCost + yellowCost + greenCost,
     violations,
+    strictNotes,
+    strictNoteCount: strictNotes.length,
     nctMap,
     ...(fixedMelody ? { solverRedCount: redCount, solverYellowCost: yellowCost, styleExceptions,
       inputWarnings: complete ? collectMelodyWarnings(piece, fixedMelody, quarter, barSteps) : [] } : {}),
   };
+}
+
+function collectStrictStyleNotes(piece, harmonies, nctMap, quarter, barSteps, qPerBar) {
+  const notesOut = [];
+  const { keyCtx, voices, activeVoiceIds, measures } = piece;
+  const addS = (code, step, title, detail, voiceIds = []) => {
+    notesOut.push({
+      code,
+      sec: 'Strenger Satz',
+      severity: 'strict',
+      cost: 0,
+      title,
+      step,
+      measure: step != null && step >= 0 ? Math.floor(step / barSteps) + 1 : null,
+      beat: step != null && step >= 0 ? (step % barSteps) / quarter + 1 : null,
+      location: formatLoc(step, quarter, barSteps),
+      voices: voiceIds,
+      detail,
+    });
+  };
+
+  // 1. Musica Ficta cadential leading tone & Picardy third + Dominant 7th (V7)
+  for (const h of harmonies) {
+    const ch = h?.chord;
+    if (!ch) continue;
+    if (ch.usesFictaLeadingTone && keyCtx.fictaRaised7Pc != null) {
+      const holders = [];
+      let hitStep = h.startStep;
+      for (let s = h.startStep; s < h.endStep; s++) {
+        for (const id of activeVoiceIds) {
+          const st = voices[id].atStep[s];
+          if (st && mod12(st.pitch) === keyCtx.fictaRaised7Pc && !holders.includes(id)) {
+            if (holders.length === 0) hitStep = s;
+            holders.push(id);
+          }
+        }
+      }
+      if (holders.length) {
+        addS(
+          'S_FICTA_LT',
+          hitStep,
+          'Musica Ficta · Kadenz-Leitton',
+          `Erhöhter Kadenz-Leitton (${ch.label}): historisch authentische Renaissance-Praxis, im streng diatonischen Modus (§4/§27) nicht vorgesehen.`,
+          holders
+        );
+      }
+    }
+    if (ch.isPicardy && keyCtx.fictaPicardyPc != null) {
+      const holders = activeVoiceIds.filter(id => {
+        const st = voices[id].atStep[h.startStep];
+        return st && mod12(st.pitch) === keyCtx.fictaPicardyPc;
+      });
+      if (holders.length) {
+        addS(
+          'S_FICTA_PICARDY',
+          h.startStep,
+          'Musica Ficta · Picardische Terz',
+          'Dur-Terz (Picardische Terz) im Schlussakkord: klangvoller Renaissance-/Barock-Schluss, im streng diatonischen Modus nicht vorgesehen.',
+          holders
+        );
+      }
+    }
+    if (ch.isSeventh) {
+      const sevHolders = activeVoiceIds.filter(id => {
+        const st = voices[id].atStep[h.startStep];
+        return st && mod12(st.pitch) === ch.seventhPc;
+      });
+      addS(
+        'S_V7_CADENCE',
+        h.startStep,
+        'Dominantseptakkord (V7)',
+        'Dominantseptakkord in der Kadenz: harmonische Erweiterung (Barock / Artinfuser §8), im strengen 16.-Jh.-Palestrinastil nicht zulässig.',
+        sevHolders
+      );
+    }
+  }
+
+  // 2. Melodic strict-Palestrina style notes (broken-chord arpeggio & Jeppesen accented quarter upward leap)
+  for (const vId of activeVoiceIds) {
+    const tr = voices[vId];
+    if (tr.role === 'cantus' || tr.role === 'melody') continue;
+    const notes = tr.notes;
+    const ncts = nctMap.get(vId) || [];
+    const vName = VOICE_NAMES_DE[vId];
+    for (let i = 1; i < notes.length; i++) {
+      const prev = notes[i - 1];
+      const curr = notes[i];
+      const move = curr.pitch - prev.pitch;
+      const inIdiom = ncts[i]?.type === 'cambiata' || ncts[i]?.type === 'dnt'
+        || ncts[i - 1]?.type === 'cambiata' || ncts[i - 1]?.type === 'dnt';
+      if (inIdiom) continue;
+
+      if ((tr.role === 'sp3' || tr.role === 'sp5') && prev.durationSteps === quarter && move >= 4) {
+        const beat = (prev.startStep % barSteps) / quarter;
+        const strongBeat = qPerBar === 4 ? (beat === 0 || beat === 2) : (beat === 0);
+        if (strongBeat) {
+          addS(
+            'S_JEPP_Q_UPLEAP',
+            curr.startStep,
+            'Aufwärtssprung aus betonter Viertelnote',
+            `${vName}: Aufwärtssprung aus betonter Viertelnote (${pitchName(prev.pitch, keyCtx)}→${pitchName(curr.pitch, keyCtx)}); im freien/späteren Satz möglich, im strengen Palestrinastil (Jeppesen) gemieden.`,
+            [vId]
+          );
+        }
+      }
+
+      if (i >= 2) {
+        const prevMove = prev.pitch - notes[i - 2].pitch;
+        if (Math.abs(prevMove) >= 3 && Math.abs(move) >= 3 && Math.sign(prevMove) === Math.sign(move)) {
+          const ct0 = isChordToneAtStep(ncts[i - 2], notes[i - 2].startStep);
+          const ct1 = isChordToneAtStep(ncts[i - 1], prev.startStep);
+          const ct2 = isChordToneAtStep(ncts[i], curr.startStep);
+          if (ct0 && ct1 && ct2) {
+            addS(
+              'S_BROKEN_TRIAD',
+              curr.startStep,
+              'Gleichgerichtete Dreiklangsbrechung',
+              `${vName}: gleichgerichtete Dreiklangsbrechung (${pitchName(notes[i - 2].pitch, keyCtx)}–${pitchName(prev.pitch, keyCtx)}–${pitchName(curr.pitch, keyCtx)}); tonal möglich, im strengen Vokalstil gemieden.`,
+              [vId]
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Diatonic outer-voice cross-relation (mi contra fa) across barlines
+  const topId = activeVoiceIds[0];
+  const botId = activeVoiceIds[activeVoiceIds.length - 1];
+  for (let m = 1; m < measures; m++) {
+    const s = m * barSteps;
+    const tPrev = voices[topId].atStep[s - 1];
+    const tCurr = voices[topId].atStep[s];
+    const bPrev = voices[botId].atStep[s - 1];
+    const bCurr = voices[botId].atStep[s];
+    if (!tPrev || !tCurr || !bPrev || !bCurr) continue;
+    const dT = tCurr.pitch - tPrev.pitch;
+    const dB = bCurr.pitch - bPrev.pitch;
+    if (dT === 0 || dB === 0) continue;
+    const cross1 = mod12(Math.abs(tPrev.pitch - bCurr.pitch)) === 6 && mod12(tCurr.pitch) !== mod12(tPrev.pitch) && Math.abs(dB) >= 3;
+    const cross2 = mod12(Math.abs(bPrev.pitch - tCurr.pitch)) === 6 && mod12(bCurr.pitch) !== mod12(bPrev.pitch) && Math.abs(dT) >= 3;
+    if (cross1 || cross2) {
+      addS(
+        'S_DIATONIC_CROSS',
+        s,
+        'Diatonischer Querstand (Mi contra Fa)',
+        'Diatonischer Tritonus-Querstand zwischen den Außenstimmen über den Taktstrich; harmonisch farbig, im strengen Palestrinasatz (Morley/Zarlino) gemieden.',
+        [topId, botId]
+      );
+    }
+  }
+
+  return notesOut;
 }
 
 function collectMelodyWarnings(piece, track, quarter, barSteps) {

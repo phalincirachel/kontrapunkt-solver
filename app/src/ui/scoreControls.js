@@ -38,7 +38,7 @@ export function assignParts(result, parts, root, mode, pickup) {
   if (parts.filter(x=>['melody','cantus'].includes(x.role)).length>1)
     throw new Error(tr('Höchstens eine Vorgabestimme wählen.', 'Select at most one given voice.'));
   const voices = Object.fromEntries(parts.map(({id,target,role})=>[target,{role,notes:p.voices[id].notes}]));
-  const keyCtx = buildKeyContext(root,mode);
+  const keyCtx = buildKeyContext(root, mode, { musicaFicta: Boolean(p.keyCtx?.musicaFicta) });
   // A new key changes the analysis of a chord, never its sounding pitches.
   const harmonies = p.harmonies.map(h=>{
     const c = h.chord;

@@ -6,8 +6,9 @@ import { analyzeInterval, mod12 } from '../theory/key.js';
 import { buildPiece, fitCantusToVoiceRange } from '../theory/score.js';
 import { isChordTonePitch } from '../validator/nct.js';
 import { validatePiece } from '../validator/validator.js';
-import { computeEntrySteps, getAllScalePitchesInRange } from './entryPlan.js';
+import { computeEntrySteps, getAllScalePitchesInRange, getPitchesInRangeForPcs } from './entryPlan.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
+import { lowerIntervalMaskingCost } from './texture.js';
 import { createMelodyHarmonyEvaluator } from './melodyHarmony.js';
 
 const HALF = 2 * QUARTER;
@@ -123,7 +124,8 @@ export async function solveSpeciesFive(options, solveFoundation) {
     }
   }
 
-  const { piece, validation, music, cantusShift } = best;
+  const { piece, music, cantusShift } = best;
+  const validation = validatePiece(piece);
   const elapsedMs = Date.now() - start;
   report('done', 100, `Spezies 5 fertig · Rot: ${validation.redCount} · Gelb: ${validation.yellowCount}`);
   return {
@@ -185,7 +187,7 @@ function liftToEighthGrid(piece, voiceRoles) {
 }
 
 function evaluate(piece) {
-  const validation = validatePiece(piece);
+  const validation = validatePiece(piece, { includeStrictNotes: false });
   const music = computeMusicalityPenalty(piece, validation);
   let protectedCost = 0;
   let rhythmWarnings = 0;
@@ -327,7 +329,7 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
             if (notes.length === track.notes.length && notes.every(({ pitch, startStep, durationSteps }, i) =>
               pitch === track.notes[i].pitch && startStep === track.notes[i].startStep && durationSteps === track.notes[i].durationSteps)) continue;
             const revised = rebuild(piece, voiceId, notes);
-            const validation = validatePiece(revised);
+            const validation = validatePiece(revised, { includeStrictNotes: false });
             if (validation.redCount > best.validation.redCount || (validation.styleExceptions?.length ?? 0) > (best.validation.styleExceptions?.length ?? 0)) continue;
             const rhythmWarnings = validation.violations.filter(isRhythmWarning).length;
             if (rhythmWarnings > best.rhythmWarnings) continue;
@@ -620,7 +622,20 @@ function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClea
   if (rhythm.tieIn && (!before || before.endStep !== start || before.durationSteps < minTieIn || before.crossesBarline)) return [];
   if (rhythm.tieOut && (!after || after.startStep !== end || ![QUARTER, HALF].includes(after.durationSteps))) return [];
 
-  const scale = getAllScalePitchesInRange(voiceId, keyCtx, piece.vocalRanges || VOCAL_RANGES);
+  const barHarmony = piece.harmonyAtStep[start]?.chord;
+  let scale = getAllScalePitchesInRange(voiceId, keyCtx, piece.vocalRanges || VOCAL_RANGES);
+  if (keyCtx.musicaFicta && barHarmony?.isMusicaFicta) {
+    const pcs = new Set(keyCtx.allowedPcs);
+    if (barHarmony.usesFictaLeadingTone && keyCtx.fictaRaised7Pc != null) {
+      pcs.delete(keyCtx.natural7Pc);
+      pcs.add(keyCtx.fictaRaised7Pc);
+    }
+    if (barHarmony.isPicardy && keyCtx.fictaPicardyPc != null && measure === piece.measures - 1) {
+      pcs.delete(keyCtx.baseScalePcs[2]);
+      pcs.add(keyCtx.fictaPicardyPc);
+    }
+    scale = getPitchesInRangeForPcs(voiceId, pcs, piece.vocalRanges || VOCAL_RANGES);
+  }
   let step = start + rhythm.rest;
   let beam = [{ notes: [], cost: 0 }];
   for (const [index, durationSteps] of rhythm.lengths.entries()) {
@@ -645,8 +660,11 @@ function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClea
       for (const { pitch, placement } of allowed) {
         if (!held && prev?.pitch === pitch) continue;
         if (last && after && !bindsNext && after.pitch === pitch) continue;
-        const motion = !held && prev ? motionCost(prev.pitch, pitch, prev.durationSteps, durationSteps, keyCtx, prevPrev?.pitch ?? null) : 0;
-        const approach = last && after && !bindsNext ? motionCost(pitch, after.pitch, durationSteps, after.durationSteps, keyCtx, prev?.pitch ?? null) : 0;
+        const prevStepOffset = prev ? (prev.startStep % barSteps) : -1;
+        const prevStrongQuarter = prev != null && prev.durationSteps === QUARTER && (qPerBar === 4 ? (prevStepOffset === 0 || prevStepOffset === HALF) : prevStepOffset === 0);
+        const currStrongQuarter = durationSteps === QUARTER && (qPerBar === 4 ? ((step % barSteps) === 0 || (step % barSteps) === HALF) : (step % barSteps) === 0);
+        const motion = !held && prev ? motionCost(prev.pitch, pitch, prev.durationSteps, durationSteps, keyCtx, prevPrev?.pitch ?? null, prevStrongQuarter) : 0;
+        const approach = last && after && !bindsNext ? motionCost(pitch, after.pitch, durationSteps, after.durationSteps, keyCtx, prev?.pitch ?? null, currStrongQuarter) : 0;
         const outsideChord = !isChordTonePitch(pitch, harmony);
         const chordCost = outsideChord ? (step === harmony?.startStep && !held ? 8 : 2) : 0;
         nextBeam.push({
@@ -681,14 +699,19 @@ function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClea
   });
 }
 
-function motionCost(from, to, previousDuration, duration, keyCtx, prevFrom = null) {
+function motionCost(from, to, previousDuration, duration, keyCtx, prevFrom = null, fromStrongQuarter = false) {
   const interval = analyzeInterval(from, to, keyCtx);
   const distance = Math.abs(interval.semiSigned);
   if (interval.isAugOrDim || distance > 12) return 100;
   const quaverLeap = (previousDuration === 1 || duration === 1) && interval.genericInterval !== 2;
-  // Jeppesen high-note law: after a larger upward leap (>3rd), prefer stepwise descent over jumping up or leaping away.
-  const highNotePenalty = prevFrom != null && (from - prevFrom) > 4 && (to > from || (from - to) > 4) ? 8 : 0;
-  return (quaverLeap ? 65 : 0) + highNotePenalty + (distance > 4 ? distance * 2 : distance * 0.5);
+  // Jeppesen high-note, quarter-note upward leap & anti-arpeggio laws
+  const prevMove = prevFrom != null ? (from - prevFrom) : 0;
+  const move = to - from;
+  const highNotePenalty = prevFrom != null && prevMove > 4 && (to > from || (from - to) > 4) ? 8 : 0;
+  const jeppesenUpLeap = fromStrongQuarter && move >= 3 ? (move >= 5 ? 16 : 11) : 0;
+  const stepThenLeapUp = previousDuration === QUARTER && prevMove > 0 && prevMove <= 2 && move >= 4 ? 10 : 0;
+  const brokenTriadLeap = prevFrom != null && Math.abs(prevMove) >= 3 && distance >= 3 && Math.sign(prevMove) === Math.sign(move) ? 14 : 0;
+  return (quaverLeap ? 65 : 0) + highNotePenalty + jeppesenUpLeap + stepThenLeapUp + brokenTriadLeap + (distance > 4 ? distance * 2 : distance * 0.5);
 }
 
 function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicing = false) {
@@ -712,6 +735,11 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
       if (preferClearVoicing && pitch === other.pitch && step % barSteps === 0 && !outerBar) cost += 24;
       if (preferClearVoicing && crossed) cost += Math.max(index, otherIndex) === activeVoiceIds.length - 1 ? 18 : 6;
       if (preferClearVoicing && Math.abs(pitch - other.pitch) === 1) cost += 12;
+      const loP = Math.min(pitch, other.pitch);
+      const hiP = Math.max(pitch, other.pitch);
+      if (loP < 52 && hiP - loP <= 6 && (step === start || step % barSteps === 0)) {
+        cost += lowerIntervalMaskingCost(loP, hiP, step % barSteps === 0) * 0.15;
+      }
     }
   }
   return cost;

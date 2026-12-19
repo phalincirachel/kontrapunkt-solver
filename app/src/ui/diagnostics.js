@@ -217,6 +217,24 @@ function describeIssue(piece, issue, origin, lang) {
     'The passing or neighbor tone falls on a strong beat. A weak beat would draw less attention to the dissonance');
   if (code === 'G58_FULL_TRIAD' && detail.includes('ohne alle')) return tr('Der Dreiklang ist unvollständig. Grundton, Terz und Quinte zusammen würden die Harmonie deutlicher machen',
     'The triad is incomplete. Sounding the root, third and fifth together would make the harmony clearer');
+  if (code === 'S_FICTA_LT') return tr(
+    'Musica Ficta (erhöhter Kadenz-Leitton): historisch authentische Renaissance-Praxis, im streng diatonischen Modus (§4/§27) nicht vorgesehen',
+    'Musica Ficta (raised cadential leading tone): authentic Renaissance practice, outside strictly diatonic church modes (§4/§27)');
+  if (code === 'S_FICTA_PICARDY') return tr(
+    'Picardische Terz im Schlussakkord: klangvoller Renaissance-/Barock-Schluss, im streng diatonischen Modus nicht vorgesehen',
+    'Picardy third in the final chord: resonant Renaissance/Baroque close, outside strictly diatonic church modes');
+  if (code === 'S_V7_CADENCE') return tr(
+    'Dominantseptakkord (V7) in der Kadenz: harmonische Erweiterung (Barock / Artinfuser §8), im strengen 16.-Jh.-Palestrinastil nicht zulässig',
+    'Dominant seventh chord (V7) at cadence: expanded Baroque/Artinfuser harmony (§8), not permitted in strict 16th-century Palestrina style');
+  if (code === 'S_BROKEN_TRIAD') return tr(
+    'Gleichgerichtete Dreiklangsbrechung: tonal/instrumental gut möglich, im strengen Vokalstil (Palestrina/Jeppesen) gemieden',
+    'Unidirectional broken triad: idiomatic in later tonal writing, avoided in strict 16th-century vocal counterpoint (Jeppesen)');
+  if (code === 'S_JEPP_Q_UPLEAP') return tr(
+    'Aufwärtssprung aus betonter Viertelnote: im freien/späteren Satz möglich, nach Jeppesens strengem Viertelnotengesetz gemieden',
+    'Upward leap from an accented quarter note: allowed in freer/later styles, avoided under Jeppesen\'s strict Palestrina quarter-note law');
+  if (code === 'S_DIATONIC_CROSS') return tr(
+    'Diatonischer Querstand (Mi contra Fa) zwischen den Außenstimmen: harmonisch farbig, im strengen Palestrinasatz (Morley/Zarlino) gemieden',
+    'Diatonic cross-relation (mi contra fa) between outer voices: harmonically expressive, avoided in strict Palestrina style (Morley/Zarlino)');
   if (code === 'R06_NCT' && detail.includes('nicht regelkonform')) return tr(
     'Der Ton gehört nicht zum Akkord. Seine Vorbereitung oder Auflösung entspricht keiner zulässigen Figur',
     'This note lies outside the chord. Its approach or resolution does not fit an allowed non-chord figure');
@@ -261,6 +279,11 @@ export function issueText(piece, issue, lang = getLang()) {
 }
 
 export function issueAbbr(issue, lang = getLang()) {
+  if (issue.code === 'S_FICTA_LT' || issue.code === 'S_FICTA_PICARDY') return '♯';
+  if (issue.code === 'S_V7_CADENCE') return 'V7';
+  if (issue.code === 'S_BROKEN_TRIAD') return '⟋';
+  if (issue.code === 'S_JEPP_Q_UPLEAP') return '↗♩';
+  if (issue.code === 'S_DIATONIC_CROSS') return 'm/f';
   if (issue.code === 'R42_PAR_5_8') return /Quint/i.test(issue.detail) ? '5∥' : '8∥';
   const n = Number(issue.code.slice(1,3));
   if (n === 11) return '↕';
@@ -315,7 +338,7 @@ export function bindIssueMarker(node, piece, issues, select, openRule, highlight
       const detail = document.createElement('p');
       detail.textContent = issueText(piece,issue,lang);
       article.append(head, detail);
-      for (const [label,action] of [[de?'Zur Liste':'Show in list',select],[de?'Zur Regel':'Show rule',openRule]]) {
+      for (const [label,action] of [[de?'Zur Liste':'Show in list',select],[de?'Zur Regel':'Show rule',issue.severity === 'strict' ? null : openRule]]) {
         if (!action) continue;
         const button = document.createElement('button');
         button.type = 'button';

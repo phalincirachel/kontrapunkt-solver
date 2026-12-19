@@ -74,13 +74,16 @@ export function createMelodyHarmonyEvaluator(track, measures, quarter, keyCtx, b
 export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, harmonicRhythm, broad, meter = '4/4') {
   const qPerBar = quartersPerMeasure(meter);
   const barSteps = barStepsFor(meter, quarter);
-  const chords = keyCtx.chords.filter(chord => !chord.isSeventh && chord.inversion < 2 && chord.quality !== 'aug'
+  const chords = keyCtx.chords.filter(chord => !chord.isSeventh && !chord.isMusicaFicta && chord.inversion < 2 && chord.quality !== 'aug'
     && (chord.quality !== 'dim' || chord.inversion !== 0));
-  const cadence = chords.filter(chord => chord.rootDeg === 4 || (chord.rootDeg === 6
-    && (chord.inversion === 1 || (keyCtx.mode === 'phrygian' && chord.quality !== 'dim'))));
+  const cadence = keyCtx.chords.filter(chord => !chord.isSeventh && chord.fictaRole !== 'final' && chord.inversion < 2 && chord.quality !== 'aug'
+    && (chord.quality !== 'dim' || chord.inversion !== 0)
+    && (chord.rootDeg === 4 || (chord.rootDeg === 6
+      && (chord.inversion === 1 || (keyCtx.mode === 'phrygian' && chord.quality !== 'dim')))));
   if (numVoices >= 4) cadence.push(...keyCtx.chords.filter(chord => chord.isSeventh && chord.rootDeg === 4 && chord.inversion < 2));
 
-  const tonicRootChords = chords.filter(chord => chord.rootDeg === 0 && chord.inversion === 0);
+  const tonicRootChords = keyCtx.chords.filter(chord => chord.rootDeg === 0 && chord.inversion === 0
+    && (!chord.isMusicaFicta || (chord.fictaRole === 'final' && numVoices >= 3)));
   const finalDownbeat = track.atStep[(measures - 1) * barSteps];
   const finalNeedsCadentialSplit = Boolean(finalDownbeat && !tonicRootChords.some(c => c.pcsSet.has(mod12(finalDownbeat.pitch))));
 

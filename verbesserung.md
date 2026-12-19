@@ -1,214 +1,344 @@
-# Empirische Analyse & Verbesserungsplan: Musikalische Qualität im Artinfuser-Kontrapunkt-Solver
+# Verbesserungspotenziale für den Kontrapunkt-Solver: Literaturrecherche, Forschung, Konfliktanalyse & Umsetzungs-Vorbereitung
 
-Diese Auswertung basiert auf einer vollständigen Code-Analyse von [`skeleton.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js), [`solver.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js), [`figures.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/figures.js), [`musicality.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/musicality.js), [`validator.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/validator/validator.js), realen Exporten ([`counterpoint_piano(35).musicxml`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/counterpoint_piano(35).musicxml)) sowie **11 isolierten Experimenten** (Diagnose, Rückwärts-Suche, Rückwärts-DP, Supergründlich-Skalierung, radikale Skelett-Revision, Ästhetik-Metriken, Such-Beschleunigung, CPU-Micro-Profiling und Komponenten-Ablation). Es wurden **keine Dateien im Repository verändert**.
-
----
-
-## 1. Direkte Antworten auf deine vier Kernfragen
-
-| Frage | Urteil | Kurzbegründung (empirisch belegt) |
-|---|---|---|
-| **1. Zusätzlich von hinten her aufbauen?** | **NEIN** | Reiner Rückwärts-Beam verschlechtert 0-RED und Yellows drastisch (Stage 1: nur 5/10 0-RED, AvgY `6.44` vs. `3.40`; Stage 2: nur 2/10 0-RED, AvgY `9.10` vs. `3.40`), weil zentrale Regeln vorwärts-kausal sind (§25 Sprungausgleich, §32 Sequenz/Verlauf, §43, §11 Dauerzähler). Auch exaktes **Backward-DP-Lookahead** in Stage 1 und Stage 2 gewann **0/10 Fälle** gegen vorwärts (exaktes 10/10-Unentschieden in Stage 1, sobald der Endtakt-Bug behoben ist). |
-| **2. „SUPERGRÜNDLICH“-Modus einbauen?** | **NEIN (naiv)** / **JA (erst nach Entblockung)** | Ein naives Hochdrehen von `beamWidth`/`maxSkeletons` (`naive_super`, 12–41 s) brachte auf **0/5 Hero-Fällen** eine Verbesserung gegenüber `thorough` — und auf **4/5 Hero-Fällen** waren `fast`, `standard`, `thorough` und `naive_super` **auf den Punkt identisch**! Ursache sind **3 harte Code-Flaschenhälse** (Abschnitt 3.1–3.3). Erst *nach* deren Behebung + Stage-2-Speedup + 2-Phasen-Screening lohnt sich ein höheres Suchbudget — und schon `standard` schlägt danach ein naives `supergründlich`. |
-| **3. Äußeres Skelett radikaler revidieren?** | **NEIN (lokal in Stage 3)** / **JA (global per Feedback)** | Lokale 1- bis 2-Takt-Umharmonisierung *innerhalb* von Stage 3 (selbst mit vollem gekoppeltem Mini-Beam inkl. SP4!) fand 71 legale 0-RED-Alternativen, verbesserte aber **0/8 Fällen** — eingefrorene Nachbartakte verschlechtern fast immer die Nahtstellen. **Wirksam ist stattdessen globale, bedingte Feedback-Re-Skelettierung (Stage 2 → Stage 1)** bei harten Fällen (`yellowCount >= 3`): auf H6 (`A-Min A=CF`) sank die Lösung bei gleichem Budget von `Y=7(1920) G=5 Mus=2009` auf **`Y=5(1460) G=2 Mus=1480`** (0 Regressionen auf den übrigen 7 Fällen). |
-| **4. Was verbessert die musikalische Qualität wirklich?** | **JA — 3 konkrete Hebel** | (A) **6 konkrete Bugs/Flaschenhälse** beheben, die derzeit gute Lösungen wegwerfen oder falsch bestrafen; (B) **6 musikalisch-ästhetische Palestrina/Fux-Korrekturen** (Klimax-Position, Anti-Wechselnoten-Wackler, dualer §18-SP3-Einsatz, Kadenz-Leitton auf Schlag 4, SP3-Takt-1-Spannweite, Zielhierarchie-Feinjustierung); (C) **Stage-2-Hot-Path-Speedup (1,44×+)** + **2-Phasen-Screening** + **bedingte Feedback-Runde**. |
+> **Status:** Recherche- & Planungsdokument (noch nichts im Code verändert)  
+> **Ziel:** Den erzeugten Kontrapunkt musikalisch, klanglich, melodisch und stilistisch spürbar verbessern, ohne die bestehende 0-RED-Zuverlässigkeit und Artinfuser-Regeltreue zu gefährden.  
+> **Basis:** Ist-Analyse der Codebase (`app/src/`, `Artinfuser_Counterpoint_rules.md` §§1–71) + systematische Auswertung historischer Kontrapunkt-Traktate, moderner Satzlehren, Psychoakustik/Musikpsychologie und aktueller computermusikologischer Forschung (2015–2025).
 
 ---
 
-## 2. Diagnose: Wo die Qualität heute wirklich verloren geht
+## 1. Einordnung des Ist-Zustands: Wo steht unser Solver musiktheoretisch?
 
-Basis-Benchmark über 16 gemischte Fälle (`standard`, 0 RED, 13 strict / 3 expanded, Ø `2.63 Yellow (715 Pkt)`, `4.81 Green (109 Pkt)`, `Mus = 1703`):
+Unser Solver basiert streng auf den **Artinfuser Counterpoint Rules (§§1–71)** und deckt bereits enorm viel ab:
+- **Gattungen & Besetzungen:** 1.–5. Gattung (`sp1`–`sp5`), gemischte Gattungen (*mélange*, *grand mélange*), 2–5 Stimmen (S, M, A, T, B), `4/4` und `3/4`, beliebiger *Cantus Firmus* oder freie rhythmische `fixedMelody` als Anker.
+- **Regel-Engine:** 74 Validator-Regelcodes (27 RED, 33 YELLOW, 14 GREEN, aufgeschlüsselt in 91 konfigurierbare `ruleProfile.js`-Unterregeln), eine 3-stufige Such-Pipeline (Stage 1 Harmonie-/Gerüst-Beam → Stage 2 Figuren-/Koppel-Beam → Stage 3 Multi-Pass LNS + `repairScore`) mit 3-stufiger Eskalationskaskade (`strict` → `expanded` → `best_effort`).
+- **Bereits vorhandene Ästhetik-Heuristiken (`musicality.js`, `skeleton.js`, `figures.js`, `solver.js`, `texture.js`):** Grundlegende Wurzelbewegungen (Quintfall, Sekundstieg, Terzfall, Anti-`V→IV`, Anti-Ping-Pong), Tessitura-Komfort (`pitchRegisterCost`), Hochpunkt-Fenster `[0.35..0.85]` inkl. Stimm-Staffelung, Anti-Zickzack (`A-B-A-B`), Anti-Takt-Klonen, Pitch-Hammering-Limit (>20 %), Idiom-Boni mit abnehmendem Grenznutzen (Cambiata, DNT, verzierter Vorhalt, 5–6-Austausch), Oberstimmen-Abstand `≤ 12` Halbtöne, Anti-Sekund-Crush (`rawDist === 1`), Beat-3-Klarheit, einfacher Komplementärrhythmus-Bonus (`-6/Takt`, gedeckelt bei `-24`).
 
-- **Laufzeit-Verteilung:** Stage 1 (Skelett) = **19 %**, Stage 2 (Florid) = **73 %**, Stage 3 (LNS) = **8 %**.
-  Innerhalb von Stage 2 entfallen **69,7 %** der gesamten CPU-Zeit auf eine einzige Funktion: `checkAndScoreMeasureCoupling` (~294.000 Aufrufe pro 10 Skelette); `validatePiece` am Ende von Stage 2 kostet nur **1,7 %**!
-- **Musikalitäts-Defekte (Musikerauswertung über 16 Fälle + reale MusicXML-Exporte):**
-  - **45,8 %** aller Nicht-CF-Stimmen haben einen schlechten Klimax (in Takt 1/2, auf dem Schlusstakt oder mehrfach wiederholt — z. B. Sopran-Höhepunkt `G5` bereits in Takt 1 Schlag 3 in [`counterpoint_piano(35).musicxml`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/counterpoint_piano(35).musicxml)).
-  - **16,2 %** aller SP3-Dreiton-Fenster (**32,3 %** aller SP3-Takte!) sind monotone Wechselnoten-Wackler (`X–Y–X`).
-  - **Yellow-Hotspots:** `Y26_BAR_LEAP` (13×, davon **61,5 %** direkt in Takt 2 nach der Eröffnung!), `Y25_LEAPS` (8×), `Y43_UPBEAT_5_8` (4×), `Y31_SP1_REPEAT` (4×), `Y63_SUS_PREP` (2×), `Y17_SYNC_BREAK` (2×), `Y59_HARM_RHYTHM` (2×), `Y57_MOD_CAD` (2×).
-  - **Green-Hotspots:** `G37_SIMILAR` (29×), `G32_CLIMAX` (12×), `G11_DISBAL` (11×), `G11_EXTREME` (9×), `G58_FULL_TRIAD` (8×), `G50_CROSSING` (7×).
-  - **Verzerrte Strafen in `musicality.js`:** `beat3BassDiss` (Ø 335), `beat3Nct` (Ø 315 — durch einen SP4-Bug künstlich aufgebläht!), `wiggles` (Ø 315), `spacing` (Ø 306 — im 2-/3-stimmigen Satz durch einen Bug bis `+1976` falsch!), `leaps` (Ø 264).
+### Der zentrale musiktheoretische Befund
+Artinfuser ist **kein reiner 16.-Jahrhundert-Palestrinastil** (Jeppesen/Zarlino/Daniel/Menke) und **kein reiner 18.-Jahrhundert-Bach-Kontrapunkt** (Kennan/Gauldin 18th C.), sondern ein **akkordbasiertes, konservatorisches Gattungskontrapunkt-Hybrid** (Fux gefiltert durch die 19.-Jh.-Schule à la Cherubini/Tanejew: expliziter Akkord pro Takt, funktionale Dur/Moll-Kadenzen mit `V7`-Penultima in 4 Stimmen, aber streng diatonische Kirchentonarten ohne *Musica Ficta* und ohne Imitation/Innenpausen).
 
----
-
-## 3. Priorität 1 — Konkrete Bugs & Such-Flaschenhälse (sofortiger, risikofreier Gewinn)
-
-Diese 6 Stellen sind **echte Implementierungsfehler**, die ohne jede Regeländerung direkt Qualität vernichten oder Suchbudget verpuffen lassen.
-
-### 3.1 Bug im 2-Takt-LNS: `pMid`-Schleife bricht immer nach der tiefsten Tonhöhe ab
-- **Wo:** [`app/src/solver/solver.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L2255-L2282) (`runFloridLnsPolish`, 2-Takt-Fenster `mA !== mB`).
-- **Ursache:** `midTargets` enthält alle legalen Akkordtöne in Takt `mB` in **aufsteigender MIDI-Reihenfolge**. Die inneren Schleifen testen bis zu `5 × 5 = 25` Figurenkombinationen und brechen bei `candidateSpanLists.length >= 24` **alle drei Schleifen inkl. `for (const pMid of midTargets)` ab** (Zeile 2281). Damit wird **ausschließlich der allertiefste Akkordton `midTargets[0]`** jemals ausprobiert; mittlere und obere Anschlusspitches werden komplett ignoriert!
-- **Konkreter Fix:**
-  1. `midTargets` nach Nähe zum Mittelwert von `pStartA` und `pEndAfter` (bzw. Stimmmitte) sortieren statt aufsteigend nach MIDI.
-  2. Cap **pro `pMid`** begrenzen (z. B. `figsA.slice(0, 3)` × `figsB.slice(0, 3)`, max. 4–6 Kombinationen pro `pMid`, Gesamtcap 36–48 über alle `pMid`).
-- **Gemessener Effekt (isoliert in Ablation `C3_lnsMid`, 0 ms Mehrzeit):**
-  - `H1 (D-Dor S=CF)`: `G=3(77) → G=2(53)`, fehlerhafte Klimaxe `33 % → 0 %`, sogar schneller (`5994 ms` vs. `6637 ms`).
-  - `H2 (D-Dor A=CF)`: `G=3(56) → G=2(38)`, `mFix 1820 → 1380 (-24 %)`, `Wig 21 % → 13 %`.
-
-### 3.2 Endtakt-Beam-Kollaps in Stage 1 (`maxPerFull = 2` im Schlusstakt)
-- **Wo:** [`app/src/solver/skeleton.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js#L184-L186) und [`pruneSkeletonBeam`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js#L1672-L1697).
-- **Ursache:** Im Schlusstakt (`isLast === true`) laufen alle harmonischen Pfade auf dieselben 3–6 Tonika-Voicings zusammen. `pruneSkeletonBeam` kappt trotzdem mit `maxPerFull = 2` (Zeile 1677/1696) auf Basis von `(chord.id, endPitches)`! Dadurch kollabiert ein 450-Zustände-Beam auf **nur 8–24 Skelette** (7 von 10 Fällen), selbst wenn `thorough` 24 oder `naive_super` 60 Skelette anfordert. In `exp0b` lieferten Top-9, Top-14, Top-20, Top-40 und Top-60 exakt dasselbe Ergebnis!
-- **Konkreter Fix:** Im Schlusstakt (`isLast === true`) `pruneSkeletonBeam` entweder **nicht** mit `maxPerFull = 2` kappen (da Zeilen 190–215 direkt danach ohnehin `progSig`/`prefSig`-Diversität anwenden), oder im Schlusstakt nach `(parent.chord.id, chord.id, progPrefix)` statt nur nach `endPitches` deduplizieren.
-- **Gemessener Effekt:** Stellt überhaupt erst echte Skelett-Diversität (>15–40 verschiedene harmonische Verläufe) für `standard`, `thorough` und das 2-Phasen-Screening her.
-
-### 3.3 Stage-2-Endvalidierung prüft nur `beam.slice(0, 10)` von ~100 fertigen Verläufen
-- **Wo:** [`app/src/solver/solver.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L740).
-- **Ursache:** Stage 2 trägt einen Beam von 72–120 vollständigen Stücken bis zum letzten Takt — wirft aber in Zeile 740 alle Zustände ab Index 10 blind weg, obwohl der Stage-2-Heuristik-Score nicht exakt mit `validatePiece` + `computeMusicalityPenalty` übereinstimmt.
-- **Messung (`exp0b` & `exp5`):**
-  - Auf **20 von 83 getesteten Skeletten (24,1 %!)** lag die beste echte Lösung im Bereich **`beam[10..91]`** und schlug `beam[0..9]` teils massiv (z. B. `-1020` Yellow-Pkt. auf H4, `-840` Yellow-Pkt. auf H5, `-822` Mus-Pkt. auf H7).
-  - Gleichzeitig verbraucht `valEnd` nur **1,7 %** der Stage-2-Rechenzeit (~194 ms bei 10 Skeletten).
-- **Konkreter Fix:** `beam.slice(0, 45)` (in `fast`: `25`, in `thorough`: `60`) validieren — praktisch kostenloser Qualitätsgewinn.
-
-### 3.4 SP4-Vorhaltsvorbereitung auf Schlag 3 fälschlich als Beat-3-NCT (`+210`) bestraft
-- **Wo:** [`app/src/solver/musicality.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/musicality.js#L239-L240) und [`L265-L266`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/musicality.js#L265-L266).
-- **Ursache:** Eine SP4-Vorhaltsnote hat eine einzige `noteIndex`-Zuordnung `info.type = 'suspension'`, obwohl sie **auf Schlag 3 konsonant vorbereitet** und erst auf Schlag 1 des Folgetakts dissonant ist. `musicality.js` prüft `info.type !== 'chord'` statt `isChordToneAtStep(info, s)` (wie es der Validator selbst korrekt tut). Sobald eine zweite Stimme auf Schlag 3 einen Durchgangston hat, verhängt Zeile 242 **`+210` Strafe (`beat3Nct`)** — fast **5× stärker** als die `-44`-Vorhaltsbelohnung!
-- **Konkreter Fix:** Bei `info.type === 'suspension'` (und `info.type === 'anticipation'`) prüfen, ob die aktuelle Beat-Position bereits die dissonante Hälfte ist (für SP4-Vorhalt: nur `s % barSteps < 2 * quarter`, also Schlag 1–2 des gebundenen Takts, nicht die Vorbereitung auf Schlag 3–4!).
-
-### 3.5 Abstandsfehler (`> Oktave`) im 2- und 3-stimmigen Satz
-- **Wo:** [`musicality.js:227`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/musicality.js#L227), [`skeleton.js:1474`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js#L1474), [`solver.js:1464`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L1464) und [`solver.js:1477`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L1477).
-- **Ursache:** Die Bedingung `!(l === 3 && activeVoiceIds.length >= 3)` soll eigentlich nur **echt benachbarte Oberstimmenpaare (S–A `0–1`, A–T `1–2`)** auf ≤ 12 Halbtöne begrenzen. Stattdessen greift die >12-Halbton-Strafe fälschlicherweise auch im **2-stimmigen Satz** (z. B. Sopran–Bass oder Sopran–Tenor) und im **3-stimmigen Satz ohne Alt** (Sopran–Tenor `0–2`!). Auf Fall `M6 (2v G-Mix B=CF S=SP3)` erzeugte das **`+1.976` Schein-Spacing-Strafe** und zwang den Sopran in künstliche Enge (`mFix: -43 → -174` nach Fix!).
-- **Konkreter Fix:** An allen 4 Stellen exakt auf benachbarte Oberstimmen einschränken:
-  `const isAdjacentUpperPair = (u === 0 && l === 1) || (u === 1 && l === 2);` — nur dann gilt die 12-Halbton-Regel (und `l === 3` darf im 3/4-stimmigen Satz wie bisher frei > 12 bleiben).
-
-### 3.6 Fehlende §57B/C-Modulationsstrafen in Stage 1 (`bVII → III` und `ii° → III`)
-- **Wo:** [`app/src/solver/skeleton.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js#L303-L310) (im Vergleich zu [`validator.js:518-538`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/validator/validator.js#L518-L538)).
-- **Ursache:** `skeleton.js` bestraft in Moll nur §57A (`IV → bVII`, `+420`), hat aber §57B (`bVII → III`) und §57C (`ii° → III`) vergessen — beide erzeugen im Validator `Y57_MOD_CAD` (380 Yellow-Pkt., z. B. direkt im Diagnose-Lauf aufgetreten).
-- **Konkreter Fix:** Direkt nach Zeile 310 analog `+380` Strafe für `prevChord.rootDeg === 6 && chord.rootDeg === 2` (Moll `bVII → III`) und `prevChord.rootDeg === 1 && prevChord.quality === 'diminished' && chord.rootDeg === 2` (Moll `ii° → III`) ergänzen.
+Genau aus dieser hybriden Position ergeben sich **vier konkrete Lücken-Kategorien**:
+1. **Stil- und Gesangsfeinheiten großer Kontrapunkt-Lehrwerke**, die Artinfuser gar nicht oder nur grob kodiert (z. B. Jeppesens Viertelnoten-/Hochtongesetz, Dead-Stop-Verbot, *Varietas*, Klausellehre, Gerüstton-Kontur, Bass-Autonomie).
+2. **Erkenntnisse der Psychoakustik & Kognitionsforschung** (Huron, Harrison & Pearce, von Hippel, Narmour, Pearce/IDyOM), die messbar besseren Klang und hörbare Stimm-Unabhängigkeit erzeugen.
+3. **Empirische Korpus- und Optimierungsforschung (2015–2025)** (Arthur & Light, Harasim/Moss/Rohrmeier, Tymoczko, Schubert/Cumming/CRIM, Herremans/Sörensen, Quality-Diversity).
+4. **Kleine interne Artinfuser-Lücken & bereits im Code sichtbare Reibungspunkte**, die sofortiges Verbesserungspotenzial bieten.
 
 ---
 
-## 4. Priorität 2 — Echte musikalisch-ästhetische Verbesserungen (Palestrina/Fux-Linienführung)
+## 2. Ausgiebige Recherche: Kontrapunkt-Regelwerke & Aktuelle Forschung
 
-Diese Maßnahmen richten sich direkt gegen die hörbaren Schwächen der generierten Sätze (frühe/wiederholte Höhepunkte, nervöse SP3-Wackler, hohle Kadenzen, unnötige Takt-2-Sprünge). In der Ablation (`exp4a` + `exp6`) senkten sie den Musikalitäts-Score um **25–53 %**, verdoppelten echte 4-Noten-Skalenläufe (`sc4: 3 → 6` auf H2, `2 → 4` auf H1) und reduzierten Wackler und Klimax-Fehler deutlich.
+### 2.1 Historische & klassische Traktate (15.–19. Jahrhundert)
 
-### 4.1 Klimax-Bogen (Positionierung & Stimm-Staffelung statt bloßem `hiCount === 1`)
-- **Wo:** [`musicality.js:158-162`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/musicality.js#L158-L162) sowie leichte Führung in `solver.js` (Verlaufshistorie) und `skeleton.js`.
-- **Problem:** `musicality.js` belohnt nur `hiCount === 1`, egal **wo** der Höhepunkt liegt. Dadurch liegen **45,8 %** der Höhepunkte in Takt 1–2 oder im Schlusstakt (vgl. `G5` auf Takt 1 Schlag 3 in `counterpoint_piano(35).musicxml`).
-- **Konkreter Fix in `computeMusicalityPenalty`:**
-  - Relative Position `pos = hiNote.startStep / totalSteps` des eindeutigen Höhepunkts jeder Nicht-CF-Stimme bewerten:
-    - Idealzone **`0.35 <= pos <= 0.85`**: Bonus **`-28`** (statt nur `-16`).
-    - Zu früh (**Takt 0 oder Takt 1**, `pos < 0.22`) oder auf dem **Schlusstakt** (`m === measures - 1`): Strafe **`+55`**.
-  - **Staffelung zwischen Stimmen:** Wenn zwei Nicht-CF-Stimmen ihren einzigen Höhepunkt im exakt selben Takt erreichen, leichte Strafe **`+28`** (fördert polyphone Unabhängigkeit).
-  - **Wichtig:** Nicht als harte Regel, sondern weich in `musicality.js` (und sanft beim Stage-2-Scoring für Takt 0–1: oberste 2 Halbtöne des Stimmumfangs in Takt 0 leicht mit `+18` dämpfen).
+| Werk / Autor | Stil-Fokus | Was dort steht, das uns noch fehlt / stärken würde |
+| --- | --- | --- |
+| **Johannes Tinctoris** – *Liber de arte contrapuncti* (1477) | Spätmittelalter / frühe Renaissance (Ockeghem, Busnoys) | **8. Regel: *Varietas*** – aktive Vermeidung nicht nur identischer Tonhöhen-Wiederholungen, sondern auch einförmiger rhythmischer/melodischer Konturen und immer gleicher Konsonanzfolgen. Historischer Vorläufer der modernen Entropie- und Kontur-Diversität. |
+| **Nicola Vicentino** – *L'antica musica ridotta alla moderna prattica* (1555) | 16. Jh. Vokalpolyphonie | **Textur- und Stimmenzahl-abhängige Stimmführung** (von Claire Arthur 2021 empirisch gegen Palestrina geprüft): Regeln wie Gegenbewegung, Sprungfreiheit und Abstand skalieren mit der aktuellen Stimmdichte (2v vs. 4v–5v). |
+| **Gioseffo Zarlino** – *Le istitutioni harmoniche* (1558) | Hochrenaissance (Willaert/Josquin/Palestrina) | 1) **Modale Quint- und Quartgattungen (*Species diapente / diatessaron*)**: Jeder Modus hat charakteristische Gerüsttöne (*Finalis*, *Repercussa/Confinalis*) statt generischer Dur/Moll-Stufen. 2) ***Cadenza fuggita*** (abgebogene/vermiedene Kadenz) zur Formgliederung längerer Sätze. 3) **Akustische Stimmverteilung** („unten weit, oben eng“). 4) **Imperfekte Konsonanzen (3/6)** als klangliches Rückgrat im zweistimmigen Satz. 5) Vermeidung gleichzeitiger Sprünge in allen Stimmen. |
+| **Pietro Pontio** (1588) & **Thomas Morley** – *A Plaine and Easie Introduction* (1597) | Late-Renaissance Praxis / Englische Schule | **Hierarchie modaler Kadenzen** (*cadenze principali / secondarie / di passaggio*) sowie feine Regeln zum **diatonischen Querstand (*mi contra fa* / *false relation*)**, v. a. zwischen Außenstimmen bei benachbarten Harmonien (z. B. unverbundenes `F` gegen `H`). |
+| **Johann Joseph Fux** – *Gradus ad Parnassum* (1725) | 5-Gattungen-Kanon (*stile antico* barock gefiltert) | Basis unseres Systems; im Unterschied zu Artinfuser betont Fux im 2-stimmigen Satz noch stärker die Dominanz imperfekter Konsonanzen und das schrittweise Auflösen von Dissonanzen ohne starre Akkord-Etiketten. |
+| **Luigi Cherubini** (1835) & **Heinrich Bellermann** – *Der Kontrapunkt* (1862) | Konservatorium (tonal) vs. 19.-Jh.-Palestrina-Revival | **Verdopplungshierarchie** im 3-/4-stimmigen Satz (Grundton > Quinte > Terz; keine Dur-Terz-Verdopplung in Außenstimmen; bei Sextakkorden wie `ii6`/`vii°6` hingegen gezielte Verdopplung der Bassterz), **sorgfältige Bassführung** (Balance Grundstellung vs. Sextakkord), **reine Stimm-Individualität** ohne klangliche Lücken. |
 
-### 4.2 SP3-Wechselnoten-Wackler (`X–Y–X`) eindämmen & echte Skalenbögen fördern
-- **Wo:** [`figures.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/figures.js) (`generateSp3Figures` Scoring), [`solver.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js) (`scoreVoiceFigureHistory`), [`skeleton.js:597-600`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js#L597-L600) und [`musicality.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/musicality.js).
-- **Ursachen (3 zusammenwirkende Fehler):**
-  1. **Gegensätzlicher Bias in `skeleton.js:597-600`:** Für SP3 bestraft Stage 1 Takt-1-zu-Takt-1-Abstände von Quarte/Quinte (`dist = 4..5: +10`, `dist = 6..9: +26`) und bevorzugt kleine Abstände (`dist = 1..3: +2`). Eine gute 4-Viertel-Skalenlinie im 3. Gattungs-Kontrapunkt legt aber typischerweise eine **Quarte oder Quinte (5–7 Halbtöne)** pro Takt zurück! Durch die Strafe drängt Stage 1 SP3-Stimmen in stationäre Terz-/Sekund-Pendel (`X–Y–X`).
-  2. **Fehlende 5-Noten-Zickzack-Ausrichtung in Stage 2:** `musicality.js` bestraft 5-Noten-Zickzack (`+42`), aber Stage 2 (`scoreVoiceFigureHistory`) kennt diese Strafe gar nicht — der Beam selektiert also Wackler bis zum Ende durch.
-  3. **Zu schwache Wackler-Dämpfung in `figures.js`:** Nachbarnoten-Umkehrungen (`p0 === p2` mit `|p1 - p0| <= 2`) werden in SP3 kaum schlechter bewertet als gerichtete 4-Noten-Durchgänge.
-- **Konkreter Fix:**
-  - In [`skeleton.js:597-600`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js#L597-L600) für `role === 'sp3'`: `dist === 0` (`+28`), `dist 1..2` (`+6`), **`dist 3..7` (`-4`, idealer Skalenbogen!)**, `dist >= 8` (`+16`). (Für `role === 'sp2'` alte Gewichtung beibehalten.)
-  - In `figures.js` (`generateSp3Figures`): `X–Y–X`-Wechselnote innerhalb eines Taktes `+18`, gerichtete 4-Noten-Skala (`p0 < p1 < p2 < p3` oder absteigend mit Schritten ≤ 2) `-14`.
-  - In `solver.js` (`scoreVoiceFigureHistory`): Taktübergreifendes `X–Y–X` (`+24`) und 5-Noten-Zickzack (`+36`) synchron zu `musicality.js` ergänzen.
+### 2.2 Maßgebliche moderne Kontrapunkt-Lehrwerke (20.–21. Jahrhundert)
 
-### 4.3 Dualer legaler §18-SP3-Einsatz in Takt 0 (`rQ Q Q Q` UND `rQ rQ rQ Q` parallel)
-- **Wo:** [`app/src/solver/entryPlan.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/entryPlan.js) / [`figures.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/figures.js) (`generateSp3Figures`, Takt `m === 0`).
-- **Befund (`exp4b` Part 3):** Laut Artinfuser §18 darf eine SP3-Stimme mit 1 Viertelpause (`entryStep = 1`, `rQ Q Q Q`) **oder** mit 3 Viertelpausen (`entryStep = 3`, `rQ rQ rQ Q` als Auftakt zu Takt 1) einsetzen. Der aktuelle `entryPlan.js` nagelt einzelne SP3-Stimmen starr auf `entryStep = 1` fest. Im Experiment schlug `entryStep = 3` die Standard-Vorgabe auf **4 von 8 Hero-Fällen (50 %!)**:
-  - `H1`: `-80` Yellow-Pkt., `-453` Mus
-  - `H3`: `-80` Yellow-Pkt., `-189` Mus
-  - `H6`: **`Y=7(1920) → Y=6(1560)`**, `-263` Mus
-  - `H8`: `-230` Yellow-Pkt.
-  - Auf `H7` scheiterte `entryStep = 3` allein — man darf also **nicht** fest umschalten, sondern **beide** Einsätze parallel anbieten!
-- **Konkreter Fix:** Wenn eine SP3-Stimme laut §18 sowohl auf Schlag 2 als auch auf Schlag 4 einsetzen darf (ohne den Eröffnungs-Eintritt der übrigen Stimmen nach §18 zu verletzen — insbesondere wenn sie die einzige SP3-Stimme ist oder keine Kollision mit anderen Pausenregeln besteht), in `generateSp3Figures` für `m === 0` **beide Figurenformen (`rQ Q Q Q` und `rQ rQ rQ Q`)** in denselben Stage-2-Beam einspeisen. Kostet kaum Laufzeit (nur Takt 0!), bringt aber auf 50 % der harten Fälle freie Entlastung genau dort, wo **61,5 % aller `Y26_BAR_LEAP`-Fehler** entstehen (Takt 1 → 2).
+| Werk / Autor | Schwerpunkt | Konkrete Regeln & Stilhinweise, die unserem Kontrapunkt guttun |
+| --- | --- | --- |
+| **Heinrich Schenker** – *Kontrapunkt I & II* (1910/1922) & **Felix Salzer / Carl Schachter** – *Counterpoint in Composition* (1969/1989) | Gattungskontrapunkt als Fundament freier Komposition; lineare Stimmführung | 1) **„Fließender Gesang“ & Gerüstton-Linien (*Züge*)**: Die betonten Zählzeiten (Beat 1/3) einer figurierten Stimme (SP2/SP3/SP5) sollen selbst eine gerichtete, überwiegend stufenweise Linie ergeben (kein zielloses Mäandern). 2) **Versteckte Gerüst-Parallelen** auf strukturellen Schlägen (Beat 1 → Beat 1) vermeiden. 3) **Harmonischer Rhythmus & Prolongation**: Vermeidung schwacher Akkordfortschreitungen über den Taktstrich und zu häufiger Grundstellungs-Tonika-Rückkehr („Tonic Magnetism“). 4) **Latente Mehrstimmigkeit (*Compound Melody*)** bewusst kontrollieren (im Vokalstil unerwünschte Arpeggien begrenzen; im Barock-Stil gezielt zulassen). |
+| **Ernst Kurth** – *Grundlagen des linearen Kontrapunkts* (1917) | Energetische Melodik (Bach) | **Kinetische Energie & Wellenkurven (*Bewegungszug*)**: Melodien leben von Spannungsaufbau (Steigen / rhythmische Verdichtung) und Entspannung (Fallen / Auslaufen) sowie von **kontrapunktischer Phasenverschiebung** der Bewegungsbögen zwischen den Stimmen (nicht nur gegenläufig am Taktstrich, sondern phrasenweise versetzte Auf- und Abstiege). |
+| **Knud Jeppesen** – *The Style of Palestrina and the Dissonance* (1923) & *Kontrapunkt* (1930) | Empirisch exakter Palestrinastil (16. Jh.) | **Goldgrube für vokale Schönheit!** 1) **Viertelnoten-Sprunggesetz**: *Kein Aufwärtssprung aus einer betonten Viertelnote* (Beat 1/3); auch aus unbetonten Vierteln sind Aufwärtssprünge stark gemieden (Abwärtssprünge deutlich natürlicher). 2) **Schritt-vor-Sprung-Vermeidung nach oben**: Aufwärts-Stufenbewegung gefolgt von einem Aufwärtssprung klingt unvokal („Schießen“). 3) **Hochtongesetz**: Der Hochpunkt liegt bevorzugt auf einer *längeren* oder *betonten* Note (Halbe/Ganze/Synkope/Beat 1/3), nicht flüchtig auf einer unbetonten Viertel/Achtel; kein Wegspringen von unbetonten Spitzentönen. 4) **Kein „Dead Stop“ in der 5. Gattung**: Nach einer Viertelnoten-Kette nicht abrupt auf einer ungebundenen Halben/Ganzen „abbremsen“ (außer Kadenz oder Überbindung/Synkope). 5) **Graduelle rhythmische Beschleunigung** (Ganze → Halbe → Viertel → Achtelpaar) und gebundene Synkopenketten. |
+| **Owen Swindale** – *Polyphonic Composition* (1962) & **Robert Gauldin** – *16th-Century* (1995) / *18th-Century Counterpoint* (1988) | Praktische Vokal- & Stilkomposition | **Klare Stiltrennung 16. vs. 18. Jh.**; bei 16. Jh.: organische Textur-Übergänge, Vermeidung „quadratischer“ 1-Takt-Kästchen, *Musica Ficta* an Kadenzen, gestaffelte Einsätze mit Kopf-Motivik; bei 18. Jh.: motivische Sequenzen, gerichtete Funktionsharmonik, *Compound Melody*, klare Generalbass-Basslinie. |
+| **Kent Kennan** – *Counterpoint* (4. Aufl. 1999) | Tonaler Kontrapunkt (Bach) | **Harmonische Klarheit & Bass-Führung**: Starke Kadenzvorbereitung (`IV/ii6 → V → I`), bewusster Umgang mit Strebentönen (Leitton, Septime, verminderter Quint), melodische Ökonomie durch motivische Arbeit statt willkürlicher Füllnoten. |
+| **Diether de la Motte** (1981), **Thomas Daniel** – *Kontrapunkt* (1997) & **Johannes Menke** – *Kontrapunkt I: Renaissance* (2015) / *Kontrapunkt II: Barock* (2017) | Moderne deutschsprachige historische Satzlehre | 1) **Historische Klausellehre**: *Cantizans* (oft mit Synkopen-Vorhalt 7–6 oder 4–3 und Diskantklausel-Figur), *Tenorizans* (2–1), *Bassizans* (5–1), *Altizans* (5–5 / 2–3), sowie **Phrygische Klausel** (`b2–1` + `b7–1`). 2) **Echter Komplementärrhythmus**: Lückenloser Puls durch versetzte Aktivität (wenn Stimme A lange Werte/Synkopen hat, fließt Stimme B in kürzeren Werten). 3) **Querstand-Kontrolle** (*mi contra fa*). 4) **Modale Autentizität** (Ambitus, *Repercussa*, *Musica Ficta* / *Una nota super la*). |
+| **Peter Schubert** – *Modal Counterpoint, Renaissance Style* (2. Aufl. 2008) & **Julie Cumming** | Historische Improvisation & modulares Komponieren | **Unterscheidung harter vs. weicher Stilregeln**; **Kontrapunktische Module** (wiederverwendbare 2-stimmige Satzbausteine, *contrapunto fugato* / Kopf-Imitation), fließende Übergänge über den Taktstrich, Vermeidung künstlicher „Übungs-Monotonie“. |
 
-### 4.4 Kadenz-Leitton-Integrität auf Schlag 4 der Penultima (verhindert „verschwundenen Leitton“)
-- **Wo:** [`solver.js:1563`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L1563) (Stage-2-Penultima-Prüfung) und [`musicality.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/musicality.js).
-- **Problem:** Der Validator verlangt den Leitton in der Penultima auf *irgendeinem* Schlag. In [`counterpoint_piano(35).musicxml`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/counterpoint_piano(35).musicxml) (und `H6`) erklingt der Leitton `B3` im Tenor (SP3) nur auf Schlag 1 der Penultima und verschwindet danach — auf Schlag 4 erklingen drei `F`s ohne Leitton, und die eigentliche Klausel verpufft hörbar.
-- **Konkreter Fix:** In `musicality.js` (und parallel im Penultima-Scoring von `solver.js`): Wenn in der Penultima (`m === measures - 2`) auf **Schlag 4** (`step = (measures - 2) * 4 + 3`) keine Stimme den Leitton hält oder anschlägt (und direkt in die Tonika im Schlusstakt aufsteigt), eine klare weiche Strafe (**`+120`**) vergeben; wenn eine Ober-/Mittelstimme die klassische `7 → 1`-Klausel auf Schlag 4 → Takt-Ende ausführt, **`-30`** Bonus. (Bleibt weich, damit keine 0-RED-Lösung blockiert wird.)
+### 2.3 Psychoakustik, Musikpsychologie & Aktuelle Forschung (2000–2025)
 
-### 4.5 Warnung aus der Ablation: SP4-Vorhaltsbonus in `skeleton.js` NICHT aggressiv anheben!
-- **Befund (`exp4a` vs. `exp6`):** Das Verdoppeln des SP4-Vorhaltsbonus in `skeleton.js` (`-28 → -54`) schien musikalisch verlockend, führte aber auf **2 von 3 SP4-Fällen zu massiven Yellow-Regressionen** (`H4: Y=2 → Y=5`, `M2: Y=5 → Y=6`), weil der Beam harmonisch enge Sackgassen nur wegen eines zusätzlichen Vorhalts bevorzugte.
-- **Empfehlung:** Den SP4-Bonus in `skeleton.js` **unverändert bei `-28` lassen** und stattdessen nur Bug 3.4 (`beat3Nct` auf Vorhaltsvorbereitungen) beheben — das entfernt die *falsche* Bestrafung von SP4, ohne den Beam zu verzerren.
-
-### 4.6 Nuancierte Justierung der Auswahlhierarchie (`isBetterResult`)
-- **Wo:** [`app/src/solver/solver.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L30-L35).
-- **Befund:**
-  1. `greenCost * 24 + candMusic` (Kommentar sagt noch `* 14`, Code nutzt `* 24`!): Eine einzige harmlose `G58_FULL_TRIAD`-Notiz (`30 × 24 = 720 Pkt.`) oder ein einzelnes `G37_SIMILAR` (`18 × 24 = 432 Pkt.`) übertrumpft heute eine um **400–700 Punkte schönere Melodieführung** (z. B. `H1`: `G=2(53) Mus=2646` schlägt `G=3(77) Mus=1213` mit extrem besserem Stimmfluss!).
-  2. Zudem kann `candVal.yellowCost < bestVal.yellowCost` eine Lösung mit **gleicher Yellow-Anzahl** (`Y=2(460), G=6, Mus=1546`) gegenüber einer deutlich musikalischeren Lösung (`Y=2(690), G=1, Mus=612`) bevorzugen.
-- **Konkreter Fix (vorsichtig testen!):**
-  - `greenCost`-Multiplikator von `24` auf **`14–16`** zurückführen (entspricht dem ursprünglichen Kommentar und balanciert Green-Hinweise gegen echte Melodiequalität).
-  - `yellowCount` **nicht** aufweichen (Artinfuser-Treue bleibt Vorrang!), aber `greenCost * 14 + candMusic` gibt spürbar schönere Entscheidungen bei gleichem Yellow-Niveau.
+| Quelle / Forschungslinie | Zentrale empirische Erkenntnis | Direkte Ableitung für unseren Solver |
+| --- | --- | --- |
+| **David Huron** – *Tone and Voice* (2001) & *Voice Leading: The Science Behind a Musical Art* (MIT Press, 2016) | Leitet klassische Stimmführungsregeln aus 6 psychoakustischen Prinzipien der *Auditory Scene Analysis* ab: **Toneness, Temporal Continuity, Minimum Masking, Tonal Fusion, Pitch Proximity, Pitch Co-modulation**. Dazu: **Perzeptive Dominanz der Oberstimme**, **Asynchrone Onsets** gegen Stimm-Verschmelzung, **Lower-Interval Limit** (kritische Bandbreite in tiefen Lagen). | 1) **Registerabhängiges Minimum-Masking / Lower-Interval Limit**: Enge Intervalle (Terzen, erst recht Sekunden) im Bass/Tenor (`loPitch < C3 / MIDI 48`) massiv rauer als oben → registerabhängige Spacing-Kurve! 2) **Asynchrone Onsets**: Gleichzeitige Anschläge über alle Stimmen verschmelzen Stimmen perzeptiv → echte Onset-Asynchronitäts-Metrik! 3) **Höheres Melodik-Gewicht für den Sopran** (höchste perzeptive Salienz). |
+| **Paul von Hippel & David Huron** (2000) – *Why Do Skips Precede Reversals?* & **Eugene Narmour** (1990) *Implication-Realization* | *Post-Skip Reversal* ist statistisch primär ein Effekt von **Tessitura & Regression zur Mitte**: Sprünge *an den Rand* der Stimmlage verlangen dringend Gegenbewegung; Sprünge *zur Lagenmitte* hinein klingen auch ohne erzwungene Kehrtwende natürlich. **Melodic Arch (Huron 1996)**: Typischer asymmetrischer Bogen (Anstieg → Gipfel nach Mitte → ruhiger Abstieg). | **Tessitura-sensitive Sprung-Kompensation**: Sprünge weg von der Lagenmitte stärker auf Gegenbewegung belohnen/bestrafen als Sprünge zurück in die bequeme Mitte — verhindert unnötiges Zickzack! Dazu: **Tiefpunkt-Kontrolle** (v. a. im Bass). |
+| **Peter M. C. Harrison & Marcus T. Pearce** (2020, *Psychological Review*) – *Simultaneous Consonance in Music Perception and Composition* | Vertikale Wohlklang-Wahrnehmung ist ein Komposit aus **1) Rauigkeit (Roughness / kritische Bandbreite)**, **2) Harmonizität (Periodizität / virtueller Grundton)** und **3) kultureller Vertrautheit**. Ein und derselbe Dreiklang klingt je nach Voicing/Register psychoakustisch drastisch unterschiedlich! | **Schnelles Voicing-Qualitätsmodell** (O(1)-Lookup für Rauigkeit tiefer Intervalle + harmonische Klarheit von Grundstellung vs. enger Tieflage) verbessert den realen Höreindruck direkt in WebAudio & Notation. |
+| **Marcus T. Pearce** – *IDyOM* (*Information Dynamics of Music*, 2005/2018; Sauvé & Pearce) | Informationstheoretische Bewertung von Melodien über **Information Content (Überraschung)** und **Entropie (Unsicherheit)** entlang der **Wundt-Kurve (optimale Komplexität)**: Zu vorhersagbare Linien sind langweilig; zu unvorhersagbare Linien wirken chaotisch. | **Komplexitäts-Band (Anti-Langeweile & Anti-Hektik)**: Kontur-Entropie / Intervall-Diversität belohnen einen mittleren Bereich statt extrem starrer, über-vorsichtiger „Minimal-Kosten-Linien“. |
+| **Claire Arthur** (2021, *JNMR*) & **Light & Arthur** (2021, *Palestrina's 104 Masses*) | Korpusanalyse aller 104 Messen Palestrinas: **Note-Level vs. Pulse-Level** Stimmführung verhalten sich unterschiedlich; Stimmdichte (2v vs. 4v–5v) und Außen- vs. Innenstimmen steuern erlaubte Bewegungen systematisch. | **Zwei-Ebenen-Prüfung**: Neben dem Noten-Level auch die **Puls-Ebene (Beat 1 → Beat 1 / Beat 3)** auf versteckte Parallelen, starre Wiederholungen und Gerüstton-Fluss bewerten; Innenstimmen milder, Außenstimmen schärfer gewichten. |
+| **Daniel Harasim, Fabian C. Moss, Matthias Ramirez & Martin Rohrmeier** (2021, *Humanities & Social Sciences Comm.*) & **Christopher White & Ian Quinn** (2018, *Music Theory Spectrum*, YCAC) | Empirischer Nachweis, dass Renaissance-Polyphonie **4 statistisch distinkte modale Cluster** (nicht bloß Dur/Moll!) ausbildet und **nicht** wie Riemannsche Funktionsharmonik (T-S-D-T) funktioniert; **Finkensiep, Neuwirth & Rohrmeier** modellieren wiederkehrende kontrapunktische *Skip-Grams* / Schemata. | **Schluss mit der Einheits-Dur-Brille in Kirchentonarten!** Modale Akkord-Priors nach Modus differenzieren (`bVII` in Dorisch/Mixolydisch/Äolisch aufwerten, phrygisches Gefälle fördern, modale Gerüsttöne stärken). |
+| **Dmitri Tymoczko** – *A Geometry of Music* (2011) & *Tonality: An Owner's Manual* (2023) | Modelliert Stimmführung geometrisch über **Voice-Leading Efficiency (L1-Distanz)**, **nicht-kreuzende Räume** und das Prinzip **„Counterpoint leads Harmony“** (Terz- und Quintketten entstehen aus sparsamer Stimmführung). | **Sanfte Stimmführungs-Ökonomie (Common-Tone-Retention & kleine L1-Schritte)** in ruhigen Mittelstimmen (SP1/SP4) zwischen Taktwechseln → geschmeidigerer Gesamtklang ohne statische Langeweile. |
+| **CRIM-Projekt** (Freedman, Schubert, Cumming) & **Computational Counterpoint / Evaluation (2020–2025)** (Herremans & Sörensen *FuX/Optimuse*, Ebcioğlu *CHORAL*, Banar & Colton 2022 *Quality-Diversity*, Kader & Karmaker 2025) | 1) Reine Regel-Erfüllung reicht nicht für menschlich empfundene Musikalität. 2) **Prioritäts-Bänder** (Ebcioğlu) verhindern, dass kleine Stilregeln harte Regeln überstimmen. 3) **Quality-Diversity (QD)**: Besser mehrere stilistisch unterschiedliche, regelkonforme Top-Lösungen ausgeben statt nur ein starres Optimum. 4) **Hybrid/Neurosymbolisch**: Korpus-N-Gramm-Priors als weiche Tie-Breaker über exakter Regel-Engine. | 1) **Saubere Gewichtungs-Bänder** + Überprüfung von `GREEN_COST_WEIGHT = 14`. 2) **QD-Option** (Top-3 diverse 0-RED-Lösungen aus vorhandenem `validateTopK`). 3) Optional perspektivisch winzige, offline vorcomputierte **Korpus-Übergangstabelle** als sanfter Tie-Breaker. |
 
 ---
 
-## 5. Priorität 3 — Sucharchitektur & Performance (macht bessere Suche erst bezahlbar)
+## 3. Systematische Lücken- & Chancen-Analyse gegen unsere Codebase
 
-### 5.1 Stage-2-Hot-Path-Optimierung (`checkAndScoreMeasureCoupling` = 69,7 % CPU)
-- **Wo:** [`app/src/solver/solver.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L1219-L1620) und [`app/src/theory/intervals.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/theory/intervals.js).
-- **Messung (`exp5` & `exp5b`):**
-  - `checkAndScoreMeasureCoupling` wird ~294.000× pro 10 Skelette aufgerufen (**69,7 %** der gesamten Stage-2-Zeit).
-  - Durch 3 einfache, allokationsfreie Optimierungen erreichte `exp5b` bereits **`1,44×` Speedup** (`27,6 s → 19,1 s`):
-    1. **Flache `128×128`-Lookup-Tabelle** für `analyzeInterval(p1, p2)` (eliminiert Millionen Objekt-Allokationen pro Lauf).
-    2. **Vorab berechnete Bitmasken** `onsetMask` & `ctMask` direkt auf jedem Figure-Objekt in `figures.js` (statt wiederholter Beat-Lookups in der inneren Schleife).
-    3. **Verzögerte Kopie von `nextLastPerf`** (`lastPerf`-Map erst klonen, wenn alle harten RED-Checks bestanden sind — ~80 % der Aufrufe scheitern vorher!).
-    4. *(Zusatzpotenzial)* Modul-lokale wiederverwendete `pitchAt[5][4]`-Puffer statt pro Aufruf 5 neue Arrays zu allozieren.
-  - **Wichtig für 100 % Regelparität:** Keinen vereinfachten Florid-Florid-Vorab-Reject einbauen (der verursachte in `exp5b` auf H1/H5 kleine Abweichungen) — die Lookup-Tabelle + Bitmasken + verzögerte `lastPerf`-Kopie + Puffer-Wiederverwendung sind **100 % ergebnisidentisch**!
+### 3.0 Vorab: Vier sofort behebbare interne Reibungspunkte / Bugs im Bestand
+Bei der Codebase-Prüfung fielen vier konkrete Stellen auf, die den bestehenden Satz schon heute unnötig schwächen:
 
-### 5.2 2-Phasen-Screening über mehr Skelette (statt gleichmäßigem Budget)
-- **Wo:** [`app/src/solver/solver.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L200-L290) (Hauptschleife über `skeletons`).
-- **Idee & Messung (`exp4b` Part 1):** Nach Behebung des `isLast`-Kollapses (3.2) liefert Stage 1 problemlos 24–40 echt verschiedene Skelette. Statt 10 Skelette blind mit voller Beam-Breite (`beamWidth = 92`) zu rechnen:
-  - **Phase 1 (Fast Probe):** **24 diverse Skelette** mit schmalem Beam (`beamWidth = 24`, ~4× schneller pro Skelett) screenen.
-  - **Phase 2 (Deep Polish):** Nur die **Top 5–6 Skelette** aus Phase 1 mit voller Breite (`beamWidth = 110`, `validateTopK = 45`) ausrechnen.
-- **Gemessener Effekt auf 8 Hero-Fällen (`exp4b`):**
-  - Baseline (`10 × bw92`): `AvgY = 3.13 (879 Pkt.)`, Gesamtzeit **`80,0 s`**.
-  - 2-Phasen-Screening (`24 × bw24 → Top 5 × bw110`): **`AvgY = 2.75 (776 Pkt.)`**, Gesamtzeit **`65,3 s`** (**`1,22×` schneller UND auf 5/8 Fällen streng besser**, u. a. `H4: Y5→Y4`, `H5: Y2→Y1`, `H6: Y7→Y6`!).
-- **Ersatz für „SUPERGRÜNDLICH“:** Zusammen mit 5.1 (~1,44×) und 3.1–3.3 liefert `standard` in **derselben Zeit** bessere Ergebnisse als ein naives `supergründlich`. Ein optionaler `deep`/`gründlich+`-Modus wäre erst *auf dieser Basis* sinnvoll (`40 × bw28 → Top 8 × bw140` + bedingte Feedback-Runde 5.3).
-
-### 5.3 Bedingte, globale Feedback-Re-Skelettierung (Stage 2 → Stage 1) für harte Fälle
-- **Wo:** Neue optionale 2. Runde zwischen Stage 1 und Stage 2 in [`solver.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js) + kleiner optionaler Parameter `feedbackPenalty(m, chordId, voicePitches)` in [`skeleton.js`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js).
-- **Wann auslösen:** **Nur bedingt**, wenn Runde 1 noch `redCount > 0` oder `yellowCount >= 3` liefert (kostet bei leichten/sauberen Fällen **0 ms**!).
-- **Wie genau (wichtige Lehre aus `exp3` vs. `exp3b`!):**
-  - Aus den besten Stage-2-Ergebnissen von Runde 1 die **konkreten Verstoß-Takte `m`** (`Y26`, `Y25`, `Y43`, `Y63`, `Y17`, `Y59`, `Y57`, `Y31`) extrahieren.
-  - In Runde 2 **ausschließlich** die an diesen Verstoß-Takten beteiligten `(m, chord.id)` (`+320`) und `(m, vId, pitch)` (`+180`) in Stage 1 bestrafen — **KEINE pauschale Tabu-Strafe auf saubere Takte!** (In `exp3b` verschlechterte eine pauschale `+220`-Strafe auf allen Akkorden H3/H4/M2 massiv von `Y5→Y9`!)
-- **Gemessener Effekt (`exp3` Part 3A, gleiches Gesamtbudget `8+8` vs. `16 blind`):**
-  - Gesamt über 8 Hero-Fälle: `AvgY 3.13(851) → 2.88(794)`, `AvgG 4.75 → 4.38`, `AvgMus 1777 → 1711`.
-  - Auf dem härtesten Fall `H6 (A-Min A=CF)`: **`Y=7(1920) G=5 Mus=2009 → Y=5(1460) G=2 Mus=1480`** (**-2 Yellows, -3 Greens, -529 Mus**), **0 Regressionen** auf allen übrigen 7 Fällen.
+1. **5-Stimmen-Spacing-Bug (`app/src/solver/skeleton.js:1507`):**  
+   `b1Map` enthält nur `{ 0, 1, 2, 3 }` und vergisst Stimme `4` (Mezzosopran). In `choralSpacingCost` (`skeleton.js:1615–1622`) wird `undefined` nicht als `null` abgefangen → `gap = NaN`, sodass **S–M und M–A Abstandsprüfungen im 5-stimmigen Satz in Stage 1 komplett übersprungen werden**.
+2. **`3/4`-Takt SP4-Vorhalts-Tippfehler (`app/src/solver/solver.js:1987–1988`):**  
+   `const uIsSus = voiceRoles[uId] === 'sp4' && !uCT && k < 2;` nutzt fest `k < 2` statt `k < (qPerBar === 3 ? 1 : 2)` (im Gegensatz zu `solver.js:1690`). Im `3/4`-Takt wird Beat 2 einer SP4-Stimme dadurch fälschlich als laufender Vorhalt behandelt.
+3. **Gewichtungs-Diskrepanz bei `G32_CLIMAX.top` (`skeleton.js:1805`, `solver.js:1627` vs. `validator.js:1322`):**  
+   Im Validator ist ein wiederholter Sopran-Hochpunkt nur noch **GREEN** (`cost: 24`, effektiv `336`), aber Stage 1 und Stage 2 strafen ihn noch mit dem alten YELLOW-Gewicht **`+580`** ab (so hoch wie `Y25_LEAPS`/`Y26_BAR_LEAP`!). Dadurch opfert der Beam mitunter echte YELLOW-Vermeidungen oder eine bessere Melodielinie, nur um eine harmlose GREEN-Wiederholung zu vermeiden.
+4. **Die „GREEN-Klippe“ (`musicality.js:18`, `GREEN_COST_WEIGHT = 14`):**  
+   Ein einziges GREEN (`18..35 * 14 = 252..490` Punkte) überstimmt fast die gesamte `computeMusicalityPenalty`-Bewertung (`-6` bis `-44`). Eine einzelne `G11_EXTREME`-Grenzton-Berührung (`308` Pkt.) erzwingt u. U. eine eckige, blutleere Melodie mit schlechtem Spacing und ohne Vorhalte. Eine Kalibrierung (oder differenzierte GREEN-Gewichtung) ist zentral, damit feine Musikalitätsregeln im Ranking überhaupt „durchkommen“.
 
 ---
 
-## 6. Explizite Negativ-Liste — Was NICHT eingebaut werden sollte (empirisch widerlegt)
+### 3.1 Konkrete Regel- & Stil-Erweiterungen nach Priorität
 
-Diese Ideen klingen theoretisch vielversprechend, brachten aber in unseren sauberen Experimenten **nachweislich keinen Gewinn oder klare Verschlechterungen**:
+#### Kategorie I — Stilneutrale Qualitäts-Booster (100 % Artinfuser-kompatibel, höchster ROI, geringstes Risiko)
 
-1. **Reine Rückwärts-Suche (Stage 1 oder Stage 2 von hinten nach vorne, `exp1`):**
-   - Stage 1 rückwärts: nur `5/10` 0-RED, `AvgY 6.44(1722)` vs. vorwärts `3.40(927)`.
-   - Stage 2 rückwärts: nur `2/10` 0-RED, `AvgY 9.10(2603)` vs. vorwärts `3.40(927)`.
-   - Ursache: Zentrale Kontrapunktregeln (§25 Sprungausgleich danach, §32 Sequenz/Verlauf, §43, §11 Dauerzähler, SP4-Vorbereitung→Auflösung) sind asymmetrisch vorwärts gerichtet; rückwärts entstehen hohe Wartungskosten und doppelter Regelcode für negativen Nutzen.
-2. **Exaktes Backward-DP-Lookahead in Stage 1 (`exp1b`) oder Stage 2 (`exp1`):**
-   - Stage 1 mit exaktem `f = g + 0.7 · h_back`: **10/10 exakte Unentschieden (`0` Siege)**, sobald der `isLast`-Bug behoben ist. Bei 8–12 Takten und Beam 220–260 behält der Vorwärts-Beam die optimalen Kadenzpfade bereits ohne Lookahead.
-   - Stage 2 mit Rückwärts-DP: `0/10` Siege (`AvgY 3.50` vs. `3.40`).
-3. **Naiver „SUPERGRÜNDLICH“-Modus (einfach `beamWidth` / `maxSkeletons` verdoppeln/verdreifachen, `exp2`):**
-   - Auf **5/5 Hero-Fällen (H1–H5)**: `0/5` Siege gegenüber `thorough` bei 1,5–2× Laufzeit (`12–41 s`); auf **4/5 Fällen (H2–H5)** sogar bit-identisch zu `fast` (`5–8 s`)! Ohne die Fixes aus Abschnitt 3 verpufft mehr Budget fast vollständig.
-4. **Lokale 1- bis 2-Takt-Umharmonisierung / Joint-All-Voices-Surgery in Stage 3 (`exp3` & `exp3b`):**
-   - Selbst mit vollständig gekoppeltem 2-Takt-Mini-Beam inkl. SP4-Ketten und allen Stimmen: 71 valide 0-RED-Alternativen gefunden, aber **`0/8` Verbesserungen**. Starre Nachbartakte (`mA-1`, `mB+1`) machen lokale Harmoniewechsel fast immer schlechter als Stage 1s globalen Beam. (Auch der bestehende Step 1c in [`solver.js:2313-2438`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L2313-L2438) ist deshalb sehr begrenzt wirksam — lieber die globale Feedback-Runde 5.3 nutzen.)
-5. **Zwei-Harmonie-Penultima (§57, z. B. `ii6 → V` im vorletzten Takt, `exp4a`):**
-   - Verbesserte **`0/10` Fällen** für SP1–SP4 (für SP5 kann es später separat sinnvoll sein, für SP1–4 nicht).
-6. **SP2-Kadenzvorhalt (§17) als Stage-3-Nachbearbeitung (`exp4b` Part 2):**
-   - **`0/8` Verbesserungen** (zu eng an die bestehende Harmonie/Stimmführung gekoppelt).
-7. **3-Takt-Einzelstimmen-DP-LNS & gekoppeltes 2-Takt-Zweistimmen-LNS bei fixem Skelett (`exp4b` Part 2):**
-   - Gekoppeltes 2-Takt-LNS: **`0/8` Verbesserungen**.
-   - 3-Takt-Einzelstimmen-DP: nur **`1/8` marginale Verbesserung** (`H7: G6→G5, Mus 2886→2854`) bei deutlichem Mehraufwand. Der echte Hebel in Stage 3 ist schlicht das Beheben des **`pMid`-Bugs (3.1)**, nicht noch tiefere lokale Fenster!
+| # | Regel / Stilprinzip | Herkunft | Was heute fehlt | Konkreter Nutzen für den Satz |
+| --- | --- | --- | --- | --- |
+| **I.1** | **Psychoakustisches *Lower Interval Limit* & *Minimum Masking*** | Huron (2001/2016), Harrison & Pearce (2020), Zarlino, Bellermann | `choralSpacingCost` prüft nur `Tenor-Bass <= 2` (nur Stage 1!) und `upper > 12`. Keine Strafe für tiefe Terzen (`< C3`) oder enge Bass-Cluster auf allen Schlägen. | Sofort transparenterer, weniger „matschiger“ Klang im Bass/Tenor-Fundament (besonders hörbar im WebAudio-Synth und bei 4–5 Stimmen). |
+| **I.2** | **Jeppesens Viertelnoten- & Hochtongesetz** (*Sprunggesetz* & metrisches *Hochtongesetz*) | Jeppesen (1930), Daniel (1997), Schubert (2008) | Keine Strafe für Aufwärtssprünge aus betonten Viertelnoten (Beat 1/3) oder Schritt+Sprung aufwärts in Vierteln; Hochpunkt-Prüfung (`musicality.js:249–255`) ignoriert Dauer und metrische Position des Gipfeltons. | SP3- und SP5-Linien klingen spürbar gesanglicher, „palestrinahafter“ und weniger kantig/instrumentell. |
+| **I.3** | **SP5 Anti-„Dead-Stop“ & Rhythmischer Fluss** | Jeppesen (1930), Gauldin (1995), Schubert (2008) | `musicality.js:202–211` bestraft nur ungebundene lange Note am Taktende mit winzigen `+14`. Kein Schutz gegen abruptes Stehenbleiben nach Viertelketten auf Beat 1 (`Q Q Q Q \| H ...` ungebunden). | 5. Gattung fließt organisch über Taktstriche hinweg statt „taktweise zu ruckeln“. |
+| **I.4** | **Echter Onset-Komplementärrhythmus** (statt bloßer Notenzählung) | Huron (2001/2016 *Asynchronous Onsets*), Zarlino, Daniel, Menke, Artinfuser §23B | `musicality.js:428–439` vergleicht nur die *Anzahl* der Noten pro Takt (`-6`, Cap `-24`), nicht die **tatsächlichen Onset-Zeitpunkte**! Artinfuser §23B fehlt im Validator komplett. | Deutlich hörbarere Stimmen-Unabhängigkeit bei ≥ 3 Stimmen (besonders in SP5, gemischten Gattungen und `fixedMelody`). |
+| **I.5** | **Modale Harmonie-Differenzierung** (statt Einheits-Dur/Moll) | Zarlino, Pontio, Menke, Schubert, Harasim/Moss/Rohrmeier (2021), White & Quinn (2018) | `skeleton.js:263` & `musicality.js:58` bestrafen `VII` im Inneren pauschal (`+48`/`+32`), obwohl `bVII` in Dorisch, Mixolydisch und Äolisch ein Kernklang ist! `V→IV` wird auch modal abgestraft; phrygische Farbtöne/Klauseln werden nicht belohnt. | Kirchentonarten klingen endlich *echt modal* (dorisch, phrygisch, mixolydisch, äolisch) statt wie „kaputtes Dur/Moll“. |
+| **I.6** | **Klangfülle: 2v-Imperfekt-Anteil, Verdopplungshierarchie & Bass-Sextakkord-Balance** | Zarlino, Fux, Bellermann, Salzer & Schachter, Kennan | Kein Soft-Bonus für 3/6 vs. hohle 5/8 im 2v-Inneren; keine Verdopplungs-Präferenz (Grundton > Quinte > Terz; keine Dur-Terz-Verdopplung in Außenstimmen; `ii6`-Bassterz bevorzugen); kein Zielkorridor für Bass-Sextakkord-Anteil (~25–35 %). | Vollere, klangschönere 2-Stimmen-Sätze, sattere 4-/5-Stimmen-Akkorde und flüssigere, weniger „hüpfende“ Basslinien. |
+| **I.7** | **Diatonischer Querstand (*Mi contra Fa*) als Soft-Hinweis** | Morley (1597), Zarlino, Jeppesen, Schenker, Daniel | `R36_CHROM_RED`/`Y35_MEL_MINOR` prüfen nur chromatische VI/VII in `melodic_minor`, aber keinen direkten unverbundenen `F ↔ H`-Querstand zwischen Außenstimmen über den Taktstrich. | Verhindert raue, stilfremde „Tritonus-Reibungen über Eck“ in Dur und den Kirchentonarten. |
+
+#### Kategorie II — Struktur-, Kontur- & Satztechnik-Verfeinerung (Mittlerer Aufwand, hoher Mehrwert)
+
+| # | Regel / Stilprinzip | Herkunft | Was heute fehlt | Konkreter Nutzen für den Satz |
+| --- | --- | --- | --- | --- |
+| **II.1** | **Gerüstton- / Pulse-Level-Kontrolle (*Linear Progressions* & Beat-1-Parallelen)** | Schenker (1910/22), Salzer & Schachter (1969/89), Light & Arthur (2021) | §43 erfasst nur Parallelen mit `< 1 Takt` Abstand; versteckte P5/P8 auf aufeinanderfolgenden Takt-Einsen (genau 1 Takt Abstand) oder zielloses Umkreisen desselben Gerüsttons in SP3/SP5 bleiben unbemerkt. | Stark spürbare Steigerung der großräumigen Linienführung („Fließender Gesang“ statt lokal korrektem Geflimmer). |
+| **II.2** | **Tessitura-sensitive Sprung-Kompensation + Bass-Tiefpunkt + Sopran-Salienz** | von Hippel & Huron (2000), Huron (2016), Narmour | Sprünge zur Mitte vs. zum Rand werden gleich behandelt; kein Tiefpunkt-Bogen für den Bass; Melodik-Gewichte skalieren noch kaum nach Außenstimmen-Salienz (Sopran vs. Alt/Tenor). | Weniger künstliches Zickzack, ausdrucksstärkerer Sopran, markanter geformte Basslinien. |
+| **II.3** | ***Varietas* & Kontur-Entropie (Anti-Kontur-Klonen & Wundt-Komplexitätsband)** | Tinctoris (1477), Zarlino, Pearce (*IDyOM*, 2018) | Bisher nur exakte Pitch-Klone (`curr.every(...)`), keine transponierten Kontur-Klone (gleiche Intervall-Richtungsfolge in 3+ Takten) und kein Schutz gegen extrem monotone „Nur-Sekunden-Linien“ niedriger Entropie. | Lebendigere, abwechslungsreichere Stimmen ohne mechanische Wiederholungsmuster. |
+| **II.4** | **Sanfte Voice-Leading-Effizienz (Common-Tone-Retention in Mittelstimmen)** | Tymoczko (2011/2023), Salzer & Schachter | Keine gezielte Belohnung ruhiger gemeinsamer Töne / minimaler L1-Bewegung in SP1/SP4-Innenstimmen über Harmonie-Wechsel. | Ruhigeres, „geerdeteres“ harmonisches Bett, vor dem sich die bewegten Außenstimmen klar abheben. |
+| **II.5** | **Historische Klausel-Veredelung (Synkopen-Diskantklausel & Phrygische Klausel)** | Daniel (1997), Menke (2015), Zarlino, CRIM | Nur `cadenceLeadingToneCost` (`-30`); kein spezieller Bonus für idiomatische Diskantklauseln (4–3/7–6-Vorhalt → Leitton → Finalis in SP4/SP5) oder authentische phrygische Klauseln (`b2→1` + `b7→1`). | Schlüsse klingen authentisch musikalisch statt nur „irgendwie korrekt auf I gelandet“. |
+| **II.6** | **Fehlende Artinfuser-Feinheiten nachziehen** | `Artinfuser_Counterpoint_rules.md` (§§23B, 43, 50, 63, 68) | 5-Stimmen-Lockerungen (§43/§50), SP5 §23B-Prüfung, §68 schrittweiser DNT-Anschluss (Soft), §63 punktierte Halbe-Synkope (`[6, 2] tieIn` in `floridRhythm.js`). | Schließt verbleibende Artinfuser-Lücken, besonders im 5-stimmigen und floriden Satz. |
+
+#### Kategorie III — Stil-Profile, *Musica Ficta*, Quality-Diversity & Daten-Priors (Design-Entscheidung nötig!)
+
+| # | Konzept | Herkunft | Beschreibung & Potenzial |
+| --- | --- | --- | --- |
+| **III.1** | **Umschaltbare Stil-Profile** (*Artinfuser Klassisch* / *Palestrina 16. Jh.* / *Barock 18. Jh.*) | Jeppesen/Daniel/Menke vs. Kennan/Gauldin vs. Artinfuser | Löst Stil-Widersprüche sauber auf (z. B. Arpeggien/Compound Melody im Barock erlaubt, bei Palestrina bestraft; funktionale Quintfall-Harmonik im Barock gestärkt, bei Palestrina modal gelöst). Basiert sauber auf `ruleProfile.js` + neuem `stylePreset`-Objekt für `musicality.js`/`skeleton.js`/`figures.js`. |
+| **III.2** | **Optionale *Musica Ficta* in Kirchentonarten** (Subsemitonium & Picardische Terz) | Zarlino, Jeppesen, Schubert, Menke | Erlaubt historische Kadenz-Leittöne (`C#→D` in Dorisch, `F#→G` in Mixolydisch, `G#→A` in Äolisch) sowie optional große Terz im Schlussakkord. **Achtung:** erfordert Anpassung in `key.js`, `validator.js` und UI-Toggle, da Artinfuser §4/§27 strikt diatonisch ist! |
+| **III.3** | **Quality-Diversity (Top-3 stilistisch verschiedene 0-RED-Vorschläge)** | Banar & Colton (2022), Herremans & Sörensen | Der Solver evaluiert bereits `validateTopK` (25–60) vollständige Kandidaten! Durch minimale Diversitäts-Selektion (nach Harmonie-Sequenz, Vorhaltsdichte, Kontur-Distanz) kann man ohne signifikante Mehrzeit 3 wirklich unterschiedliche Top-Lösungen zur Wahl anbieten. |
+| **III.4** | **Leichtgewichtiger Korpus-N-Gramm-Prior (Palestrina / Bach)** | Pearce (*IDyOM*), Finkensiep/Rohrmeier, Herremans | Eine winzige, statisch vorcomputierte Intervall-3-Gramm- / Rhythmus-2-Gramm-Log-Wahrscheinlichkeitstabelle (< 15 KB JSON, 0 ms Trainingszeit, 100 % offline) als feiner Soft-Tie-Breaker (`±15–25` Punkte) in `musicality.js`. |
+
+#### Kategorie IV — Langfristige Architektur-Projekte (bewusst von schnellen Qualitäts-Updates trennen)
+- **Kopf-Imitation / *Contrapunto fugato*** (Zarlino, Schubert, Cumming): Widerspricht Artinfuser §15; sprengt zudem die aktuelle Stage-1→Stage-2-Trennung (erfordert motivisches Seeding + rückgekoppelte Harmonieplanung).
+- **Phrasen-Innenpausen** (Swindale, Menke, Zarlino): Widerspricht `R17_RHYTHM` (RED); benötigt Phrasen-Segmentierung und modifizierte Validator-Regeln für freien Satz.
+- **Temporäre Modulation (§60)** & **weitere Taktarten (`2/2`, `3/2`, `6/4`, `2/4`)**: Erfordert dynamisches `keyCtx` pro Takt bzw. Generalisierung aller `qPerBar === 3`-Verzweigungen.
 
 ---
 
-## 7. Empfohlene Umsetzungsreihenfolge (Minimal-invasiv, maximaler Nutzen)
+## 4. Konflikt- & Risikoanalyse: Wo könnte es im bisherigen Satz knallen — und wie vermeiden wir das?
 
-1. **Welle 1 — Sofort-Fixes (kleiner Diff, höchster ROI, 0 Architekturrisiko):**
-   - `3.1` `pMid`-Loop-Fix ([`solver.js:2255-2282`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L2255-L2282))
-   - `3.2` `isLast`-Beam-Kollaps fixen ([`skeleton.js:185-186`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js#L185-L186), [`L1677`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js#L1677))
-   - `3.3` Stage-2-Endvalidierung `beam.slice(0, 45)` ([`solver.js:740`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L740))
-   - `3.4` SP4-Vorbereitung auf Schlag 3 nicht als NCT zählen ([`musicality.js:239-240,265-266`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/musicality.js#L239-L240))
-   - `3.5` 2v/3v-Spacing-Bug (`(u===0&&l===1)||(u===1&&l===2)`) an allen 4 Stellen
-   - `3.6` §57B/C (`bVII→III`, `ii°→III`) in [`skeleton.js:303-310`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/skeleton.js#L303-L310)
-2. **Welle 2 — Musikalische Palestrina/Fux-Qualität:**
-   - `4.1` Klimax-Bogen & Stimmstaffelung (`musicality.js`)
-   - `4.2` Anti-Wackler + SP3-Downbeat-Spannweite `3..7` (`skeleton.js:597-600`, `figures.js`, `solver.js`)
-   - `4.3` Dualer §18-SP3-Einsatz (`rQ Q Q Q` + `rQ rQ rQ Q` in Takt 0 von `figures.js`)
-   - `4.4` Kadenz-Leitton auf Schlag 4 der Penultima (`solver.js`, `musicality.js`)
-   - `4.6` `greenCost * 14` statt `* 24` in `isBetterResult` ([`solver.js:34`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/app/src/solver/solver.js#L34))
-3. **Welle 3 — Speedup & Tiefensuche (macht `standard` schneller & `thorough` erst wirklich tief):**
-   - `5.1` Stage-2-Hot-Path-Optimierung (Lookup-Tabelle, `onsetMask`/`ctMask`, verzögertes `lastPerf`-Klonen)
-   - `5.2` 2-Phasen-Screening (`24 × bw24 → Top 5–6 × bw110`)
-   - `5.3` Bedingte globale Feedback-Re-Skelettierung (Stage 2 → Stage 1) bei `yellowCount >= 3`
+Neue Kontrapunktregeln klingen auf dem Papier oft großartig, können aber in einem mehrstufigen Beam-Solver schnell **unerwartete Regressionen** auslösen. Hier sind die **7 zentralen Konfliktfelder** und ihre konkreten Schutzmaßnahmen:
 
-> **Verifikation bei Umsetzung (gemäß [`AGENTS.md`](file:///c:/Users/Stephan/Desktop/kontrapunkt/neuer%20spezies%203%20solver/AGENTS.md)):** Nach jeder Welle `npm test`, `npm run test:rules`, `npm run benchmark` (110 Fälle) **und** die komplette `PRESET_CANTUS_FIRMI`-Matrix laufen lassen, bevor `npm run bundle` ausgeführt wird.
+### Konflikt 1: Feasibility-Kollaps & RED/YELLOW-Inflation
+- **Risiko:** Wenn neue Stilregeln (z. B. Jeppesens Viertel-Sprunggesetz, Lower-Interval-Limit, Anti-Dead-Stop, diatonischer Querstand) als harte Filter (`return null` / `rejectOrPen`) in `figures.js`, `skeleton.js` oder `solver.js` eingebaut werden, verhungern enge Besetzungen (4–5 Stimmen, Phrygisch, enger CF-Umfang, `fixedMelody`) → der Solver fällt in `expanded` oder `best_effort` ab, oder die 0-RED-Rate im 110-Fälle-Benchmark bricht ein.
+- **Schutzmaßnahme:**
+  - **Goldene Regel (verankert in `AGENTS.md`):** Alle neuen Stilregeln außerhalb von Artinfuser-RED sind **ausschließlich weiche Kosten (Soft Penalties / Boni)** — niemals RED und niemals harter Reject im `expanded`-Tier (`allowSoftFallback = true`).
+  - Selbst im `strict`-Tier werden Stilregeln nur als Kosten addiert, niemals als Ausschlusskriterium in `figures.js` oder `skeleton.js`.
+
+### Konflikt 2: Gewichtungs-Kollision („Scoring-Schatten“ & YELLOW-Verdrängung)
+- **Risiko (zwei entgegengesetzte Fehler):**
+  1. *Zu schwach in `musicality.js`:* Durch `GREEN_COST_WEIGHT = 14` wiegt ein einziges GREEN `252–490` Punkte. Ein neuer Stil-Score von `+15` wird komplett überschattet und bleibt wirkungslos.
+  2. *Zu stark in Stage 1 / Stage 2:* Im Beam (`skeleton.js`, `solver.js`) kosten echte YELLOW-Vermeidungen `~420–680` Punkte. Summieren sich neue Stil-Strafen (z. B. `Lower-Interval + Jeppesen + Querstand + Verdopplung`) im selben Takt auf `> 400`, verdrängen sie im Beam echte Artinfuser-YELLOW-freie Pfade → **mehr YELLOWs im Benchmark!**
+- **Schutzmaßnahme — Verbindliches 4-Bänder-Gewichtsbudget (nach Ebcioğlu):**
+
+| Band | Bedeutung | Gewicht in Stage 1 / Stage 2 | Gewicht in `musicality.js` |
+| --- | --- | --- | --- |
+| **Band 1** | Artinfuser RED | `10000` (oder Reject) | Priority 1 (`redCount`) |
+| **Band 2** | Artinfuser YELLOW | `420–680` | Priority 2 (`yellowCost`) |
+| **Band 3** | Starke klangliche/vokale Stilregeln (Lower-Interval Bass-Terz, Jeppesen-Viertel-Aufwärtssprung, SP5 Dead-Stop, Beat-1-Gerüst-Parallele) | **`30–95`** (Einzel-Cap!), pro Takt gedeckelt auf max. `~160` | **`35–110`** |
+| **Band 4** | Feine musikalische Nuancen (2v-Imperfekt-Anteil, Verdopplung, L1-Mittelstimmen-Ruhe, modale Farbe, Varietas, Klausel-Bonus) | **`6–28`** | **`8–35`** |
+
+- **Zusätzlich:** `GREEN_COST_WEIGHT = 14` (`musicality.js:18`) evaluieren (z. B. Absenkung auf `6–8` oder getrennte Gewichte für echte strukturelle GREENs wie `G50_CROSSING`/`G58_FULL_TRIAD` vs. kosmetische GREENs wie `G11_EXTREME`/`G25_TWO_THIRDS`), damit gute Gesamtlinien nicht wegen eines einzelnen Randtons verworfen werden.
+
+### Konflikt 3: Stage-1 / Stage-2 / Post-Scoring-Fehlausrichtung (*Beam Starvation*)
+- **Risiko:** Eine neue Belohnung nur in `musicality.js` (z. B. modale `bVII`-Akkorde oder bessere Bass-Sextakkord-Balance oder Jeppesen-Viertelkontur) läuft ins Leere, wenn Stage 1 (`skeleton.js`) `bVII` vorher mit `+48` wegprunt oder `figures.js:selectBalancedFigures` (Cap `22 + 22`) die jeppesen-sauberen Figuren schon vor Stage 2 wegwirft!
+- **Schutzmaßnahme:** Jede neue Regel nach dem **Pipeline-Alignment-Prinzip** einbauen:
+  - *Harmonie-/Bass-Regeln* (Modalität, Bass-Sextakkord-Anteil, Verdopplung, Lower-Interval auf Beat 1): **Stage 1 (`skeleton.js`) + `musicality.js`** gemeinsam aktualisieren.
+  - *Viertel-/Kontur-Regeln* (Jeppesen-Sprunggesetz, Schritt-vor-Sprung): **Stage 2a (`figures.js`) + Stage 2b (`solver.js`) + `musicality.js`** (und `speciesFive.js:motionCost`).
+  - *Globale/Langstrecken-Regeln* (Gerüstton-Bogen, Kontur-Entropie, Tiefpunkt, echte Onset-Komplementarität): Primär **`musicality.js`** (steuert `validateTopK`-Wahl + Stage 3 `polishWithLNS` + `repairScore` + `speciesFive.js`), ggf. mit leichtem lokalen Proxy in Stage 2.
+  - `pruneSkeletonBeam` (Harmonie-Präfix-Diversität) und `pruneFloridBeam` (`deferred backfill`) unangetastet lassen!
+
+### Konflikt 4: Widersprüche zwischen historischen Stilen
+- **Risiko:**
+  - *Funktionsharmonik (Dur/Moll) vs. Modalität:* `V→IV` und `bVII` sind in Dur schwach, in Mixolydisch/Dorisch/Äolisch aber stilprägend.
+  - *Palestrina vs. Bach:* Dreiklangsbrechungen (zwei Terzen in gleicher Richtung) sind bei Jeppesen unvokal, bei Bach (*Compound Melody*) idiomatisch.
+  - *Musica Ficta vs. Artinfuser §4/§27:* Erhöhte Leittöne in Kirchentonarten erzeugen ohne Validator-Anpassung sofort `R27_MEL_INT` (RED!).
+  - *L1-Stimmführungs-Ökonomie (Tymoczko) vs. Stagnation (`Y32_MELODY.stagnation`) & Ambitus:* Zu viel Liegenbleiben erzeugt tote, monotone Linien.
+- **Schutzmaßnahme:**
+  - Harmonie-Regeln strikt nach `keyCtx.isAncient` und `keyCtx.mode` verzweigen (z. B. `dorian`, `phrygian`, `mixolydian`, `aeolian`, `lydian` vs. `major`/`melodic_minor`).
+  - L1-Effizienz / Common-Tone-Bonus **nur für ruhige Innenstimmen** (Alt, Tenor, Mezzo in SP1/SP4) und **gedeckelt**, niemals wenn die Stimme bereits Stagnations-Nähe erreicht (`span < 5` oder 4+ Noten in ≤ 3 Halbtönen).
+  - *Musica Ficta* und stil-spezifische Gegensätze (Palestrina vs. Barock) niemals stillschweigend vermischen, sondern nur über explizite Profil-/Modus-Schalter aktivieren.
+
+### Konflikt 5: Über-Optimierung auf CF-Sätze zulasten von `fixedMelody` & kurzen Stücken
+- **Risiko:** Globale Regeln wie „eindeutiger Hochpunkt in `[0.35..0.85]`“, „keine Takt-Kontur-Wiederholung“, „starke *Varietas*“ oder „Binnenkadenz“ schaden bei kurzen 4–6-taktigen Sätzen oder bei periodischen Melodien (`fixedMelody`, z. B. Weihnachtslieder mit A–A–B-Struktur, wo wiederkehrende Begleitfiguren sogar erwünscht sein können!).
+- **Schutzmaßnahme:**
+  - Längen-Guards: Globale Kontur-/Entropie-/Tiefpunkt-Regeln erst ab `measures >= 6` (Binnenkadenzen erst ab `measures >= 10`).
+  - Kontext-Guard: `hasFixedMelody = activeVoiceIds.some(id => voices[id].role === 'melody')` — dort Anti-Kontur-Klonen und strenge Hochpunkt-Fenster sanfter gewichten (`0.5×`).
+
+### Konflikt 6: Species-5-Lokalminima bei gekoppeltem Komplementärrhythmus
+- **Risiko:** `speciesFive.js` (`searchRhythms`, `polishVoiceLeading`) verändert immer nur **eine SP5-Stimme in einem Takt** auf einmal. Wenn man gleichzeitige Onsets oder §23B zu hart bestraft, können sich zwei SP5-Stimmen gegenseitig blockieren.
+- **Schutzmaßnahme:**
+  - Onset-Komplementarität als **glatten, kontinuierlichen Score** formulieren (Anteil der Schläge mit genau 1–2 Onsets statt binärer Strafe für „alle gleichzeitig“), sodass bereits der Einzelstimmen-Wechsel den Score monoton verbessert.
+  - Zusätzlich in `speciesFive.js` die bestehende `repairYellowsInSpeciesFive`-Infrastruktur (die bereits 2-Stimmen-Paarzüge kann) optional um 1–2 gekoppelte Takt-Rhythmus-Swaps ergänzen, falls §23B aktiv verletzt bleibt.
+
+### Konflikt 7: Rechenzeit-Explosion in inneren Beam-Schleifen & LNS-Budget-Verlust
+- **Risiko:** `skeleton.js` (bis 24 000 Expansionen), `solver.js` (tight `cap = 6–15` bei 3–5 Stimmen) und `polishWithLNS` (feste Wall-Clock-Deadlines: 850–4200 ms) reagieren empfindlich auf teure Schleifen. Jede zusätzliche Millisekunde in Stage 1/2 stiehlt Stage 3 wertvolle LNS-Polier-Iterationen!
+- **Schutzmaßnahme:**
+  - **O(1)-Lookup statt Physik-Formel:** Psychoakustisches *Lower-Interval Limit* als kleine, vorcomputierte Funktion über `(loPitch, rawDist)` (keine Oberton-Summen!).
+  - **Billige lokale Checks im Inner-Loop, globale Checks nur in `musicality.js`** (nur 25–60 Aufrufe pro Solve + LNS-Deltas).
+  - Laufzeit im `benchmark-suite.mjs` mitmessen (Akzeptanzgrenze: max. +10–15 % Laufzeit bei `standard`/`thorough`).
+
+---
+
+## 5. Konkrete Vorbereitung für den nächsten Agenten (Umsetzungs-Blueprint)
+
+Dieser Abschnitt dient direkt als technischer Leitfaden für die spätere Implementierung, sodass der nächste Agent sofort gezielt starten kann, ohne die Codebase neu durchforsten zu müssen.
+
+### 5.1 Empfohlene Phasen-Reihenfolge (nach Kosten/Nutzen/Risiko)
+
+#### Phase 0 — Hygiene, Bugfixes & Mess-Baseline (Aufwand: klein, Risiko: minimal)
+1. **Baseline-Snapshot erfassen** (vor jeder Codeänderung):
+   - `npm run test:presets`
+   - `npm run benchmark` (110 Fälle: 0-RED-Rate, Ø YELLOW, Ø GREEN, Ø Musicality, Gesamtlaufzeit)
+   - `npm run quality` (Hero-Cases & Matrix)
+   - `node tests/species-five-matrix.mjs` & `node tests/fixed-melody-matrix.mjs`
+2. **Drei lokale Bugs / Inkonsistenzen beheben:**
+   - `app/src/solver/skeleton.js:1507`: `b1Map` dynamisch über `activeVoiceIds` bauen (damit Voice `4` Mezzo-Soprano enthalten ist!) und in `choralSpacingCost` (`L1615`) `pU == null || pL == null` prüfen.
+   - `app/src/solver/solver.js:1987–1988`: `k < 2` ersetzen durch `k < (qPerBar === 3 ? 1 : 2)`.
+   - `app/src/solver/skeleton.js:1805` & `app/src/solver/solver.js:1627`: Climax-Wiederholungsstrafe für Top-Voice prüfen (`+580` → z. B. `+280..340`, passend zur GREEN-Klassifikation `G32_CLIMAX.top`), damit im Beam keine echten YELLOWs mehr für einen GREEN-Hochpunkt geopfert werden.
+3. **Neue objektive Mess-Metriken in `app/tests/quality-loop.mjs` (`analyzeMusicalDiagnostics`) ergänzen** (rein lesend/diagnostisch, ändert noch kein Solver-Verhalten!):
+   - `lowRegisterMaskingCount` (Intervalle unterhalb des Lower-Interval Limits, z. B. Terz unter `C3`, Quarte/Quinte unter `G2`)
+   - `jeppesenQuarterUpLeaps` (Aufwärtssprünge ≥ 3 Halbtöne aus betonten Vierteln; Schritt+Aufwärtssprung in Vierteln)
+   - `climaxOnWeakShortNote` (Globaler Hochpunkt einer Stimme auf unbetonter Viertel/Achtel)
+   - `sp5DeadStops` (SP5-Übergang `≥ 2 Viertel → ungebundene Halbe/Ganze` im Satzinneren)
+   - `onsetAsynchronyScore` (Anteil der Schläge in ≥ 3v mit gestaffelten statt synchronen Onsets)
+   - `pulseLevelParallels` (Beat-1 → Beat-1 perfekte Parallelen über genau 1 Takt)
+   - `imperfectConsonanceRatio2v` (Anteil Terzen/Sexten im Inneren von 2v-Sätzen)
+   - `contourCloneCount` (identische 4-Noten-Richtungs-/Intervallkontur über ≥ 3 Takte)
+
+#### Phase 1 — Stilneutrale Klang-, Melodik- & Rhythmus-Upgrades (Kernpaket, höchster ROI)
+
+Jedes Unterpaket einzeln implementieren, gegen die Baseline aus Phase 0 messen und nur behalten, wenn 0-RED-Rate stabil (oder besser), YELLOWs nicht steigen und die neuen Diagnostik-Metriken + Stichproben-Partituren klar besser werden!
+
+##### Paket 1A: Psychoakustisches *Lower Interval Limit* (Huron / Harrison & Pearce)
+- **Ziel-Dateien:**
+  - Neu: kleine reine Hilfsfunktion `lowerIntervalMaskingCost(loPitch, hiPitch, isStrongBeat)` in `app/src/solver/texture.js` (zentral wiederverwendbar!).
+  - Einbinden in: `app/src/solver/skeleton.js` (`choralSpacingCost`, `L1606–1626`), `app/src/solver/solver.js` (`checkAndScoreMeasureCoupling`, `L1860–1940`), `app/src/solver/musicality.js` (`L305–385`), `app/src/solver/fixedMelody.js` (`scoreEvent`, `L433–549`).
+- **Konkrete O(1)-Faustformel (abgeleitet aus Plomp & Levelt / Huron 2001 / Standard Lower-Interval-Limit-Tabelle):**
+  - `dist = hiPitch - loPitch` (Halbtöne):
+    - **Kleine/große Terz (`dist = 3` oder `4`)**: unterhalb `E3 (52)` leicht rau (`loPitch < 52`: `+10`), unterhalb `C3 (48)`: `+35`, unterhalb `A2 (45)`: `+65` (auf Beat 1: `1.3×`).
+    - **Quarte (`dist = 5`, in Oberstimmen/Vorhalt) & Tritonus (`6`)**: unterhalb `A2 (45)`: `+28`, unterhalb `F2 (41)`: `+50`.
+    - **Quinte (`dist = 7`)**: unterhalb `G2 (43)`: `+18` (nur sehr tiefes Bass-Brummen, moderat!).
+    - **Große Sekunde (`dist = 2`, z. B. Vorhalt/Durchgang)**: unterhalb `G3 (55)`: `+22`, unterhalb `C3 (48)`: `+55`.
+    - *(Kleine Sekunde `dist = 1` ist bereits stark bestraft — nur bei `loPitch < 52` leicht verstärken.)*
+- **Konflikt-Check:** Nur Soft-Kosten (Band 3, max. `~65–85`), nie Reject! Bei tiefem Bass-CF (`F2`) kann der Tenor sauber eine Quinte/Sexte/Oktave darüber liegen, ohne in `expanded` gedrängt zu werden.
+
+##### Paket 1B: Jeppesens Viertelnoten- & Hochtongesetz
+- **Ziel-Dateien:**
+  - `app/src/solver/figures.js` (`scoreQuarterContour`, `L724–837`)
+  - `app/src/solver/speciesFive.js` (`motionCost`, `L653–695`)
+  - `app/src/solver/musicality.js` (`L120–158` und Climax-Block `L235–256`)
+- **Konkrete Regeln (Band 3, `25–75` Punkte):**
+  1. **Aufwärtssprung aus betonter Viertelnote** (Beat 1 oder Beat 3 in `4/4`, Beat 1 in `3/4`, `dur === quarter`, `move >= 3` Halbtöne): `+55` (bei `move >= 5`: `+75`; Cambiata/DNT ausgenommen).
+  2. **Aufwärtssprung aus unbetonter Viertelnote** (`move >= 5`, ohne anschließende schrittweise Gegenbewegung): `+35`.
+  3. **„Schritt vor Sprung“ nach oben in Vierteln** (`prevMove > 0 && prevMove <= 2 && currMove >= 4` in Vierteln): `+42`.
+  4. **Hochtongesetz (Metrik & Dauer des globalen Hochpunkts in `musicality.js:235–256`)**:
+     - Globaler Hochpunkt auf unbetonter Viertel oder Achtel (`beat % 2 !== 0` in `4/4` oder `dur <= quarter` auf schwachem Taktteil): `+38` (Sopran `+52`).
+     - Globaler Hochpunkt auf betonter Halber/Ganzer/Synkope (oder Beat 1): `-14` Bonus.
+     - Hochpunkt durch Sprung `≥ 4` Halbtöne *verlassen* ohne vorherige Gegenbewegung: `+28` (bisher nur `+10` wenn *beide* Seiten Sprung `> 4` sind!).
+- **Konflikt-Check:** In `figures.js:selectBalancedFigures` bleiben trotzdem bis zu 22 aufsteigende + 22 absteigende Figuren erhalten; keine Figur wird hart gelöscht.
+
+##### Paket 1C: SP5 Anti-„Dead-Stop“ & Echter Onset-Komplementärrhythmus
+- **Ziel-Dateien:**
+  - `app/src/solver/speciesFive.js` (`evaluate`, `L184–224` & `searchRhythms`)
+  - `app/src/solver/musicality.js` (`L202–211` & `L428–439`)
+  - `app/src/solver/fixedMelody.js` (`scoreEvent`, `L495`)
+- **Konkrete Regeln (Band 3/4):**
+  1. **SP5 Dead-Stop**: Wenn in einer SP5-Stimme ein Takt mit ≥ 2 Vierteln/Achteln endet (`endDur <= quarter`) und der nächste Takt (nicht Schluss-Takt!) mit einer **ungebundenen** Note `>= 2 * quarter` (Halbe/Ganze) beginnt: `+55` (reduziert auf `+20`, wenn eine *andere* Stimme genau auf Beat 2 weiterläuft).
+  2. **Echter Onset-Komplementärrhythmus (≥ 3 Stimmen, ≥ 2 bewegte Stimmen):**
+     - Pro Takt (`m = 1 .. M-2`) über alle Viertel-/Achtel-Schläge `s` messen:
+       - Wie viele *taktinterne* Schläge (Beat 2, 3, 4 bzw. Beat 2, 3 in `3/4`) haben **genau 1 bewegte Stimme mit Onset** (ideal asynchron, Huron!) vs. **alle bewegten Stimmen gleichzeitig mit Onset** (synchron, Verschmelzung!) vs. **0 Onsets auf Beat 3** (Stillstand in SP5!).
+       - Belohnung: `-10` pro gut komplementärem Takt (Cap `-60` statt bisher `-24`), Strafe `+24` pro Takt, in dem alle bewegten Stimmen exakt dasselbe Onset-Bitmasken-Muster teilen (weiche Umsetzung von Artinfuser §23B!).
+- **Konflikt-Check:** Da der Score kontinuierlich pro Takt/Onset arbeitet, funktioniert er auch im Einzelstimmen-Koordinatenabstieg von `speciesFive.js` ohne Lokalminima-Blockade.
+
+##### Paket 1D: Modale Harmonie-Differenzierung & Bass-Autonomie
+- **Ziel-Dateien:**
+  - `app/src/solver/skeleton.js` (`scoreHarmonyAndProgression`, `L230–329`)
+  - `app/src/solver/musicality.js` (`L49–78`)
+- **Konkrete Anpassungen (`keyCtx.isAncient` / `keyCtx.mode`):**
+  1. **`bVII` in Dorisch, Mixolydisch, Äolisch:** Statt `+48` (`skeleton.js:263`) / `+32` (`musicality.js:58`) → **`-6`** (kernmodaler Klang! Auch `bVII → I` als modale Kadenz-Alternative nicht bestrafen, sofern `R57_CADENCE` erfüllt bleibt).
+  2. **Phrygisch (`mode === 'phrygian'`):** `ii` (`II`, Dur-Dreiklang auf `b2`, z. B. F-Dur in E-Phrygisch!) und `iv` (`a-Moll`) als starke modale Pfeiler (`-8`), `v` (`h-vermindert` nur als `vii°6` bzw. `d-Moll` als `vii`) sauber abbilden; `iv6 → I` / `vii6 → I` an der Penultima besonders belohnen (`-20`).
+  3. **`V → IV` im modalen Kontext (`keyCtx.isAncient`):** Strafe halbieren oder aufheben (`+46` → `+10` in Modi, da `v → IV` in Dorisch/Mixolydisch typisch modal ist!).
+  4. **Bass-Sextakkord-Balance (ab `measures >= 6` in `musicality.js`):** Anteil der Sextakkorde (`inversion === 1`) im Satzinneren berechnen: Zielkorridor `20 %–45 %`; bei `0 %` (nur starre Grundstellungen) `+35`, bei `> 55 %` (zu instabil) `+35`.
+  5. **Diatonischer Querstand (*Mi contra Fa*, Außenstimmen):** Über Taktstrich `m-1 → m`, wenn Sopran `F` (Stufe 4 in Dur / `fa`) verlässt und Bass direkt auf `H` (Stufe 7 / `mi`) springt (oder umgekehrt, Tritonus-Bezug zwischen den Pitch-Classes über zwei Stimmen ohne Schrittverbindung): `+32` (Band 3, Soft).
+
+##### Paket 1E: Klangfülle (2v-Imperfekt-Balance, Verdopplungshierarchie, Mittelstimmen-Effizienz)
+- **Ziel-Dateien:**
+  - `app/src/solver/skeleton.js` (`evaluateMeasureCombination`)
+  - `app/src/solver/musicality.js`
+- **Konkrete Regeln (Band 4, `8–30` Punkte):**
+  1. **2-stimmiger Imperfekt-Anteil (`activeVoiceIds.length === 2`):** Auf Beat 1 der Innentakte (`m = 1 .. M-2`) perfekte Konsonanzen (P5/P8/P1) leicht mit `+14` (bzw. imperfekte 3/6 mit `-10`) gewichten → automatisch ~70–80 % Terzen/Sexten (Fux/Jeppesen/Zarlino).
+  2. **Verdopplungshierarchie (4–5 Stimmen, volle Dreiklänge auf Beat 1):**
+     - Grundstellung: Grundton verdoppelt `-6`, Quinte verdoppelt `0`, **Dur-Terz verdoppelt** `+18` (in Außenstimmen `+28`).
+     - Sextakkord (`inversion === 1`): bei `ii6`/`vii°6` Bassterz verdoppelt `-8`, bei `I6`/`IV6`/`V6` Bassterz verdoppelt `+16`.
+  3. **Tymoczko-Effizienz (nur ruhige Innenstimmen SP1/SP4 in ≥ 4v):** Liegenlassen eines gemeinsamen Tons oder Sekundschritt über Taktstrich `-5`, unnötiger Sprung `≥ 5` Halbtöne in Innenstimme `+14` (aber **deaktiviert**, wenn die Stimme in den letzten 5 Takten `< 4` Halbtöne Ambitus hatte → kein Stagnations-Konflikt!).
+
+#### Phase 2 — Struktur-, Gerüstton- & Klausel-Intelligenz (nach Verifikation von Phase 1)
+1. **Gerüstton-/Pulse-Level-Prüfung (`musicality.js`, optional leichter Proxy in `solver.js`):**
+   - Beat-1-zu-Beat-1 P5/P8 zwischen Außenstimmen über genau 1 Takt (wenn nicht durch klare Gegenbewegung dazwischen entschärft): `+45`.
+   - Gerichteter Gerüstton-Zug (Beat-1-Noten einer SP3/SP5-Stimme über 3–4 Takte bilden stufenweisen Zug): `-8`.
+2. **Tessitura-sensitive Sprung-Kompensation + Bass-Tiefpunkt + Sopran-Salienz:**
+   - Sprung-Faktor in `musicality.js`: Sprung *hin zur Lagenmitte* `0.75×`, Sprung *weg von der Mitte ins obere/untere Drittel* `1.25×` (von Hippel & Huron 2000).
+   - Eindeutiger, gut platzierter **Tiefpunkt im Bass** (`[0.35..0.90]`, oft direkt vor oder auf der Schlusskadenz): `-18`.
+   - Sopran-Melodik-Gewicht in `musicality.js` leicht anheben (`1.15×`), Alt/Tenor-Melodik leicht entspannen (`0.85×`) → Huron-Salienz.
+3. ***Varietas* & Kontur-Entropie (`musicality.js`, `measures >= 6`, nicht bei `fixedMelody`):**
+   - Richtungs-Signatur pro Takt (`sign(p[i]-p[i-1])`): ≥ 3 Takte mit identischer 3-Schritt-Kontur in SP3/SP5 → `+35`.
+   - Intervall-Entropie-Guard: Zu hoher Sekund-Anteil (`> 92 %` Schritte in SP1/SP2 oder `> 96 %` in SP3 ohne jeden charaktervollen Sprung) → `+24` (Wundt-Kurve / *Varietas*).
+4. **Historische Klausel-Veredelung (`musicality.js`, `skeleton.js`):**
+   - Echte Synkopen-Diskantklausel (4–3 oder 7–6 Vorhalt in Penultima → Leitton → Finalis): `-28` Extra-Bonus.
+   - Authentische Phrygische Klausel in `mode === 'phrygian'` (`b2→1` im Bass/Tenor + `b7→1` in Oberstimme): `-28`.
+5. **Artinfuser-Restlücken schließen:**
+   - 5-Stimmen-Lockerungen (§43, §50) in `validator.js` + `skeleton.js` + `solver.js` (wichtig: gemäß `AGENTS.md` 1-zu-1-Alignment!).
+   - Punktierte Halbe-Synkope `[6, 2]` mit `tieIn: true` in `app/src/theory/floridRhythm.js` (§63).
+   - §68 schrittweiser Zugang/Abgang um DNT als Soft-Bonus in `musicality.js`.
+
+#### Phase 3 — Stil-Profile, *Musica Ficta* & Quality-Diversity (nach Nutzer-Entscheidung)
+- **Stil-Profile (`stylePreset`):** Neue Datei `app/src/theory/stylePresets.js` mit Multiplikatoren für `artinfuser` (Default), `palestrina` (16. Jh. Vokal: Jeppesen stark, Arpeggien stark bestraft, Modalität stark, *Musica Ficta* optional), `baroque` (18. Jh. Bach: Funktionsharmonik & Sequenzen/Compound Melody gestärkt, strenger Leitton, klare Generalbass-Linie).
+- **Quality-Diversity (`solveCounterpoint` Option `returnTopK: 3`):** Aus dem ohnehin am Ende von `solveFloridForSkeleton` / `polishWithLNS` vorhandenen Kandidaten-Pool die 3 besten 0-RED-Lösungen mit maximaler struktureller paarweiser Distanz (Harmonie-Sequenz + Vorhalts-Muster + Sopran-Kontur) auswählen.
+
+---
+
+### 5.2 Verbindliches Abnahme- & Regressions-Protokoll für den nächsten Agenten
+
+Gemäß `AGENTS.md` darf **niemals** nur gegen `smart-loop.mjs` optimiert werden. Für jedes umgesetzte Paket gilt:
+
+1. **Gezielte Unit-Tests während der Entwicklung:**
+   - `node tests/test-validator.mjs` (falls Validator/Nct berührt)
+   - `node tests/test-florid-rules.mjs` (für SP5 / Figuren)
+   - `node tests/test-fixed-melody.mjs` (für `fixedMelody`)
+2. **Pflicht-Gate vor Abschluss jedes Pakets (aus `app/` ausführen):**
+   - `npm test` (gesamte Unit-/Integrations-Suite: 100 % grün)
+   - `npm run test:presets` (`PRESET_CANTUS_FIRMI`-Matrix: Integrität & 0 RED)
+   - `npm run benchmark` (110-Fälle-Matrix: **0-RED-Rate darf NICHT sinken**; Ø YELLOW darf **nicht steigen**; Gesamtlaufzeit max. +15 %)
+   - `npm run quality` (Hero-Cases & neue Diagnostik-Metriken aus Phase 0.3: messbare Verbesserung der Ziel-Metriken ohne Verschlechterung der bestehenden!)
+   - `node tests/species-five-matrix.mjs` & `node tests/fixed-melody-matrix.mjs`
+3. **Abbruch- / Rollback-Kriterium:**
+   - Wenn eine neue Soft-Regel im Benchmark auch nur **1 zusätzlichen RED-Fall** erzeugt oder die durchschnittliche YELLOW-Zahl spürbar erhöht (`> +0.05` Ø YELLOW), sind die Gewichte in Stage 1/2 zu aggressiv → sofort ins kleinere Gewichtungsband zurückskalieren oder rein in `musicality.js` (Post-Scoring) verlagern!
+4. **Abschluss-Build:**
+   - Ganz am Ende einmalig `npm run bundle` ausführen, wenn `app/src/` oder `app/index.html` geändert wurde.
+
+---
+
+## 6. Offene Entscheidungsfragen vor der Umsetzung
+
+Bevor der nächste Agent loslegt, sind folgende **5 echte Richtungsentscheidungen** sinnvoll:
+
+1. **Ein universeller Stil vs. umschaltbare Stil-Profile:**  
+   Soll der Solver weiterhin *einen* universell optimierten, 100 % Artinfuser-konformen „Sweet-Spot“-Kontrapunkt erzeugen (Phase 0 + 1 + 2), oder möchtest du explizit wählbare **Stil-Profile** in der UI (z. B. *Artinfuser Standard*, *Palestrina / 16. Jh. Vokal*, *Barock / 18. Jh. Tonal*)? *(Relevant, weil sich Regeln wie Dreiklangsbrechungen/Compound Melody oder Funktions- vs. Modalharmonik zwischen 16. und 18. Jh. widersprechen.)*
+2. ***Musica Ficta* in Kirchentonarten (Kadenz-Leittöne & Picardische Terz):**  
+   Sollen Dorisch, Mixolydisch und Äolisch strikt diatonisch nach Artinfuser §4/§27 bleiben — oder möchtest du eine (optionale oder standardmäßige) ***Musica-Ficta*-Option** für historische Kadenz-Erhöhungen (`C#→D`, `F#→G`, `G#→A`) und ggf. Picardische Terz? *(Greift in `key.js` und `validator.js` ein.)*
+3. **Gewichtung von Artinfuser-GREEN vs. Musikalität (`GREEN_COST_WEIGHT = 14`):**  
+   Aktuell wiegt ein einziger leichter GREEN-Hinweis (`252–490` Pkt.) schwerer als fast alle feinen Musikalitätsregeln zusammen. Darf ein kosmetisches GREEN (z. B. ein einmaliger Grenzton `G11_EXTREME` oder `G25_TWO_THIRDS`) künftig gegen eine deutlich bessere Melodie/Klangbalance abgewogen werden (z. B. differenzierte GREEN-Gewichte statt pauschal `×14`), oder soll „0 GREEN“ weiterhin fast absolut Vorrang haben?
+4. **Grenzen des strengen Gattungskontrapunkts (Imitation & Innenpausen):**  
+   Soll der Solver streng im klassischen Cantus-Firmus-Kontrapunkt ohne Innenpausen und ohne Imitation (Artinfuser §15/§17) bleiben, oder wünschst du dir perspektivisch einen optionalen **Imitations- / Phrasenpausen-Modus** (v. a. für 5. Gattung und `fixedMelody`)?
+5. **Start-Fokus für die Umsetzung:**  
+   Womit soll der nächste Agent beginnen?
+   - **Option A (Empfohlen):** **Phase 0 + Phase 1 komplett** (Bugfixes + Diagnostik-Baseline + Psychoakustik/Lower-Interval + Jeppesen-Viertel/Hochton + SP5 Anti-Dead-Stop & Onset-Komplementarität + Modale Harmonie + 2v/Verdopplungs-Klangfülle) — breiter, risikoarmer Qualitätsgewinn über alle Gattungen.
+   - **Option B:** Erst **Phase 0 + 1 + 2** gezielt fokussiert auf **5. Gattung & 3–5-stimmige Vokalpolyphonie**.
+   - **Option C:** Zuerst **Quality-Diversity (Top-3 diverse 0-RED-Vorschläge)** + **Stil-Profile** als Fundament, danach die Regel-Pakete.

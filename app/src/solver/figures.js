@@ -76,7 +76,12 @@ function generateMeasureFigures({
     }];
   }
 
-  const scalePitches = getAllScalePitchesInRange(vId, keyCtx, vocalRanges);
+  let scalePcs = keyCtx.allowedPcs;
+  if (keyCtx.musicaFicta && chord?.usesFictaLeadingTone && keyCtx.fictaRaised7Pc != null) {
+    scalePcs = new Set([...keyCtx.allowedPcs].filter(pc => pc !== keyCtx.natural7Pc));
+    scalePcs.add(keyCtx.fictaRaised7Pc);
+  }
+  const scalePitches = getPitchesInRangeForPcs(vId, scalePcs, vocalRanges);
   const chordPitches = getPitchesInRangeForPcs(vId, chord.pcsSet, vocalRanges);
   const isCT = (p) => chord.pcsSet.has(mod12(p));
 
@@ -760,6 +765,7 @@ function scoreQuarterContour(seq, ctFlags, vId, vocalRanges = VOCAL_RANGES, keyC
   for (let i = 0; i < seq.length - 1; i++) {
     const move = seq[i + 1] - seq[i];
     const dist = Math.abs(move);
+    const inIdiom = (idiomMask & (1 << i)) !== 0;
 
     if (dist <= 2) {
       cost += 0;
@@ -780,6 +786,26 @@ function scoreQuarterContour(seq, ctFlags, vId, vocalRanges = VOCAL_RANGES, keyC
       else if (dist === 7) cost += (vId === 3 ? 34 : 56); // 5th leap in SP3: keep lyrical & infrequent!
       else if (dist <= 9) cost += 140; // 6th leap in SP3: very rare!
       else cost += 200; // octave leap in SP3: avoid!
+
+      // Jeppesen quarter-note laws for upper singing voices (gentle Stage 2a tie-breaker; full weight in musicality.js)
+      if (!inIdiom && vId !== 3) {
+        let jeppCost = 0;
+        const strongIdx = seq.length === 5 ? (i === 0 || i === 2) : (i === 0);
+        if (strongIdx && move >= 3) {
+          jeppCost += move >= 5 ? 14 : 9;
+        } else if (!strongIdx && move >= 5 && i + 2 < seq.length) {
+          const nextStepDown = seq[i + 2] - seq[i + 1];
+          if (nextStepDown >= 0 || nextStepDown < -2) jeppCost += 7;
+        }
+        if (prevMove > 0 && prevMove <= 2 && move >= 4) {
+          jeppCost += 9; // ascending step-then-leap ("Schießen")
+        }
+        // Anti-classical arpeggio: discourage consecutive same-direction chord-tone leaps
+        if (Math.abs(prevMove) >= 3 && Math.sign(prevMove) === Math.sign(move) && ctFlags[i] && ctFlags[i + 1]) {
+          jeppCost += 12;
+        }
+        cost += Math.min(20, jeppCost);
+      }
 
       // §25: 5th/6th/8ve leaps must have immediate opposite movement (or Exc. 1 for 5th)
       if (dist >= 7) {
@@ -930,8 +956,11 @@ function barlineLeapPenalty(prevPrev, prev, next, chord, nextChord) {
 }
 
 function leadingToneResolutionPenalty(lastInBar, nextBeat1, chord, nextChord, keyCtx) {
-  if (!keyCtx.hasLeadingTone) return 0;
-  if (mod12(lastInBar) !== keyCtx.leadingTonePc) return 0;
+  const activeLt = chord?.usesFictaLeadingTone
+    ? keyCtx.fictaRaised7Pc
+    : (keyCtx.hasLeadingTone ? keyCtx.leadingTonePc : null);
+  if (activeLt == null) return 0;
+  if (mod12(lastInBar) !== activeLt) return 0;
   if (!chord || !nextChord || chord === nextChord) return 0;
   if ((chord.rootDeg === 4 || chord.rootDeg === 6 || chord.rootDeg === 2) && nextChord.rootDeg === 0) {
     if (nextBeat1 - lastInBar === 1 && mod12(nextBeat1) === keyCtx.root) return -16;

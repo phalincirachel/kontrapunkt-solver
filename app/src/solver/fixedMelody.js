@@ -17,7 +17,7 @@ const nextTick = () => new Promise(resolve => setTimeout(resolve, 0));
 const POLISH_PASSES = { fast: 1, standard: 2, thorough: 3, deep: 5 };
 
 /** Joint harmony and accompaniment search for a supplied, immutable rhythmic line. */
-export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/4', vocalRanges = VOCAL_RANGES, mode, tonic, autoTransposeCf, effort,
+export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/4', vocalRanges = VOCAL_RANGES, mode, tonic, musicaFicta = true, autoTransposeCf, effort,
   harmonicRhythm, onProgress, onPreview, shouldCancel, onCandidate }) {
   const started = Date.now();
   const report = (phase, percent, message) => onProgress?.({ phase, percent, message, elapsedMs: Date.now() - started });
@@ -50,7 +50,7 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
     const notes = fit.notes.map(note => ({ ...note, ...(shift ? {spelling:undefined} : {}), pitch: note.pitch + offset }));
     const track = buildVoiceTrack(melodyId, 'melody', notes, measures, QUARTER, meterId);
     const root = tonic == null || tonic === 'auto' ? tonic : mod12(Number(tonic) + shift);
-    const keyCtx = detectKeyFromMelody(notes, measures, QUARTER, mode, root, meterId);
+    const keyCtx = detectKeyFromMelody(notes, measures, QUARTER, mode, root, meterId, { musicaFicta });
     const entrySteps = computeMelodyEntrySteps(voiceRoles, melodyId, track.firstOnsetStep, QUARTER,
       !keyCtx.allowedPcs.has(mod12(notes[0].pitch)), meterId);
     for (const id of companionIds) entrySteps[id] = Math.max(bounds.start,entrySteps[id]);
@@ -92,7 +92,15 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
           publish('florid', measure, 'searching', piece, context.track.notes);
         }, checkCancelled);
       if (candidate && tier !== 'best_effort' && candidate.validation.redCount > 0 && candidate.validation.redCount <= 2) {
-        candidate = await polishMelodyAccompaniment({ ...candidate, context, tier }, 1, checkCancelled, showPolish);
+        const pool = candidate.alternatives?.length ? candidate.alternatives : [candidate];
+        let bestPolished = null;
+        for (const alt of pool) {
+          if (alt.validation.redCount > 2) continue;
+          const p = await polishMelodyAccompaniment({ ...alt, context, tier }, 1, checkCancelled, showPolish);
+          if (betterCandidate(p, bestPolished)) bestPolished = p;
+          if (bestPolished.validation.redCount === 0) break;
+        }
+        if (bestPolished) candidate = bestPolished;
       }
       if (candidate && betterCandidate(candidate, best)) best = { ...candidate, context, tier };
       if (best?.validation.redCount === 0 && (best.validation.yellowCount === 0 || effort === 'fast')) break;
@@ -104,7 +112,8 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
   report('lns', 78, 'Prüfe Stimmführung und alternative Harmonisierungen …');
   const passes = Object.hasOwn(POLISH_PASSES, effort) ? POLISH_PASSES[effort] : POLISH_PASSES.standard;
   best = await polishMelodyAccompaniment(best, passes, checkCancelled, showPolish);
-  const { piece, validation, music, context, tier } = best;
+  const { piece, music, context, tier } = best;
+  const validation = validatePiece(piece);
   const elapsedMs = Date.now() - started;
   report('done', 100, `Fertig · Rot: ${validation.redCount} · Gelb: ${validation.yellowCount}`);
   return { piece, validation, keyCtx: piece.keyCtx, elapsedMs, musicalityPenalty: music,
@@ -173,6 +182,7 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
     const throughStep = (measure + 1) * barSteps;
     const final = measure === measures - 1;
     let best;
+    const topFinal = [];
     const assessed = [];
     for (const state of arrivals) {
       const piece = materialize(context, state);
@@ -181,6 +191,9 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
         const candidate = { piece, validation, music: computeMusicalityPenalty(piece, validation), plans: state.plans };
         context.onCandidate?.(validation,piece,candidate.music,context.shift,tier);
         if (betterCandidate(candidate, best)) best = candidate;
+        if (validation.redCount > 0 && validation.redCount <= 2) {
+          topFinal.push(candidate);
+        }
       } else {
         const frontier = throughStep - barSteps;
         // A tie or stepwise figure near the frontier can acquire its resolution in the next bar.
@@ -196,7 +209,14 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
         assessed.push({ ...state, guideCost: 0, ruleCost, piece });
       }
     }
-    if (final) { onMeasure(measure, best.piece); return best; }
+    if (final) {
+      if (best && best.validation.redCount > 0 && topFinal.length > 1) {
+        topFinal.sort((a, b) => (betterCandidate(a, b) ? -1 : 1));
+        best.alternatives = topFinal.slice(0, 3);
+      }
+      onMeasure(measure, best.piece);
+      return best;
+    }
     beam = pruneStates(assessed, width, true);
     onMeasure(measure, beam[0].piece);
     beam.forEach(state => { delete state.piece; });
@@ -454,8 +474,11 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
     const chordTones = ids.filter(ct);
     if (bass != null && ct(bass) && (chordTones.length > 1 || (bass === melodyId && bass === context.bassId))
       && bassPc !== chord.bassPc && hard(3200)) return null;
-    if (keyCtx.hasLeadingTone && chord.rootDeg !== 2
-      && chordTones.filter(id => mod12(pitches[id]) === keyCtx.leadingTonePc).length > 1 && hard(3500)) return null;
+    const activeLt = chord.usesFictaLeadingTone
+      ? keyCtx.fictaRaised7Pc
+      : (keyCtx.hasLeadingTone && chord.rootDeg !== 2 ? keyCtx.leadingTonePc : null);
+    if (activeLt != null
+      && chordTones.filter(id => mod12(pitches[id]) === activeLt).length > 1 && hard(3500)) return null;
     if (step > 0 && !final && ids.length >= 3 && !chordTones.some(id => mod12(pitches[id]) === chord.thirdPc)) cost += 190;
   }
 
@@ -501,7 +524,7 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
         if (offset === 0 && hard(3200)) return null;
         cost += 230;
       }
-      if (bothCT && semi === 6 && (hasBass || keyCtx.isAncient) && hard(4000)) return null;
+      if (bothCT && semi === 6 && (hasBass || (keyCtx.isAncient && !chord.isMusicaFicta)) && hard(4000)) return null;
       if ([1, 2, 10, 11].includes(semi)) cost += (semi === 1 || semi === 11 ? 26 : 12);
       if (gap === 0 && offset === 0 && step >= barSteps && !final) {
         const lowTwo = activeIds.length >= 4 && lower === lowestVoice && upper === activeIds.at(-2);
@@ -636,7 +659,7 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
   const attempt = (voices, plans, measure) => {
     const harmonies = plans.flatMap(plan => plan.harmonies.map(harmony => ({ ...harmony })));
     const piece = timedPiece(context, voices, harmonies);
-    const validation = validatePiece(piece);
+    const validation = validatePiece(piece, { includeStrictNotes: false });
     if (validation.redCount > best.validation.redCount) return;
     const candidate = { ...best, piece, validation, plans, music: computeMusicalityPenalty(piece, validation) };
     if (betterCandidate(candidate, best)) { best = candidate; onPreview(measure, piece, 'accepted'); }
@@ -728,7 +751,10 @@ async function repairNotePairs(getCandidate, attempt, checkCancelled, targetSeve
       const track = piece.voices[id];
       const atIssue = track.atStep[issueStep] ?? track.atStep[Math.max(0, issueStep - 1)];
       if (!atIssue) continue;
-      for (const index of [atIssue.noteIndex, atIssue.noteIndex - 1, atIssue.noteIndex + 1]) {
+      const offsets = issue.code === 'R25_LEAP_RED'
+        ? [atIssue.noteIndex, atIssue.noteIndex - 1, atIssue.noteIndex - 2, atIssue.noteIndex + 1]
+        : [atIssue.noteIndex, atIssue.noteIndex - 1, atIssue.noteIndex + 1];
+      for (const index of offsets) {
         const note = track.notes[index];
         if (note) targets.push({ id, index, note });
       }
@@ -740,7 +766,7 @@ async function repairNotePairs(getCandidate, attempt, checkCancelled, targetSeve
       }
     }
     // A valid resolution may require freeing its pitch from an otherwise valid inner part.
-    if (affected.length === 1 && targets.length && issue.code === 'R06_NCT') {
+    if (affected.length === 1 && targets.length && (issue.code === 'R06_NCT' || issue.code === 'R25_LEAP_RED')) {
       for (const id of companionIds.filter(id => id !== affected[0])) {
         const track = piece.voices[id];
         for (const step of [issueStep, issueStep - QUARTER, issueStep + QUARTER]) {

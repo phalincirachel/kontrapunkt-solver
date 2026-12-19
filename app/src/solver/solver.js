@@ -21,6 +21,7 @@ import { canDelaySp3Opening, computeEntrySteps, getPitchesInRangeWithFallback, o
 import { solveStructuralSkeletons } from './skeleton.js';
 import { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } from './figures.js';
 import { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
+import { lowerIntervalMaskingCost } from './texture.js';
 import { solveSpeciesFive } from './speciesFive.js';
 import { repairScore } from './repair.js';
 import { searchWithProfile } from './profileSearch.js';
@@ -131,6 +132,7 @@ async function solveBase({
   vocalRanges = null,
   mode = 'auto',
   tonic = 'auto',
+  musicaFicta = true,
   autoTransposeCf = true,
   effort = 'standard',
   onProgress = null,
@@ -163,7 +165,7 @@ async function solveBase({
       throw new RangeError('Unbekannter Harmonierhythmus für die Vorgabemelodie.');
     }
     const options = { fixedMelody, voiceRoles: { ...voiceRoles, [cantusVoiceId]: 'melody' }, harmonicRhythm,
-      meter: fixedMelody.meter || meterId, vocalRanges: ranges, mode, tonic,
+      meter: fixedMelody.meter || meterId, vocalRanges: ranges, mode, tonic, musicaFicta,
       autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate };
     return activeVoiceIds.some(id => voiceRoles[id] === 'sp5')
       ? solveSpeciesFive(options, solveCounterpoint) : solveFixedMelody({ ...options, melodyId: cantusVoiceId });
@@ -172,7 +174,7 @@ async function solveBase({
 
   if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
     return solveSpeciesFive({
-      cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate,
+      cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, musicaFicta, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate,
     }, solveCounterpoint);
   }
 
@@ -224,7 +226,7 @@ async function solveBase({
     if (fRoot !== 'auto' && fRoot !== null && (shiftSemi % 12) !== 0) {
       fRoot = mod12(Number(fRoot) + shiftSemi);
     }
-    return detectKey(cfArr, mode, fRoot);
+    return detectKey(cfArr, mode, fRoot, { musicaFicta });
   };
 
   let keyCtx = resolveKeyForShift(effectiveCf, effectiveShift);
@@ -298,7 +300,7 @@ async function solveBase({
     if (tier === 'strict' && skeletons.length === 0 && mode === 'auto' && !feedbackPenalty) {
       for (const altMode of ['dorian', 'aeolian', 'mixolydian', 'major', 'melodic_minor', 'phrygian']) {
         if (altMode === keyCtx.mode) continue;
-        const altKey = detectKey(effectiveCf, altMode, 'auto');
+        const altKey = detectKey(effectiveCf, altMode, 'auto', { musicaFicta });
         const altSkels = searchSkeletons(effectiveCf, altKey);
         if (altSkels.length > 0) {
           skeletons = altSkels;
@@ -990,7 +992,7 @@ function solveFloridForSkeleton({
       ]);
     }
     const cand = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skeleton.harmonies, notesByVoice, meter, customRanges);
-    const val = validatePiece(cand);
+    const val = validatePiece(cand, { includeStrictNotes: false });
     const music = computeMusicalityPenalty(cand, val);
     if (isBetterResult(val, bestVal, music, bestMusic)) {
       bestVal = val;
@@ -999,7 +1001,7 @@ function solveFloridForSkeleton({
     }
   }
 
-  return bestPiece && { piece: bestPiece, validation: bestVal, music: bestMusic };
+  return bestPiece && { piece: bestPiece, validation: validatePiece(bestPiece), music: bestMusic };
 }
 
 function checkFigureAgainstFixedVoices({
@@ -1626,7 +1628,7 @@ function checkAndScoreCrossBarHistory(
       maxCount = 1;
     } else if (p === maxPitch) {
       maxCount += 1;
-      cost += isTopVoice ? 580 : 250;
+      cost += isTopVoice ? 340 : 250;
     }
   }
 
@@ -1833,26 +1835,31 @@ function checkAndScoreMeasureCoupling({
       if (beat3NctCount >= 2) cost += 240;
     }
 
-    if (keyCtx.hasLeadingTone && !(hChord.rootDeg === 2 && nextChord.rootDeg !== 0)) {
-      const ltCount = sounding.filter(v => chordToneAt[k][v] && mod12(pitchAt[k][v]) === keyCtx.leadingTonePc).length;
+    const activeStepLt = hChord.usesFictaLeadingTone
+      ? keyCtx.fictaRaised7Pc
+      : (keyCtx.hasLeadingTone && !(hChord.rootDeg === 2 && nextChord.rootDeg !== 0) ? keyCtx.leadingTonePc : null);
+    if (activeStepLt != null) {
+      const ltCount = sounding.filter(v => chordToneAt[k][v] && mod12(pitchAt[k][v]) === activeStepLt).length;
       if (ltCount >= 2 && (isBeat1 || k === qPerBar - 1) && rejectOrPen(10000)) return null;
       if (ltCount >= 2) cost += 120;
     }
 
-    if (k === qPerBar - 1 && m === measures - 2 && keyCtx.hasLeadingTone) {
-      cost += cadenceLeadingToneCost(keyCtx, activeVoiceIds, botVoiceId, pitchAt[qPerBar - 1], pitchAt[qPerBar]);
-      let hasAnyLTInBar = false;
-      for (let b = 0; b < qPerBar; b++) {
-        for (const v of activeVoiceIds) {
-          if (pitchAt[b][v] !== null && mod12(pitchAt[b][v]) === keyCtx.leadingTonePc && chordToneAt[b][v]) {
-            hasAnyLTInBar = true;
+    if (k === qPerBar - 1 && m === measures - 2 && (keyCtx.hasLeadingTone || chord.usesFictaLeadingTone)) {
+      cost += cadenceLeadingToneCost(keyCtx, activeVoiceIds, botVoiceId, pitchAt[qPerBar - 1], pitchAt[qPerBar], chord);
+      if (keyCtx.hasLeadingTone) {
+        let hasAnyLTInBar = false;
+        for (let b = 0; b < qPerBar; b++) {
+          for (const v of activeVoiceIds) {
+            if (pitchAt[b][v] !== null && mod12(pitchAt[b][v]) === keyCtx.leadingTonePc && chordToneAt[b][v]) {
+              hasAnyLTInBar = true;
+            }
           }
         }
-      }
-      if (!hasAnyLTInBar) {
-        const vRootToI = chord.rootDeg === 4 && chord.inversion === 0
-          && mod12(pitchAt[0][botVoiceId]) === chord.rootPc && mod12(pitchAt[qPerBar][botVoiceId]) === keyCtx.root;
-        if (!vRootToI && rejectOrPen(10000)) return null;
+        if (!hasAnyLTInBar) {
+          const vRootToI = chord.rootDeg === 4 && chord.inversion === 0
+            && mod12(pitchAt[0][botVoiceId]) === chord.rootPc && mod12(pitchAt[qPerBar][botVoiceId]) === keyCtx.root;
+          if (!vRootToI && rejectOrPen(10000)) return null;
+        }
       }
     }
 
@@ -1917,6 +1924,9 @@ function checkAndScoreMeasureCoupling({
         const semiMod = mod12(rawDist);
         const uCT = chordToneAt[k][uId];
         const lCT = chordToneAt[k][lId];
+        if (isBeat1 && lo < 48 && rawDist <= 6) {
+          cost += Math.min(18, Math.round(lowerIntervalMaskingCost(lo, hi, true) * 0.3));
+        }
 
         if (lo === bassPitch && semiMod === 5) {
           const upperV = pU > pL ? uId : lId;
@@ -1932,9 +1942,9 @@ function checkAndScoreMeasureCoupling({
         }
 
         if (semiMod === 6 && uCT && lCT) {
-          if ((keyCtx.isAncient || lo === bassPitch) && rejectOrPen(10000)) return null;
+          if (((keyCtx.isAncient && !hChord.isMusicaFicta) || lo === bassPitch) && rejectOrPen(10000)) return null;
           // §55C: Enforce harmonic tritone resolution across florid-florid & florid-fixed non-bass pairs!
-          if (!keyCtx.isAncient && k < qPerBar && lo !== bassPitch) {
+          if ((!keyCtx.isAncient || hChord.isMusicaFicta) && k < qPerBar && lo !== bassPitch) {
             const checkVoiceEndRes = (vid, pTri) => {
               const pEndBar = pitchAt[qPerBar - 1][vid];
               const pNextBar = pitchAt[qPerBar][vid];
@@ -1985,8 +1995,9 @@ function checkAndScoreMeasureCoupling({
           if (prevPU !== null && prevPL !== null && (onsetAt[k][uId] || onsetAt[k][lId])) {
             const dU = pU - prevPU;
             const dL = pL - prevPL;
-            const uIsSus = voiceRoles[uId] === 'sp4' && !uCT && k < 2;
-            const lIsSus = voiceRoles[lId] === 'sp4' && !lCT && k < 2;
+            const susEnd = qPerBar === 3 ? 1 : 2;
+            const uIsSus = voiceRoles[uId] === 'sp4' && !uCT && k < susEnd;
+            const lIsSus = voiceRoles[lId] === 'sp4' && !lCT && k < susEnd;
             if (!allowV7 && !uCT && !lCT && !uIsSus && !lIsSus && !(dU !== 0 && dL !== 0 && Math.sign(dU) === -Math.sign(dL)) && rejectOrPen(10000)) return null;
             if (onsetAt[k][uId] && onsetAt[k][lId] && dU !== 0 && dL !== 0 && Math.sign(dU) === Math.sign(dL)) {
               if (rawDist === 1) {
@@ -2308,7 +2319,7 @@ async function polishWithLNS({
     if (pass > 0 && Date.now() > deadlineMs) break;
     let improvedInPass = false;
     const tryCandidate = (candPiece, firstMeasure, lastMeasure = firstMeasure) => {
-      const candVal = validatePiece(candPiece);
+      const candVal = validatePiece(candPiece, { includeStrictNotes: false });
       let accepted = false;
       if (candVal.redCount < bestVal.redCount || (candVal.redCount === bestVal.redCount && candVal.yellowCost <= bestVal.yellowCost)) {
         const candMusic = computeMusicalityPenalty(candPiece, candVal);
@@ -2924,7 +2935,7 @@ async function polishWithLNS({
     if (!improvedInPass) break;
   }
 
-  return { piece: bestPiece, validation: bestVal, music: bestMusic };
+  return { piece: bestPiece, validation: validatePiece(bestPiece), music: bestMusic };
 }
 
 /**

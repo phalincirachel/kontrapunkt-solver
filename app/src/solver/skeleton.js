@@ -27,6 +27,7 @@ import {
   openingHighNoteCost,
 } from './entryPlan.js';
 import { generateVoiceMeasureFigures } from './figures.js';
+import { lowerIntervalMaskingCost } from './texture.js';
 
 export function solveStructuralSkeletons({
   measures,
@@ -68,17 +69,22 @@ export function solveStructuralSkeletons({
       if (strictRules && !ch.pcsSet.has(cfPc)) return false;
       if (strictRules && cantusVoiceId === botVoiceId && ch.bassPc !== cfPc) return false;
 
-      if (isFirst || isLast) {
-        return ch.rootDeg === 0 && ch.inversion === 0;
+      if (isFirst) {
+        return ch.rootDeg === 0 && ch.inversion === 0 && !ch.isMusicaFicta;
+      }
+      if (isLast) {
+        return ch.rootDeg === 0 && ch.inversion === 0 && (!ch.isMusicaFicta || (ch.fictaRole === 'final' && numVoices >= 3));
       }
       if (isPenult) {
+        if (ch.isMusicaFicta && ch.fictaRole !== 'cadence') return false;
         const validV = ch.rootDeg === 4 && (ch.inversion === 0 || ch.inversion === 1);
         const validVII = ch.rootDeg === 6 && (ch.inversion === 1 || (keyCtx.mode === 'phrygian' && ch.quality !== 'dim'));
         if (!validV && !validVII) return false;
-        if (keyCtx.isAncient && ch.quality === 'dim') return false;
+        if (keyCtx.isAncient && ch.quality === 'dim' && !ch.isMusicaFicta) return false;
         if (keyCtx.hasLeadingTone && !ch.pcsSet.has(keyCtx.leadingTonePc)) return false;
         return true;
       }
+      if (ch.isMusicaFicta) return false;
       if (keyCtx.isAncient && ch.quality === 'dim') return false;
       return true;
     });
@@ -89,18 +95,19 @@ export function solveStructuralSkeletons({
     if (candidates.length === 0) {
       candidates = keyCtx.chords.filter(ch =>
         (!ch.isSeventh || (isPenult && numVoices >= 4)) &&
+        (!ch.isMusicaFicta || (isPenult && ch.fictaRole === 'cadence') || (isLast && ch.fictaRole === 'final' && numVoices >= 3)) &&
         ch.pcsSet.has(cfPc) &&
         (cantusVoiceId !== botVoiceId || ch.bassPc === cfPc) &&
-        (!keyCtx.isAncient || ch.quality !== 'dim')
+        (!keyCtx.isAncient || ch.quality !== 'dim' || ch.isMusicaFicta)
       );
     }
     if (candidates.length === 0) {
-      candidates = keyCtx.chords.filter(ch => !ch.isSeventh && ch.pcsSet.has(cfPc));
+      candidates = keyCtx.chords.filter(ch => !ch.isSeventh && !ch.isMusicaFicta && ch.pcsSet.has(cfPc));
     }
     if (candidates.length === 0) {
       // Chromatic / foreign CF pitch: allow primary triads so solver NEVER aborts!
-      candidates = keyCtx.chords.filter(ch => !ch.isSeventh && (ch.rootDeg === 0 || ch.rootDeg === 3 || ch.rootDeg === 4));
-      if (candidates.length === 0) candidates = keyCtx.chords.filter(ch => !ch.isSeventh);
+      candidates = keyCtx.chords.filter(ch => !ch.isSeventh && !ch.isMusicaFicta && (ch.rootDeg === 0 || ch.rootDeg === 3 || ch.rootDeg === 4));
+      if (candidates.length === 0) candidates = keyCtx.chords.filter(ch => !ch.isSeventh && !ch.isMusicaFicta);
     }
 
     chordsPerMeasure.push(candidates);
@@ -219,7 +226,7 @@ export function solveStructuralSkeletons({
   for (const finalState of beam) {
     if (selected.length >= maxSkeletons) break;
     const chain = unwindStateChain(finalState);
-    const progSig = chain.map(s => s.chord.label).join('-');
+    const progSig = chain.map((s, idx) => (idx === chain.length - 1 && s.chord.isPicardy) ? 'i' : s.chord.label).join('-');
     const prefSig = chain.slice(0, Math.min(4, chain.length)).map(s => s.chord.label).join('-');
     const seen = progCounts.get(progSig) || 0;
     const prefSeen = prefixCounts.get(prefSig) || 0;
@@ -267,7 +274,10 @@ export function scoreHarmonyAndProgression(state, chord, m, measures, keyCtx, bo
     cost += isLast ? 10 : 95;
   }
 
-  // 3. Chord quality & degree naturalness
+  // 3. Chord quality & degree naturalness (modal-aware for Renaissance church modes!)
+  const isModalB7 = keyCtx.isAncient && (keyCtx.mode === 'dorian' || keyCtx.mode === 'mixolydian' || keyCtx.mode === 'aeolian');
+  const isPhrygian = keyCtx.mode === 'phrygian';
+  const isLydian = keyCtx.mode === 'lydian';
   if (chord.isSeventh) {
     // §8 Fn. 6: V7 allowed in 4v penultimate; slightly prefer pure V triad if both work cleanly
     cost += 16;
@@ -281,12 +291,17 @@ export function scoreHarmonyAndProgression(state, chord, m, measures, keyCtx, bo
       cost += 185 + (botIsFlorid ? 140 : 0);
     }
   } else if (!isLast) {
-    if (chord.rootDeg === 2 && chord.inversion === 1 && !keyCtx.isMinor) {
+    if (chord.rootDeg === 2 && chord.inversion === 1 && !keyCtx.isMinor && !isPhrygian) {
       cost += 44; // iii6 in major sounds weak if overused
-    } else if (chord.rootDeg === 2 && chord.inversion === 0 && !keyCtx.isMinor) {
+    } else if (chord.rootDeg === 2 && chord.inversion === 0 && !keyCtx.isMinor && !isPhrygian) {
       cost += 26;
     } else if (chord.rootDeg === 6 && !isPenult) {
-      cost += 48; // VII/vii6 in interior bars
+      // bVII is a signature modal harmony in Dorian/Mixolydian/Aeolian (Harasim/Moss/Rohrmeier 2021)
+      cost += (isModalB7 && chord.quality === 'major') ? -8 : 48;
+    } else if (isPhrygian && (chord.rootDeg === 1 || chord.rootDeg === 3)) {
+      cost -= 10; // Phrygian bII (II) & iv pillars
+    } else if (isLydian && chord.rootDeg === 1) {
+      cost -= 8; // Lydian major II (#4 color)
     } else if (chord.rootDeg === 0 || chord.rootDeg === 3 || chord.rootDeg === 4 || chord.rootDeg === 5) {
       cost -= 8; // primary triads I, IV, V, vi are the backbone of tonal counterpoint!
     } else if (chord.rootDeg === 1) {
@@ -294,13 +309,26 @@ export function scoreHarmonyAndProgression(state, chord, m, measures, keyCtx, bo
     }
   }
 
-  // Prefer root-position V -> I at final cadence, and strong pre-dominant (IV / ii6 / vi) before V!
-  if (isPenult) {
-    if (chord.rootDeg === 4 && chord.inversion === 0) cost -= 28;
-    if (prevChord.rootDeg === 3 || prevChord.rootDeg === 1 || prevChord.rootDeg === 5) cost -= 16;
+  // Balance root-position foundation vs 1st inversions (gentle Stage-1 nudge when Bass is structural; full corridor in musicality.js)
+  if (!isLast && !isPenult && !botIsFlorid) {
+    if (chord.inversion === 1 && chord.rootDeg !== 1 && chord.quality !== 'dim') cost += 2;
+    if (chord.inversion === 1 && prevChord.inversion === 1 && state.prevChord2?.inversion === 1) cost += 8;
   }
 
-  // 4. Functional root motion (`(chord.rootDeg - prevChord.rootDeg + 7) % 7`)
+  // Prefer root-position V -> I at final cadence (or authentic Phrygian vii/vii6), and Musica Ficta cadences in church modes!
+  if (isPenult) {
+    if (isPhrygian && chord.rootDeg === 6) cost -= 22;
+    else if (chord.rootDeg === 4 && chord.inversion === 0) cost -= 28;
+    if (chord.usesFictaLeadingTone) {
+      cost += prevChord.pcsSet.has(keyCtx.natural7Pc) ? 220 : -34;
+    }
+    if (prevChord.rootDeg === 3 || prevChord.rootDeg === 1 || prevChord.rootDeg === 5) cost -= 16;
+  }
+  if (isLast && chord.isPicardy) {
+    cost += prevChord.pcsSet.has(keyCtx.baseScalePcs[2]) ? 240 : 0;
+  }
+
+  // 4. Functional & Modal root motion (`(chord.rootDeg - prevChord.rootDeg + 7) % 7`)
   const degMove = (chord.rootDeg - prevChord.rootDeg + 7) % 7;
   if (degMove === 3) {
     // Down a 5th / up a 4th (V->I, ii->V, vi->ii, iii->vi, I->IV): STRONGEST functional motion!
@@ -315,10 +343,11 @@ export function scoreHarmonyAndProgression(state, chord, m, measures, keyCtx, bo
     // Up a 5th / down a 4th (I->V, IV->I, ii->vi): solid
     cost -= 4;
   } else if (degMove === 6) {
-    // Down a 2nd (V->IV, IV->iii, ii->I, vi->V): weaker retrogression (except vi->V or I->VII in modes)
+    // Down a 2nd (V->IV, IV->iii, ii->I, vi->V): weaker retrogression (except vi->V or modal I->bVII / v->IV)
     if (prevChord.rootDeg === 5 && chord.rootDeg === 4) cost -= 6; // vi -> V is great!
-    else if (prevChord.rootDeg === 4 && chord.rootDeg === 3) cost += 46; // V -> IV retrogression
-    else cost += 24;
+    else if (isModalB7 && prevChord.rootDeg === 0 && chord.rootDeg === 6) cost -= 8; // modal I -> bVII
+    else if (prevChord.rootDeg === 4 && chord.rootDeg === 3) cost += (keyCtx.isAncient ? 10 : 46);
+    else cost += (keyCtx.isAncient ? 12 : 24);
   } else if (degMove === 2) {
     // Up a 3rd (I->iii, IV->vi, ii->IV): somewhat static
     cost += 18;
@@ -1121,27 +1150,39 @@ function evaluateMeasureCombination({
     }
   }
 
-  // 3. §52 Leading tone doubling & §57B Leading tone presence in penultimate chord
-  if (keyCtx.hasLeadingTone) {
-    const ltB1 = b1Sounding.filter(v => mod12(chosen[v].b1) === keyCtx.leadingTonePc);
+  // 3. §52 Leading tone doubling & §57B Leading tone presence in penultimate chord (incl. Musica Ficta!)
+  const activeLtPc = chord.usesFictaLeadingTone
+    ? keyCtx.fictaRaised7Pc
+    : (keyCtx.hasLeadingTone ? keyCtx.leadingTonePc : null);
+  if (activeLtPc != null) {
+    const ltB1 = b1Sounding.filter(v => mod12(chosen[v].b1) === activeLtPc);
     const allSp1 = activeVoiceIds.every(v => voiceRoles[v] === 'cantus' || voiceRoles[v] === 'sp1');
     if (ltB1.length >= 2 && !allSp1 && rejectOrPenalize(10000)) return null;
 
-    const ltB3 = activeVoiceIds.filter(v => chosen[v].b3 !== null && mod12(chosen[v].b3) === keyCtx.leadingTonePc);
+    const ltB3 = activeVoiceIds.filter(v => chosen[v].b3 !== null && mod12(chosen[v].b3) === activeLtPc);
     if (ltB3.length >= 2 && rejectOrPenalize(10000)) return null;
 
     if (isPenult) {
       const hasLT = ltB1.length > 0 || ltB3.length > 0;
       const anyFlorid = activeVoiceIds.some(v => voiceRoles[v] === 'sp2' || voiceRoles[v] === 'sp3');
-      if (!hasLT && !anyFlorid) {
-        if (!(chord.rootDeg === 4 && chord.inversion === 0)) {
-          if (rejectOrPenalize(10000)) return null;
+      if (keyCtx.hasLeadingTone) {
+        if (!hasLT && !anyFlorid) {
+          if (!(chord.rootDeg === 4 && chord.inversion === 0)) {
+            if (rejectOrPenalize(10000)) return null;
+          }
+          cost += 120;
+        } else if (!hasLT && anyFlorid) {
+          cost += 45;
         }
-        cost += 120;
-      } else if (!hasLT && anyFlorid) {
-        cost += 45;
+      } else if (chord.usesFictaLeadingTone && !hasLT) {
+        // Don't label a penultimate chord as Musica Ficta V/#vii°6 unless the raised 7th actually sounds (or a florid voice supplies it)
+        cost += anyFlorid ? 25 : 85;
       }
     }
+  }
+  if (isLast && chord.isPicardy && keyCtx.fictaPicardyPc != null) {
+    const hasPicardy3rd = b1Sounding.some(v => mod12(chosen[v].b1) === keyCtx.fictaPicardyPc);
+    cost += hasPicardy3rd ? (keyCtx.mode === 'phrygian' ? -22 : -14) : 45;
   }
 
   // 4. §58 Chord completeness
@@ -1197,8 +1238,8 @@ function evaluateMeasureCombination({
     }
   }
 
-  // 4c. §36B Melodic minor cross-voice chromatic false relation between adjacent harmonies (chord tones!)
-  if (keyCtx.isMinor) {
+  // 4c. §36B Cross-voice chromatic false relation between adjacent harmonies (Melodic Minor & Musica Ficta!)
+  if (keyCtx.isMinor || keyCtx.musicaFicta) {
     const prevPcs = new Set();
     const currPcs = new Set();
     for (const vId of activeVoiceIds) {
@@ -1209,11 +1250,17 @@ function evaluateMeasureCombination({
       if (cp1 !== null && chord.pcsSet.has(mod12(cp1))) currPcs.add(mod12(cp1));
       if (cp3 !== null && chord.pcsSet.has(mod12(cp3))) currPcs.add(mod12(cp3));
     }
-    const clash6 = (prevPcs.has(keyCtx.natural6Pc) && currPcs.has(keyCtx.raised6Pc))
-      || (prevPcs.has(keyCtx.raised6Pc) && currPcs.has(keyCtx.natural6Pc));
-    const clash7 = (prevPcs.has(keyCtx.natural7Pc) && currPcs.has(keyCtx.raised7Pc))
-      || (prevPcs.has(keyCtx.raised7Pc) && currPcs.has(keyCtx.natural7Pc));
-    if (clash6 || clash7) cost += 580;
+    const clash6 = keyCtx.isMinor && ((prevPcs.has(keyCtx.natural6Pc) && currPcs.has(keyCtx.raised6Pc))
+      || (prevPcs.has(keyCtx.raised6Pc) && currPcs.has(keyCtx.natural6Pc)));
+    const clash7 = keyCtx.isMinor && ((prevPcs.has(keyCtx.natural7Pc) && currPcs.has(keyCtx.raised7Pc))
+      || (prevPcs.has(keyCtx.raised7Pc) && currPcs.has(keyCtx.natural7Pc)));
+    const clashFicta7 = keyCtx.musicaFicta && keyCtx.fictaRaised7Pc != null
+      && ((prevPcs.has(keyCtx.natural7Pc) && currPcs.has(keyCtx.fictaRaised7Pc))
+        || (prevPcs.has(keyCtx.fictaRaised7Pc) && currPcs.has(keyCtx.natural7Pc)));
+    const clashPicardy = keyCtx.musicaFicta && keyCtx.fictaPicardyPc != null
+      && ((prevPcs.has(keyCtx.baseScalePcs[2]) && currPcs.has(keyCtx.fictaPicardyPc))
+        || (prevPcs.has(keyCtx.fictaPicardyPc) && currPcs.has(keyCtx.baseScalePcs[2])));
+    if (clash6 || clash7 || clashFicta7 || clashPicardy) cost += 580;
   }
 
   // 5. Pairwise transitions: intra-bar `b1 -> b3` (SP4 vs stationary & SP4 vs SP4!) AND barline `m-1 -> m`
@@ -1246,7 +1293,7 @@ function evaluateMeasureCombination({
 
           const allowV7b = chord.isSeventh && (m2 === 10 || m2 === 2 || m2 === 5);
           if ((m2 === 1 || m2 === 2 || m2 === 10 || m2 === 11) && !allowV7b && rejectOrPenalize(10000)) return null;
-          if (m2 === 6 && (keyCtx.isAncient || lId === botVoiceId) && rejectOrPenalize(10000)) return null;
+          if (m2 === 6 && ((keyCtx.isAncient && !chord.isMusicaFicta) || lId === botVoiceId) && rejectOrPenalize(10000)) return null;
 
           // §64 [RED] Suspension resolution doubling via similar motion to 8ve/unison!
           if (isResStep && m2 === 0 && (chosen[uId].isDissonantSus || chosen[lId].isDissonantSus)) {
@@ -1326,7 +1373,7 @@ function evaluateMeasureCombination({
       const prevD5 = prevMod === 6 && prevIv.simpleGeneric === 5;
 
       // §55C Harmonic tritone resolution between non-bass voices (check BOTH beat 1 & beat 3 of `state.chord`!)
-      if (!keyCtx.isAncient && lId !== botVoiceId && uId !== botVoiceId) {
+      if ((!keyCtx.isAncient || state.chord.isMusicaFicta) && lId !== botVoiceId && uId !== botVoiceId) {
         const prevB1U_tr = state.beat1Pitches[uId];
         const prevB1L_tr = state.beat1Pitches[lId];
         const b1Tritone = prevB1U_tr != null && prevB1L_tr != null && mod12(Math.abs(prevB1U_tr - prevB1L_tr)) === 6
@@ -1503,9 +1550,45 @@ function evaluateMeasureCombination({
     cost += 400;
   }
 
-  // 8. Choral spacing (keep S-A and A-T within an octave!)
-  const b1Map = { 0: chosen[0]?.b1 ?? null, 1: chosen[1]?.b1 ?? null, 2: chosen[2]?.b1 ?? null, 3: chosen[3]?.b1 ?? null };
-  cost += choralSpacingCost(activeVoiceIds, b1Map);
+  // 8. Choral spacing (keep adjacent upper voices S-M, M-A, S-A, A-T within an octave!) & Lower-Interval Limit
+  const b1Map = {};
+  for (const vId of activeVoiceIds) b1Map[vId] = chosen[vId]?.b1 ?? null;
+  cost += choralSpacingCost(activeVoiceIds, b1Map, voiceRoles[botVoiceId] === 'sp2' || voiceRoles[botVoiceId] === 'sp3');
+
+  // 8b. Sonority balance (2v imperfect consonance preference; gentle 4-5v doubling tie-breaker in Stage 1)
+  if (!isLast && m > 0) {
+    if (numVoices === 2) {
+      const pU = b1Map[topVoiceId];
+      const pL = b1Map[botVoiceId];
+      if (pU != null && pL != null) {
+        const ivm = mod12(Math.abs(pU - pL));
+        if (ivm === 3 || ivm === 4 || ivm === 8 || ivm === 9) cost -= 18;
+        else if (ivm === 0 || ivm === 7) cost += 20;
+      }
+    } else if (numVoices >= 4 && !chord.isSeventh) {
+      let rootCnt = 0, thirdCnt = 0;
+      for (const vId of activeVoiceIds) {
+        const p = b1Map[vId];
+        if (p == null) continue;
+        const pc = mod12(p);
+        if (pc === chord.rootPc) rootCnt++;
+        else if (pc === chord.thirdPc) thirdCnt++;
+      }
+      if (chord.inversion === 0) {
+        if (rootCnt >= 2) cost -= 3;
+        if (thirdCnt >= 2) {
+          const outerThird = b1Map[topVoiceId] != null && b1Map[botVoiceId] != null
+            && mod12(b1Map[topVoiceId]) === chord.thirdPc && mod12(b1Map[botVoiceId]) === chord.thirdPc;
+          cost += chord.quality === 'major' ? (outerThird ? 10 : 7) : 2;
+        }
+      } else if (chord.inversion === 1) {
+        if (thirdCnt >= 2) {
+          if (chord.rootDeg === 1 || chord.rootDeg === 6) cost -= 4;
+          else if (chord.quality === 'major') cost += 6;
+        }
+      }
+    }
+  }
 
   // 9. §11 Exact beat-1 + beat-3 register disbalance tracking (<= 6 consecutive quarters per §11 Fn. 7!):
   // Fixed whole-bar voices hold Beat 1 through Beat 3; SP4 holds Beat 1..2 and moves on Beat 3..4;
@@ -1602,27 +1685,29 @@ function evaluateMeasureCombination({
  * Penalizes hollow spacing (> 1 octave) between adjacent upper voices (S-A, A-T),
  * keeping Alto naturally close to Soprano and Tenor close to Alto even when Soprano is high!
  */
-function choralSpacingCost(activeVoiceIds, pitchMap) {
+function choralSpacingCost(activeVoiceIds, pitchMap, botIsFlorid = false) {
   let c = 0;
+  let maskPen = 0;
   for (let i = 0; i < activeVoiceIds.length - 1; i++) {
     const u = activeVoiceIds[i];
     const l = activeVoiceIds[i + 1];
+    const pU = pitchMap[u];
+    const pL = pitchMap[l];
+    if (!botIsFlorid && pU != null && pL != null && pU > pL) {
+      maskPen += lowerIntervalMaskingCost(pL, pU, true);
+    }
     // Bass-Tenor (2-3) may freely exceed an octave; upper pairs (0-1, 1-2) must stay <= 12 semitones!
     if (l === 3 && activeVoiceIds.length >= 3) {
-      const pU = pitchMap[u];
-      const pL = pitchMap[l];
-      if (pU !== null && pL !== null && pU - pL <= 2 && pU >= pL) c += 36; // avoid cramming Tenor right on top of Bass
+      if (pU != null && pL != null && pU - pL <= 2 && pU >= pL) c += 36; // avoid cramming Tenor right on top of Bass
       continue;
     }
     if (!isAdjacentUpperPair(u, l)) continue;
-    const pU = pitchMap[u];
-    const pL = pitchMap[l];
-    if (pU === null || pL === null) continue;
+    if (pU == null || pL == null) continue;
     const gap = pU - pL;
     if (gap > 12) c += 68 + (gap - 12) * 18;
     else if (gap >= 3 && gap <= 10) c -= 6;
   }
-  return c;
+  return c + Math.min(18, Math.round(maskPen * 0.35));
 }
 
 function melodicMinorStructuralPenalty(prevPrev, prevP, currP, isPrevCT, isCurrCT, keyCtx) {
@@ -1796,14 +1881,14 @@ function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, 
     }
   }
 
-  // §32 Climax repetition penalty (Yellow in top voice, strong Green in inner/lower voices!)
+  // §32 Climax repetition penalty (G32_CLIMAX: 24 * 14 = 336 in top voice, 250 in other voices)
   const minClimaxHist = measures > 0 ? Math.max(4, Math.floor(measures * 0.4)) : 4;
   if (hist.length >= minClimaxHist) {
     const range = (vocalRanges || VOCAL_RANGES)[vId];
     const midThreshold = range ? (range.min + range.max) * 0.5 : 0;
     const prevMax = Math.max(...hist);
     if (currP === prevMax && prevMax >= midThreshold) {
-      c += isTopVoice ? 580 : 250;
+      c += isTopVoice ? 340 : 250;
     }
   }
 
@@ -2076,7 +2161,8 @@ function bestFloridBridgeCostInPrevMeasure({
           const isLow2In4v = numVoices >= 4 && Math.min(vIdx, fIdx) === numVoices - 2 && Math.max(vIdx, fIdx) === numVoices - 1;
           if (!isLow2In4v) { ok = false; break; }
         }
-        if (keyCtx.hasLeadingTone && (b === 0 || b === qPerBar - 1) && mod12(p) === keyCtx.leadingTonePc && mod12(fP) === keyCtx.leadingTonePc) {
+        const bridgeLtPc = prevChord.usesFictaLeadingTone ? keyCtx.fictaRaised7Pc : (keyCtx.hasLeadingTone ? keyCtx.leadingTonePc : null);
+        if (bridgeLtPc != null && (b === 0 || b === qPerBar - 1) && mod12(p) === bridgeLtPc && mod12(fP) === bridgeLtPc) {
           ok = false; break;
         }
 
@@ -2100,7 +2186,7 @@ function bestFloridBridgeCostInPrevMeasure({
           const allowV7 = prevChord.isSeventh && (semiMod === 10 || semiMod === 2);
           if ((semiMod === 1 || semiMod === 2 || semiMod === 10 || semiMod === 11) && !allowV7) { ok = false; break; }
           if (semiMod === 6) {
-            if (keyCtx.isAncient || fId === botVoiceId || vId === botVoiceId) { ok = false; break; }
+            if ((keyCtx.isAncient && !prevChord.isMusicaFicta) || fId === botVoiceId || vId === botVoiceId) { ok = false; break; }
             // §55C: If either voice's tritone tone continues to bar end and nextChord contains a resolution target, it MUST resolve stepwise!
             const fContinuesToEnd = voiceRoles[fId] !== 'sp4' || b >= (qPerBar === 3 ? 2 : 2);
             const fNextP = fixedSlices[fId][qPerBar];

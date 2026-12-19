@@ -47,8 +47,9 @@ export function mod12(n) {
  * Builds a complete KeyContext for a (tonicPc, modeName) pair.
  * Provides exact pitch-to-scale-degree mapping, diatonic spelling, and legal Artinfuser chords (§8).
  */
-export function buildKeyContext(tonicPc, modeName = 'major') {
+export function buildKeyContext(tonicPc, modeName = 'major', options = {}) {
   const mode = MODES[modeName] || MODES.major;
+  const musicaFicta = Boolean(options?.musicaFicta && mode.isAncient);
   const root = mod12(tonicPc);
   const baseInfo = mode.type === 'minor'
     ? TONIC_SPELLING_MINOR[root]
@@ -99,6 +100,41 @@ export function buildKeyContext(tonicPc, modeName = 'major') {
   }
 
   const allowedPcs = new Set(pcToDegreeInfo.keys());
+
+  // Optional Renaissance Musica Ficta in ancient church modes (cadential subsemitonium & final Picardy 3rd).
+  // Registered in `pcToDegreeInfo` for exact spelling/interval analysis, kept OUT of `allowedPcs`
+  // so interior measures remain strictly diatonic and authentically modal.
+  let fictaRaised7Pc = null;
+  let fictaPicardyPc = null;
+  let fictaLeadingTonePc = null;
+  if (musicaFicta) {
+    if (modeName === 'dorian' || modeName === 'mixolydian' || modeName === 'aeolian') {
+      fictaRaised7Pc = mod12(root + 11);
+      fictaLeadingTonePc = fictaRaised7Pc;
+      pcToDegreeInfo.set(fictaRaised7Pc, {
+        degree: 6,
+        raised: true,
+        ficta: true,
+        letterIdx: degreeLetters[6],
+        alter: computeAlter(degreeLetters[6], fictaRaised7Pc),
+      });
+    } else if (modeName === 'lydian') {
+      fictaLeadingTonePc = baseScalePcs[6];
+    }
+    if (modeName === 'dorian' || modeName === 'phrygian' || modeName === 'aeolian') {
+      fictaPicardyPc = mod12(root + 4);
+      pcToDegreeInfo.set(fictaPicardyPc, {
+        degree: 2,
+        raised: true,
+        ficta: true,
+        picardy: true,
+        letterIdx: degreeLetters[2],
+        alter: computeAlter(degreeLetters[2], fictaPicardyPc),
+      });
+    }
+  }
+  const fictaPcs = new Set([fictaRaised7Pc, fictaPicardyPc].filter(x => x != null));
+
   const tonicSpell = spellMidiInKey(60 + root, pcToDegreeInfo, fifths);
   const tonicName = tonicSpell.step + (tonicSpell.alter === 1 ? '#' : tonicSpell.alter === -1 ? 'b' : '');
 
@@ -109,8 +145,13 @@ export function buildKeyContext(tonicPc, modeName = 'major') {
     type: mode.type,
     isMinor: modeName === 'melodic_minor',
     isAncient: mode.isAncient,
+    musicaFicta,
     hasLeadingTone: mode.hasLeadingTone,
     leadingTonePc,
+    fictaRaised7Pc,
+    fictaPicardyPc,
+    fictaLeadingTonePc,
+    fictaPcs,
     natural6Pc,
     raised6Pc,
     natural7Pc,
@@ -128,6 +169,18 @@ export function buildKeyContext(tonicPc, modeName = 'major') {
 
   keyCtx.chords = buildAllowedChords(keyCtx);
   return keyCtx;
+}
+
+/**
+ * Checks whether pitch class `pc` is permitted under `chord` (diatonic scale OR active Musica Ficta chord).
+ */
+export function isPitchAllowedForChord(pc, keyCtx, chord = null, isFinalBar = false) {
+  if (!keyCtx) return true;
+  if (keyCtx.allowedPcs.has(pc)) return true;
+  if (!keyCtx.musicaFicta) return false;
+  if (keyCtx.fictaRaised7Pc != null && pc === keyCtx.fictaRaised7Pc && chord?.usesFictaLeadingTone) return true;
+  if (keyCtx.fictaPicardyPc != null && pc === keyCtx.fictaPicardyPc && chord?.isPicardy && isFinalBar) return true;
+  return false;
 }
 
 function computeAlter(letterIdx, targetPc) {
@@ -377,6 +430,92 @@ function buildAllowedChords(keyCtx) {
     });
   }
 
+  // Musica Ficta cadential subsemitonium (V, V6, #vii°6) and final Picardy third (I) in ancient church modes
+  if (keyCtx.musicaFicta && keyCtx.fictaRaised7Pc != null) {
+    const rV = baseScalePcs[4];
+    const tV = keyCtx.fictaRaised7Pc;
+    const fV = baseScalePcs[1];
+    for (const inv of [0, 1]) {
+      const pcs = [rV, tV, fV];
+      chords.push({
+        id: idCounter++,
+        rootDeg: 4,
+        rootPc: rV,
+        thirdPc: tV,
+        fifthPc: fV,
+        seventhPc: null,
+        pcs,
+        pcsSet: new Set(pcs),
+        quality: 'major',
+        inversion: inv,
+        bassPc: inv === 0 ? rV : tV,
+        isSeventh: false,
+        usesRaised6: false,
+        usesNatural6: false,
+        usesRaised7: false,
+        usesNatural7: false,
+        isMusicaFicta: true,
+        fictaRole: 'cadence',
+        usesFictaLeadingTone: true,
+        label: inv === 0 ? 'V' : 'V6',
+      });
+    }
+    const rVII = keyCtx.fictaRaised7Pc;
+    const tVII = baseScalePcs[1];
+    const fVII = baseScalePcs[3];
+    const pcsVII = [rVII, tVII, fVII];
+    chords.push({
+      id: idCounter++,
+      rootDeg: 6,
+      rootPc: rVII,
+      thirdPc: tVII,
+      fifthPc: fVII,
+      seventhPc: null,
+      pcs: pcsVII,
+      pcsSet: new Set(pcsVII),
+      quality: 'dim',
+      inversion: 1,
+      bassPc: tVII,
+      isSeventh: false,
+      usesRaised6: false,
+      usesNatural6: false,
+      usesRaised7: false,
+      usesNatural7: false,
+      isMusicaFicta: true,
+      fictaRole: 'cadence',
+      usesFictaLeadingTone: true,
+      label: '#vii°6',
+    });
+  }
+  if (keyCtx.musicaFicta && keyCtx.fictaPicardyPc != null) {
+    const rI = baseScalePcs[0];
+    const tI = keyCtx.fictaPicardyPc;
+    const fI = baseScalePcs[4];
+    const pcsI = [rI, tI, fI];
+    chords.push({
+      id: idCounter++,
+      rootDeg: 0,
+      rootPc: rI,
+      thirdPc: tI,
+      fifthPc: fI,
+      seventhPc: null,
+      pcs: pcsI,
+      pcsSet: new Set(pcsI),
+      quality: 'major',
+      inversion: 0,
+      bassPc: rI,
+      isSeventh: false,
+      usesRaised6: false,
+      usesNatural6: false,
+      usesRaised7: false,
+      usesNatural7: false,
+      isMusicaFicta: true,
+      fictaRole: 'final',
+      isPicardy: true,
+      label: 'I',
+    });
+  }
+
   return chords;
 }
 
@@ -395,20 +534,20 @@ function formatChordRoman(deg, quality, inv, rootPc, keyCtx) {
  * Detects the most plausible Artinfuser KeyContext from Cantus Firmus MIDI pitches.
  * Supports optional forced mode or forced tonic+mode from UI.
  */
-export function detectKey(pitches, forcedMode = 'auto', forcedRoot = null) {
+export function detectKey(pitches, forcedMode = 'auto', forcedRoot = null, options = {}) {
   if (!pitches || pitches.length === 0) {
-    return buildKeyContext(0, 'major');
+    return buildKeyContext(0, 'major', options);
   }
 
   const startPc = mod12(pitches[0]);
   const endPc = mod12(pitches[pitches.length - 1]);
   const penultPc = pitches.length >= 2 ? mod12(pitches[pitches.length - 2]) : endPc;
-  return chooseKey(pitches.map(pitch => mod12(pitch)), null, startPc, penultPc, endPc, forcedMode, forcedRoot);
+  return chooseKey(pitches.map(pitch => mod12(pitch)), null, startPc, penultPc, endPc, forcedMode, forcedRoot, options);
 }
 
 /** Sounding duration and metric position determine the evidence for a key. */
-export function detectKeyFromMelody(notes, measures, stepsPerQuarter, forcedMode = 'auto', forcedRoot = null, meter = '4/4') {
-  if (!notes.length) return detectKey([], forcedMode, forcedRoot);
+export function detectKeyFromMelody(notes, measures, stepsPerQuarter, forcedMode = 'auto', forcedRoot = null, meter = '4/4', options = {}) {
+  if (!notes.length) return detectKey([], forcedMode, forcedRoot, options);
   const barSteps = barStepsFor(meter, stepsPerQuarter);
   const pitchClasses = notes.map(note => mod12(note.pitch));
   const weights = notes.map(note => note.durationSteps / stepsPerQuarter * (note.startStep % barSteps === 0 ? 1.5 : 1));
@@ -431,12 +570,12 @@ export function detectKeyFromMelody(notes, measures, stepsPerQuarter, forcedMode
   const opening = structuralNote(initialBar, true) ?? notes[0];
   const ending = structuralNote(measures - 1) ?? notes.at(-1);
   const penultimate = structuralNote(measures - 2, true) ?? ending;
-  return chooseKey(pitchClasses, weights, mod12(opening.pitch), mod12(penultimate.pitch), mod12(ending.pitch), forcedMode, forcedRoot);
+  return chooseKey(pitchClasses, weights, mod12(opening.pitch), mod12(penultimate.pitch), mod12(ending.pitch), forcedMode, forcedRoot, options);
 }
 
-function chooseKey(pitchClasses, weights, startPc, penultPc, endPc, forcedMode, forcedRoot) {
+function chooseKey(pitchClasses, weights, startPc, penultPc, endPc, forcedMode, forcedRoot, options = {}) {
   if (forcedMode !== 'auto' && forcedRoot !== null && forcedRoot !== 'auto') {
-    return buildKeyContext(Number(forcedRoot), forcedMode);
+    return buildKeyContext(Number(forcedRoot), forcedMode, options);
   }
   const pcs = [...new Set(pitchClasses)];
 
@@ -453,7 +592,7 @@ function chooseKey(pitchClasses, weights, startPc, penultPc, endPc, forcedMode, 
 
   for (const root of candidateRoots) {
     for (const modeName of candidateModes) {
-      const ctx = buildKeyContext(root, modeName);
+      const ctx = buildKeyContext(root, modeName, options);
       let score = 0;
 
       for (const [i, pc] of pitchClasses.entries()) {
@@ -502,7 +641,7 @@ function chooseKey(pitchClasses, weights, startPc, penultPc, endPc, forcedMode, 
     }
   }
 
-  return best || buildKeyContext(endPc, 'major');
+  return best || buildKeyContext(endPc, 'major', options);
 }
 
 /** Modulating sequences A–C listed under §57. */
@@ -519,7 +658,18 @@ export function modulatingProgression(previous, next, keyCtx) {
  * Artinfuser §28B & §55C table: Expected resolution pitch class(es) for a tritone note in Major / Melodic Minor.
  */
 export function expectedTritoneResolutionPcs(pc, keyCtx) {
-  if (!keyCtx || keyCtx.isAncient) return [];
+  if (!keyCtx) return [];
+  if (keyCtx.isAncient) {
+    if (keyCtx.musicaFicta && keyCtx.fictaRaised7Pc != null) {
+      if (pc === keyCtx.fictaRaised7Pc) return [keyCtx.root];
+      if (pc === keyCtx.baseScalePcs[3]) {
+        return keyCtx.fictaPicardyPc != null
+          ? [keyCtx.baseScalePcs[2], keyCtx.fictaPicardyPc]
+          : [keyCtx.baseScalePcs[2]];
+      }
+    }
+    return [];
+  }
   if (keyCtx.mode === 'major') {
     if (pc === keyCtx.baseScalePcs[3]) return [keyCtx.baseScalePcs[2]]; // IV -> III
     if (pc === keyCtx.leadingTonePc) return [keyCtx.root];              // VII -> I

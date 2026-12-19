@@ -14,6 +14,7 @@ export const SEVERITIES = {
   red: { label: 'Verboten', order: 0 },
   yellow: { label: 'Ausnahmefall', order: 1 },
   green: { label: 'Stilhinweis', order: 2 },
+  strict: { label: 'Strenger Satz', order: 3 },
 };
 
 import { bindIssueMarker, closeIssuePopup, issueAbbr, issueNoteKeys, issueOrigin } from './diagnostics.js';
@@ -89,7 +90,8 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   const issuesAtStep = new Map();
   const noteColors = new Map();
   const noteGroups = [];
-  for (const issue of validation?.violations ?? []) {
+  const allScoreIssues = [...(validation?.violations ?? []), ...(validation?.strictNotes ?? [])];
+  for (const issue of allScoreIssues) {
     if (issue.step == null) continue;
     for (const key of issueNoteKeys(piece, issue, validation)) {
       const current = noteColors.get(key);

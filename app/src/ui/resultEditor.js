@@ -20,7 +20,7 @@ const PENCIL_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="
 const KEYS = { '1': 'whole', '2': 'half', '3': 'quarter', '4': 'eighth', '5': 'quarter', '6': 'half', '7': 'whole' };
 
 function hydrateKeyCtx(rawKeyCtx) {
-  return buildKeyContext(rawKeyCtx.root, rawKeyCtx.mode);
+  return buildKeyContext(rawKeyCtx.root, rawKeyCtx.mode, { musicaFicta: Boolean(rawKeyCtx.musicaFicta) });
 }
 
 export function reconcileEditedHarmonies(piece, editedMeasures = []) {

@@ -92,6 +92,10 @@ export function evaluateProfile(reference, overrides) {
   });
   result.totalCost = result.redCost+result.yellowCost+result.greenCost;
   result.validStrict = !result.redCount && !result.styleExceptions?.length;
+  if (reference.strictNotes) {
+    result.strictNotes = reference.strictNotes;
+    result.strictNoteCount = reference.strictNotes.length;
+  }
   if ('solverRedCount' in result) {
     result.solverRedCount=result.redCount;
     result.solverYellowCost=result.yellowCost;

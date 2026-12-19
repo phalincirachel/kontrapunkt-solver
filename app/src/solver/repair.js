@@ -1,6 +1,7 @@
 import { scorePreview } from './preview.js';
 import { buildVoiceTrack, buildPiece } from '../theory/score.js';
 import { VOCAL_RANGES } from '../theory/constants.js';
+import { isPitchAllowedForChord, mod12 } from '../theory/key.js';
 import { assertLocks, intersects, lockWindow } from '../theory/locks.js';
 import { validatePiece } from '../validator/validator.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
@@ -38,32 +39,38 @@ function improves(a,b) {
 function locations(state,locks,manual) {
   const {piece,validation:v,texture}=state;
   const result=new Map();
-  const issues=[...v.violations.filter(x=>x.severity==='red'),...texture,
-    ...v.violations.filter(x=>x.severity==='yellow')];
-  if (manual) issues.push(...v.violations.filter(x=>x.severity==='green'));
-  for (const delta of [0,-1,1,-2,2]) for (const issue of issues) {
-    for (const id of issue.voices?.length ? issue.voices : piece.activeVoiceIds) {
-      const track=piece.voices[id];
-      if (!track || ['cantus','melody'].includes(track.role)) continue;
-      for (const s of [issue.step,issue.fromStep]) {
-        if (s==null) continue;
-        const st=track.atStep[s];
-        if (!st) continue;
-        const n=track.notes[st.noteIndex+delta];
-        if (!n || locks.some(l=>intersects(l,lockWindow(piece,id,n.startStep,n.endStep)))) continue;
-        result.set(id+'/'+n.index,{id,n});
+  const reds=v.violations.filter(x=>x.severity==='red');
+  const others=[...texture,...v.violations.filter(x=>x.severity==='yellow')];
+  if (manual) others.push(...v.violations.filter(x=>x.severity==='green'));
+  const collect=list=>{
+    for (const delta of [0,-1,1,-2,2]) for (const issue of list) {
+      for (const id of issue.voices?.length ? issue.voices : piece.activeVoiceIds) {
+        const track=piece.voices[id];
+        if (!track || ['cantus','melody'].includes(track.role)) continue;
+        for (const s of [issue.step,issue.fromStep]) {
+          if (s==null) continue;
+          const st=track.atStep[s];
+          if (!st) continue;
+          const n=track.notes[st.noteIndex+delta];
+          if (!n || locks.some(l=>intersects(l,lockWindow(piece,id,n.startStep,n.endStep)))) continue;
+          result.set(id+'/'+n.index,{id,n});
+        }
       }
     }
-  }
+  };
+  collect(reds);
+  collect(others);
   return [...result.values()];
 }
 
-function pitches(piece,id,n) {
+function pitches(piece,id,n,candidateChord = null) {
   const range=piece.vocalRanges?.[id]??VOCAL_RANGES[id];
-  const chord=piece.harmonyAtStep[n.startStep]?.chord;
+  const chord=candidateChord ?? piece.harmonyAtStep[n.startStep]?.chord;
+  const barSteps = piece.totalSteps / Math.max(1, piece.measures);
+  const isFinalBar = Math.floor(n.startStep / barSteps) === piece.measures - 1;
   const opts=[];
   for (let p=range.min;p<=range.max;p++) {
-    if (p!==n.pitch && piece.keyCtx.allowedPcs.has(p%12)) opts.push(p);
+    if (p!==n.pitch && isPitchAllowedForChord(mod12(p), piece.keyCtx, chord, isFinalBar)) opts.push(p);
   }
   const score=p=>Math.abs(p-n.pitch)+(chord?.pcsSet.has(p%12)?0:4);
   return opts.sort((a,b)=>score(a)-score(b));
@@ -87,9 +94,14 @@ function* reharmonizations(state,locks,preview) {
     if (ids.length<2) continue;
     const pitchesAtStart=ids.map(id=>piece.voices[id].atStep[h.startStep].pitch);
     const bottom=Math.min(...pitchesAtStart);
+    const barSteps = piece.totalSteps / Math.max(1, piece.measures);
+    const hMeas = Math.floor(h.startStep / barSteps);
+    const hIsPenult = hMeas === piece.measures - 2;
+    const hIsLast = hMeas === piece.measures - 1;
     const proposals=[];
     for (const chord of piece.keyCtx.chords) {
       if (chord.id===h.chord.id || chord.isSeventh) continue;
+      if (chord.isMusicaFicta && !((chord.fictaRole === 'cadence' && hIsPenult) || (chord.fictaRole === 'final' && hIsLast))) continue;
       const edits=[];
       for (const id of ids) {
         const track=piece.voices[id],st=track.atStep[h.startStep];
@@ -102,7 +114,7 @@ function* reharmonizations(state,locks,preview) {
           edits.push(null);
           break;
         }
-        const alternatives=pitches(piece,id,n).filter(fits).sort((a,b)=>Math.abs(a-n.pitch)-Math.abs(b-n.pitch));
+        const alternatives=pitches(piece,id,n,chord).filter(fits).sort((a,b)=>Math.abs(a-n.pitch)-Math.abs(b-n.pitch));
         edits.push(alternatives.length?{id,n,alternatives}:null);
       }
       if (edits.length>2 || edits.includes(null)) continue;
@@ -138,7 +150,7 @@ export async function repairScore(piece,{reference=validatePiece(piece),profile=
   let best=before, tested=0;
   const consider=p=>{
     tested++;
-    const ref=validatePiece(p);
+    const ref=validatePiece(p, { includeStrictNotes: false });
     if (!profile && (ref.redCount>best.validation.redCount || ref.yellowCount>best.validation.yellowCount ||
         ref.yellowCost>best.validation.yellowCost)) return;
     const candidate=describe(p,ref,profile);
@@ -206,5 +218,9 @@ export async function repairScore(piece,{reference=validatePiece(piece),profile=
     if (start===best) break;
   }
   assertLocks(piece,best.piece,locks);
+  if (best!==before) {
+    const fullRef=validatePiece(best.piece);
+    best={...best,reference:fullRef,validation:evaluateProfile(fullRef,profile)};
+  }
   return {...best,changed:best!==before,tested,before};
 }

@@ -96,6 +96,7 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
   if (shouldCancel?.()) throw new Error('Cancelled');
   const pool=[], seen=new Set();
   let best=null;
+  let alternateBest=null;
   function collect(donor) {
     if (!donor || shouldCancel?.()) return;
     const candidate=combineScores(piece,donor,locks);
@@ -113,6 +114,7 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
   const solved=await solveCounterpoint({...input,effort,shouldCancel,meter:piece.meter,
     voiceRoles:Object.fromEntries(ids.map(id=>[id,piece.voices[id].role])),
     vocalRanges:piece.vocalRanges,mode:piece.keyCtx.mode,tonic:piece.keyCtx.root,
+    musicaFicta:Boolean(piece.keyCtx.musicaFicta),
     autoTransposeCf:false,ruleProfile:profile,
     onProgress:info=>onProgress?.(Math.round(info.percent*0.7)),
     onCandidate:(_,donor)=>collect(donor)});
@@ -147,13 +149,19 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
     }
   }
   function consider(candidate) {
-    if (signature(candidate.piece)===original || candidate.rank.some((x,i)=>x>baseline.rank[i]) ||
+    if (signature(candidate.piece)===original ||
         candidate.reference.yellowCost>baseline.reference.yellowCost ||
         candidate.reference.redCost>baseline.reference.redCost ||
-        candidate.reference.redCount>baseline.reference.redCount ||
-        (best && compare(candidate,best)>=0)) return;
+        candidate.reference.redCount>baseline.reference.redCount) return;
+    const ruleOk = !candidate.rank.slice(0, 7).some((x, i) => x > baseline.rank[i]);
+    if (!ruleOk) return;
     assertLocks(piece,candidate.piece,locks);
-    best=candidate;
+    if (candidate.rank[7] <= baseline.rank[7]) {
+      if (!best || compare(candidate,best)<0) best=candidate;
+    } else if (baseline.reference.redCount === 0 && baseline.reference.yellowCount === 0
+      && candidate.reference.greenCost <= baseline.reference.greenCost) {
+      if (!alternateBest || compare(candidate,alternateBest)<0) alternateBest=candidate;
+    }
   }
   for (const [i,c] of pool.entries()) {
     if (shouldCancel?.()) throw new Error('Cancelled');
@@ -163,5 +171,5 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
     if (polished.changed) consider(assess(polished.piece,profile));
   }
   if (shouldCancel?.()) throw new Error("Cancelled");
-  return best;
+  return best ?? alternateBest;
 }

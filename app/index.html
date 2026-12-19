@@ -22,6 +22,8 @@
       --yellow-bg: #f8efd5;
       --green: #2e6448;
       --green-bg: #e4efe5;
+      --strict: #2c5577;
+      --strict-bg: #e7f0f8;
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -297,6 +299,7 @@
     .severity-red { --severity-ink: var(--red); --severity-bg: var(--red-bg); }
     .severity-yellow { --severity-ink: var(--yellow); --severity-bg: var(--yellow-bg); }
     .severity-green { --severity-ink: var(--green); --severity-bg: var(--green-bg); }
+    .severity-strict { --severity-ink: var(--strict); --severity-bg: var(--strict-bg); }
     .rule-pill, .sev-tag { color: var(--severity-ink); background: var(--severity-bg); border-radius: 5px; font-weight: 650; }
     .rule-pill { padding: 4px 9px; font-size: 0.8rem; border: 1px solid transparent; }
     .rule-pill-btn { cursor: pointer; transition: opacity 0.14s, border-color 0.14s; }
@@ -310,6 +313,7 @@
     [data-rule-color="red"] { --note-ink: var(--red); }
     [data-rule-color="yellow"] { --note-ink: #ad7700; }
     [data-rule-color="green"] { --note-ink: #168047; }
+    [data-rule-color="strict"] { --note-ink: var(--strict); }
     [data-rule-color], [data-rule-color] [fill]:not([fill="none"]) { fill: var(--note-ink); }
     [data-rule-color] [stroke]:not([stroke="none"]) { stroke: var(--note-ink); }
     .score-issue-chip { cursor: pointer; }
@@ -548,6 +552,10 @@
           <input type="checkbox" id="autoTransposeCheck" checked>
           <span id="autoTransposeLabel">Adapt cantus to voice range</span>
         </label>
+        <label class="check-row">
+          <input type="checkbox" id="musicaFictaCheck" checked>
+          <span id="musicaFictaLabel">Musica Ficta (cadential leading tones &amp; Picardy third)</span>
+        </label>
         <label class="check-row" id="halfBarHarmonyOption">
           <input type="checkbox" id="halfBarHarmonyCheck">
           <span id="halfBarHarmonyLabel">Allow additional chord changes on beat 3</span>
@@ -674,6 +682,7 @@
         <button type="button" class="rule-pill rule-pill-btn severity-red" id="badgeRed" data-sev="red" aria-pressed="true"></button>
         <button type="button" class="rule-pill rule-pill-btn severity-yellow" id="badgeYellow" data-sev="yellow" aria-pressed="true"></button>
         <button type="button" class="rule-pill rule-pill-btn severity-green" id="badgeGreen" data-sev="green" aria-pressed="true"></button>
+        <button type="button" class="rule-pill rule-pill-btn severity-strict" id="badgeStrict" data-sev="strict" aria-pressed="true"></button>
       </div>
       <div class="rule-list">
         <table class="rule-table">

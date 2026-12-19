@@ -85,7 +85,7 @@ let previewAnimation = 0;
 let previewSystems = [];
 let melodyPlayingState = false;
 const mutedVoices = new Set();
-const visibleSeverities = new Set(['red', 'yellow', 'green']);
+const visibleSeverities = new Set(['red', 'yellow', 'green', 'strict']);
 
 function initWorker() {
   try {
@@ -142,6 +142,7 @@ export function initApp() {
   const melodyTransposeUp = document.getElementById('melodyTransposeUp');
   const effortSelect = document.getElementById('effortSelect');
   const autoTransposeCheck = document.getElementById('autoTransposeCheck');
+  const musicaFictaCheck = document.getElementById('musicaFictaCheck');
   const solveBtn = document.getElementById('solveBtn');
   const playBtn = document.getElementById('playBtn');
   const pauseAudioBtn = document.getElementById('pauseAudioBtn');
@@ -177,10 +178,11 @@ export function initApp() {
     if (!draft?.notes?.length) return null;
     const mode = modeSelect.value;
     const tonic = tonicSelect.value === 'auto' ? 'auto' : parseInt(tonicSelect.value, 10);
+    const musicaFicta = musicaFictaCheck ? musicaFictaCheck.checked : true;
     if (isWholeNoteCantus(draft)) {
-      return detectKey(draft.notes.map(note => note.pitch), mode, tonic);
+      return detectKey(draft.notes.map(note => note.pitch), mode, tonic, { musicaFicta });
     }
-    return detectKeyFromMelody(draft.notes, draft.measures, EDITOR_QUARTER, mode, tonic, draft.meter || '4/4');
+    return detectKeyFromMelody(draft.notes, draft.measures, EDITOR_QUARTER, mode, tonic, draft.meter || '4/4', { musicaFicta });
   }
 
   function computeAdaptedVocalRanges(draft, cantusId) {
@@ -923,6 +925,7 @@ export function initApp() {
       ...(adaptedRanges ? { vocalRanges: adaptedRanges } : {}),
       mode: modeSelect.value,
       tonic: tonicSelect.value === 'auto' ? 'auto' : parseInt(tonicSelect.value, 10),
+      musicaFicta: musicaFictaCheck ? musicaFictaCheck.checked : true,
       autoTransposeCf: autoTransposeCheck.checked,
       effort: effortSelect.value,
       ruleProfile: ruleMenu.current(),
@@ -1030,6 +1033,8 @@ export function initApp() {
     tonicTransposeBtn.setAttribute('aria-label', t('tonicTransposeTitle'));
     tonicTransposeBtn.setAttribute('title', t('tonicTransposeTitle'));
     document.getElementById('autoTransposeLabel').textContent = t('autoTransposeLabel');
+    const fictaLbl = document.getElementById('musicaFictaLabel');
+    if (fictaLbl) fictaLbl.textContent = t('musicaFictaLabel');
     document.getElementById('halfBarHarmonyLabel').textContent = t('halfBarHarmonyLabel');
     document.getElementById('effortLabel').textContent = t('effortLabel');
     for (const opt of effortSelect.options) {
@@ -1076,8 +1081,10 @@ export function initApp() {
   langToggleBtn.addEventListener('click', () => toggleLang());
   onLangChange(() => applyI18n());
 
+  musicaFictaCheck?.addEventListener('change', () => syncEditorContext(editor.draft));
+
   // Initial setup
-  for (const id of ['badgeRed', 'badgeYellow', 'badgeGreen']) {
+  for (const id of ['badgeRed', 'badgeYellow', 'badgeGreen', 'badgeStrict']) {
     const btn = document.getElementById(id);
     if (!btn) continue;
     btn.addEventListener('click', () => {
@@ -1393,6 +1400,11 @@ function refreshLocalizedResult(data) {
   document.getElementById('badgeRed').textContent = `${validation.redCount} ${t(validation.redCount === 1 ? 'redSingular' : 'redPlural')}`;
   document.getElementById('badgeYellow').textContent = `${validation.yellowCount} ${t(validation.yellowCount === 1 ? 'yellowSingular' : 'yellowPlural')}`;
   document.getElementById('badgeGreen').textContent = `${validation.greenCount} ${t(validation.greenCount === 1 ? 'greenSingular' : 'greenPlural')}`;
+  const strictBadge = document.getElementById('badgeStrict');
+  if (strictBadge) {
+    const strictCount = validation.strictNotes?.length ?? 0;
+    strictBadge.textContent = `${strictCount} ${t(strictCount === 1 ? 'strictSingular' : 'strictPlural')}`;
+  }
 
   renderViolationTable(piece, validation);
 }
@@ -1420,7 +1432,8 @@ function presentResult(data) {
   visibleSeverities.add('red');
   visibleSeverities.add('yellow');
   visibleSeverities.add('green');
-  for (const id of ['badgeRed', 'badgeYellow', 'badgeGreen']) {
+  visibleSeverities.add('strict');
+  for (const id of ['badgeRed', 'badgeYellow', 'badgeGreen', 'badgeStrict']) {
     document.getElementById(id)?.setAttribute('aria-pressed', 'true');
   }
   refreshLocalizedResult(data);
@@ -1436,8 +1449,9 @@ function renderViolationTable(piece, validation) {
   const tbody = document.getElementById('violationTableBody');
   tbody.replaceChildren();
   issueRows.clear();
-  const visible = validation.violations.filter(v => visibleSeverities.has(v.severity));
-  if (validation.violations.length === 0) {
+  const allEntries = [...validation.violations, ...(validation.strictNotes ?? [])];
+  const visible = allEntries.filter(v => visibleSeverities.has(v.severity));
+  if (allEntries.length === 0) {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
     td.colSpan = 4;

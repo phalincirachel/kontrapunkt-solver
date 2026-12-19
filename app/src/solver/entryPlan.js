@@ -96,13 +96,42 @@ export function getAllScalePitchesInRange(voiceId, keyCtx, vocalRanges = VOCAL_R
   return getPitchesInRangeForPcs(voiceId, keyCtx.allowedPcs, vocalRanges);
 }
 
+const LEGAL_LEAP_CACHE = new WeakMap();
+let lastLegalKey = null;
+let lastLegalTable = null;
+
+function getLegalLeapTable(keyCtx) {
+  if (keyCtx === lastLegalKey) return lastLegalTable;
+  let table = LEGAL_LEAP_CACHE.get(keyCtx);
+  if (!table) {
+    table = new Uint8Array(128 * 128);
+    LEGAL_LEAP_CACHE.set(keyCtx, table);
+  }
+  lastLegalKey = keyCtx;
+  lastLegalTable = table;
+  return table;
+}
+
 /**
  * Checks if melodic transition `pA -> pB` is a legal 2-note Artinfuser melodic step/leap (§27).
  */
 export function isLegalMelodicStepOrLeap(pA, pB, keyCtx, allowUnison = false) {
   if (pA === pB) return allowUnison;
-  const semiAbs = Math.abs(pB - pA);
+  const semiAbs = pB > pA ? pB - pA : pA - pB;
   if (semiAbs > 12 || semiAbs === 6 || semiAbs === 10 || semiAbs === 11) return false;
+  if (keyCtx && pA >= 0 && pA < 128 && pB >= 0 && pB < 128 && (pA | 0) === pA && (pB | 0) === pB) {
+    const table = getLegalLeapTable(keyCtx);
+    const idx = (pA << 7) | pB;
+    const cached = table[idx];
+    if (cached !== 0) return cached === 2;
+    const ok = computeLegalMelodicStepOrLeap(pA, pB, semiAbs, keyCtx);
+    table[idx] = ok ? 2 : 1;
+    return ok;
+  }
+  return computeLegalMelodicStepOrLeap(pA, pB, semiAbs, keyCtx);
+}
+
+function computeLegalMelodicStepOrLeap(pA, pB, semiAbs, keyCtx) {
   const iv = analyzeInterval(pA, pB, keyCtx);
   if (iv.isChromaticSameDegree || iv.isAugOrDim || iv.genericInterval === 7 || iv.genericInterval > 8) {
     return false;

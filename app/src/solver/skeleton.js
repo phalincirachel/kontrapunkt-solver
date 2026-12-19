@@ -17,7 +17,7 @@
 import { harmonicLeapException } from '../theory/barLeap.js';
 import { VOCAL_RANGES, VOICE_IDS, getVoiceRegister, isAdjacentUpperPair, isHigherVoice } from '../theory/constants.js';
 import { quartersPerMeasure, resolveMeter } from '../theory/meter.js';
-import { mod12, analyzeInterval, spellPitch, expectedTritoneResolutionPcs, modulatingProgression } from '../theory/key.js';
+import { mod12, analyzeInterval, diatonicPos, expectedTritoneResolutionPcs, modulatingProgression } from '../theory/key.js';
 import {
   getPitchesInRangeWithFallback,
   isLegalMelodicStepOrLeap,
@@ -2070,7 +2070,7 @@ function bestFloridBridgeCostInPrevMeasure({
       meter,
       vocalRanges,
     });
-    rawFigs.sort((a, b) => a.localCost - b.localCost);
+    rawFigs = [...rawFigs].sort((a, b) => a.localCost - b.localCost);
     rawBridgeCache.set(cacheKey, rawFigs);
   }
   if (rawFigs.length === 0) return null;
@@ -2352,8 +2352,7 @@ function bestFloridBridgeCostInPrevMeasure({
 }
 
 function diatonicPosInKey(pitch, keyCtx) {
-  const sp = spellPitch(pitch, keyCtx);
-  return sp.octave * 7 + sp.letterIdx;
+  return diatonicPos(pitch, keyCtx);
 }
 
 function passesStructuralMelodicHistory(state, vId, nextPitch, role, keyCtx, m = -1, measures = -1, extraNextPitch = null) {

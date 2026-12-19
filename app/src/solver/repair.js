@@ -150,7 +150,12 @@ export async function repairScore(piece,{reference=validatePiece(piece),profile=
   let best=before, tested=0;
   const consider=p=>{
     tested++;
-    const ref=validatePiece(p, { includeStrictNotes: false });
+    const ref=validatePiece(p, {
+      includeStrictNotes: false,
+      includeInputWarnings: false,
+      skipDetails: true,
+      maxRedCount: profile ? Infinity : best.validation.redCount,
+    });
     if (!profile && (ref.redCount>best.validation.redCount || ref.yellowCount>best.validation.yellowCount ||
         ref.yellowCost>best.validation.yellowCost)) return;
     const candidate=describe(p,ref,profile);

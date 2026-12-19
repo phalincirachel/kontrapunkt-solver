@@ -14,7 +14,7 @@ import { harmonicLeapException } from '../theory/barLeap.js';
 import { VOCAL_RANGES, getVoiceRegister, VOICE_NAMES_DE } from '../theory/constants.js';
 import { resolveMeter } from '../theory/meter.js';
 import { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
-import { mod12, analyzeInterval, spellPitch, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } from '../theory/key.js';
+import { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } from '../theory/key.js';
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } from './nct.js';
 
 export const ARTINFUSER_RULES = Object.freeze({
@@ -110,7 +110,15 @@ function formatLoc(step, quarter, barSteps) {
 /**
  * Validates a complete `CounterpointPiece` against all Artinfuser rules (§§1–71).
  */
-export function validatePiece(piece, { throughStep = piece.totalSteps, includeStrictNotes = true } = {}) {
+export function validatePiece(piece, {
+  throughStep = piece.totalSteps,
+  includeStrictNotes = true,
+  includeInputWarnings = true,
+  skipDetails = false,
+  collectViolations = true,
+  frontierStep = null,
+  maxRedCount = Infinity,
+} = {}) {
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
   const meterObj = resolveMeter(piece.meter);
@@ -120,27 +128,68 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
   const vocalRanges = piece.vocalRanges || VOCAL_RANGES;
   const violations = [];
   const styleExceptions = [];
+  let redCount = 0;
+  let yellowCount = 0;
+  let greenCount = 0;
+  let redCost = 0;
+  let yellowCost = 0;
+  let greenCost = 0;
+  let frontierPendingReds = 0;
+  let aborted = false;
   const addV = (code, step, detail, voiceIds = [], subrule = null, fromStep = null) => {
+    if (aborted) return;
     const def = ARTINFUSER_RULES[code];
     if (!def) throw new Error(`Unknown rule code: ${code}`);
-    violations.push({
-      code,
-      ...(subrule ? {ruleId:code+'.'+subrule} : {}),
-      ...(fromStep != null ? {fromStep} : {}),
-      sec: def.sec,
-      severity: def.severity,
-      cost: def.cost,
-      title: def.title,
-      step,
-      measure: step != null && step >= 0 ? Math.floor(step / barSteps) + 1 : null,
-      beat: step != null && step >= 0 ? (step % barSteps) / quarter + 1 : null,
-      location: formatLoc(step, quarter, barSteps),
-      voices: voiceIds,
-      detail,
-    });
+    if (def.severity === 'red') {
+      redCount++;
+      redCost += def.cost;
+      if (frontierStep != null && step >= frontierStep && (code === 'R06_NCT' || code === 'R55_TRITONE' || code === 'R57_CADENCE')) {
+        frontierPendingReds++;
+      }
+      if (redCount > maxRedCount) {
+        aborted = true;
+        return;
+      }
+    } else if (def.severity === 'yellow') {
+      yellowCount++;
+      yellowCost += def.cost;
+    } else {
+      greenCount++;
+      greenCost += def.cost;
+    }
+    if (!collectViolations) return;
+    if (skipDetails) {
+      violations.push({
+        code,
+        ruleId: subrule ? code + '.' + subrule : undefined,
+        fromStep,
+        severity: def.severity,
+        cost: def.cost,
+        step,
+        measure: step != null && step >= 0 ? Math.floor(step / barSteps) + 1 : null,
+        voices: voiceIds,
+      });
+    } else {
+      violations.push({
+        code,
+        ...(subrule ? {ruleId:code+'.'+subrule} : {}),
+        ...(fromStep != null ? {fromStep} : {}),
+        sec: def.sec,
+        severity: def.severity,
+        cost: def.cost,
+        title: def.title,
+        step,
+        measure: step != null && step >= 0 ? Math.floor(step / barSteps) + 1 : null,
+        beat: step != null && step >= 0 ? (step % barSteps) / quarter + 1 : null,
+        location: formatLoc(step, quarter, barSteps),
+        voices: voiceIds,
+        detail,
+      });
+    }
   };
 
   const { measures, totalSteps, keyCtx, voices, activeVoiceIds, numVoices } = piece;
+  const ivLookup = getIntervalLookup(keyCtx);
   const hasSpeciesFive = activeVoiceIds.some(id => voices[id].role === 'sp5');
   const melodyId = activeVoiceIds.find(id => voices[id].role === 'melody');
   const fixedMelody = voices[melodyId];
@@ -154,6 +203,24 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     ? piece.harmonies
     : extractDistinctHarmonies(harmonyAtStep);
   const nctMap = classifyAllVoiceNotes(piece, harmonyAtStep);
+
+  const makeAborted = () => ({
+    aborted: true,
+    validStrict: false,
+    redCount,
+    yellowCount,
+    greenCount,
+    redCost,
+    yellowCost,
+    greenCost,
+    frontierPendingReds,
+    totalCost: redCost + yellowCost + greenCost,
+    violations,
+    strictNotes: [],
+    strictNoteCount: 0,
+    nctMap,
+    ...(fixedMelody ? { solverRedCount: redCount, solverYellowCost: yellowCost, styleExceptions, inputWarnings: [] } : {}),
+  });
 
   // =========================================================================
   // 1. RHYTHM, ENTRY RESTS, LAST MEASURE & VOCAL RANGES (§11, §17–§20)
@@ -360,19 +427,34 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     disbalVoices = [];
   };
   for (let s = 0; s < throughStep; s++) {
-    const lowVs = [];
-    const highVs = [];
-    for (const vId of activeVoiceIds) {
+    let hasLow = false;
+    let hasHigh = false;
+    for (let vi = 0; vi < activeVoiceIds.length; vi++) {
+      const vId = activeVoiceIds[vi];
       const st = voices[vId].atStep[s];
       if (!st) continue;
       const reg = getVoiceRegister(vId, st.pitch, vocalRanges);
-      if (reg === 0) lowVs.push(vId);
-      if (reg === 2) highVs.push(vId);
+      if (reg === 0) hasLow = true;
+      else if (reg === 2) hasHigh = true;
     }
-    if (lowVs.length > 0 && highVs.length > 0) {
+    if (hasLow && hasHigh) {
       if (disbalRun === 0) {
         disbalStart = s;
-        disbalVoices = [...lowVs, ...highVs];
+        disbalVoices = [];
+        for (let vi = 0; vi < activeVoiceIds.length; vi++) {
+          const vId = activeVoiceIds[vi];
+          const st = voices[vId].atStep[s];
+          if (!st) continue;
+          const reg = getVoiceRegister(vId, st.pitch, vocalRanges);
+          if (reg === 0) disbalVoices.push(vId);
+        }
+        for (let vi = 0; vi < activeVoiceIds.length; vi++) {
+          const vId = activeVoiceIds[vi];
+          const st = voices[vId].atStep[s];
+          if (!st) continue;
+          const reg = getVoiceRegister(vId, st.pitch, vocalRanges);
+          if (reg === 2) disbalVoices.push(vId);
+        }
       }
       disbalRun++;
     } else if (disbalRun > 0) {
@@ -380,6 +462,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     }
   }
   if (disbalRun > 0) flushDisbal();
+  if (aborted) return makeAborted();
 
   // =========================================================================
   // 2. HARMONY, OBLIGATORY CHORDS, COMPLETENESS & HARMONIC RHYTHM (§8, §56-§60)
@@ -389,6 +472,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
   const allowedPenultSplits = meterObj.penultSplitQuarters.map(q => q * quarter);
 
   for (let hIdx = 0; hIdx < harmonies.length; hIdx++) {
+    if (aborted) return makeAborted();
     const h = harmonies[hIdx];
     const chord = h.chord;
     const isFirst = hIdx === 0;
@@ -437,8 +521,10 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
         if (fixedMelody && piece.harmonicRhythm === 'half-bars' && firstInBar && hEndMeas === hStartMeas
           && (harmonyOffset === half || (isThreeFour && allowedPenultSplits.includes(harmonyOffset)))
           && hStartMeas !== measures - 1) {
-          styleExceptions.push({ code: 'R57_CADENCE', step: h.startStep, location: formatLoc(h.startStep, quarter, barSteps),
-            detail: `Zweite Harmonie auf Schlag ${harmonyOffset / quarter + 1} außerhalb der Penultima (§57/§59).` });
+          styleExceptions.push(skipDetails
+            ? { code: 'R57_CADENCE', step: h.startStep }
+            : { code: 'R57_CADENCE', step: h.startStep, location: formatLoc(h.startStep, quarter, barSteps),
+                detail: `Zweite Harmonie auf Schlag ${harmonyOffset / quarter + 1} außerhalb der Penultima (§57/§59).` });
         } else {
           addV('R57_CADENCE', h.startStep, `Eine zweite Harmonie setzt im vorletzten Takt in ${meterObj.id} erst ab Schlag ${meterObj.penultSplitQuarters[0] + 1} ein (§57).`, [], 'split');
         }
@@ -495,59 +581,68 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     }
 
     // §58 Chord completeness & §58 Ambiguous chord start
-    const soundingOnBeat1 = [];
+    let soundingCount = 0;
     let hasArticulatedChordToneOnBeat1 = false;
-    const effectivePcsOnBeat1 = new Set();
+    let anyDirectChordTone = false;
+    let effPcMask = 0;
+    let chordVoiceCount = 0;
+    let lowestCtPitch = Infinity;
+    let lowestOverallId = -1;
+    let lowestOverallSt = null;
+    let lowestOverallNct = null;
 
-    for (const vId of activeVoiceIds) {
+    for (let vi = 0; vi < activeVoiceIds.length; vi++) {
+      const vId = activeVoiceIds[vi];
       const st = voices[vId].atStep[h.startStep];
       if (!st) continue;
-      soundingOnBeat1.push({ vId, st });
+      soundingCount++;
       const nct = nctMap.get(vId)[st.noteIndex];
+      if (lowestOverallSt === null || st.pitch < lowestOverallSt.pitch) {
+        lowestOverallId = vId;
+        lowestOverallSt = st;
+        lowestOverallNct = nct;
+      }
       if (isChordToneAtStep(nct, h.startStep)) {
-        effectivePcsOnBeat1.add(mod12(st.pitch));
+        anyDirectChordTone = true;
+        chordVoiceCount++;
+        if (st.pitch < lowestCtPitch) lowestCtPitch = st.pitch;
+        effPcMask |= 1 << mod12(st.pitch);
         if (hasFloridVoice ? st.isOnset : !st.isTiedAcrossBar) hasArticulatedChordToneOnBeat1 = true;
       } else if (nct?.type === 'suspension' && nct.resPitch != null) {
-        effectivePcsOnBeat1.add(mod12(nct.resPitch)); // §58 fn 42
+        effPcMask |= 1 << mod12(nct.resPitch); // §58 fn 42
       } else if (nct?.type === 'pdd') {
         const nextSp = voices[vId].notes[st.noteIndex + 1];
-        if (nextSp) effectivePcsOnBeat1.add(mod12(nextSp.pitch));
+        if (nextSp) effPcMask |= 1 << mod12(nextSp.pitch);
       }
     }
 
-    if ((fixedMelody || soundingOnBeat1.length > 0) && !hasArticulatedChordToneOnBeat1) {
+    if ((fixedMelody || soundingCount > 0) && !hasArticulatedChordToneOnBeat1) {
       // Allow only if at least one voice holds a chord tone in first bar or only 1 sounding voice
-      const anyDirectChordTone = soundingOnBeat1.some(x => isChordToneAtStep(nctMap.get(x.vId)[x.st.noteIndex], h.startStep));
       if (hasFloridVoice || !anyDirectChordTone) {
         addV('R58_AMBIGUOUS', h.startStep, 'Kein einziger Akkordton auf dem ersten Schlag der Harmonie (§58).');
       }
     }
 
     // Verify lowest sounding non-suspension/non-PDD note on beat 1 matches chord.bassPc!
-    const chordVoicesOnBeat1 = soundingOnBeat1
-      .filter(x => isChordToneAtStep(nctMap.get(x.vId)[x.st.noteIndex], h.startStep))
-      .sort((a, b) => a.st.pitch - b.st.pitch);
-    const lowestOverall = [...soundingOnBeat1].sort((a, b) => a.st.pitch - b.st.pitch)[0];
-    const lowestNct = lowestOverall && nctMap.get(lowestOverall.vId)[lowestOverall.st.noteIndex];
-    const bassResolution = lowestNct?.type === 'suspension' ? lowestNct.resPitch : null;
-    const fixedBassSounds = melodyId != null && lowestOverall?.vId === melodyId && melodyId === activeVoiceIds.at(-1);
-    const hasFixedBassTone = fixedBassSounds && isChordToneAtStep(lowestNct, h.startStep);
-    if (chordVoicesOnBeat1.length >= 2 || (fixedMelody && bassResolution != null && chordVoicesOnBeat1.length > 0) || hasFixedBassTone) {
-      const effectiveBassPc = mod12(bassResolution ?? chordVoicesOnBeat1[0].st.pitch);
+    const bassResolution = lowestOverallNct?.type === 'suspension' ? lowestOverallNct.resPitch : null;
+    const fixedBassSounds = melodyId != null && lowestOverallId === melodyId && melodyId === activeVoiceIds.at(-1);
+    const hasFixedBassTone = fixedBassSounds && isChordToneAtStep(lowestOverallNct, h.startStep);
+    if (chordVoiceCount >= 2 || (fixedMelody && bassResolution != null && chordVoiceCount > 0) || hasFixedBassTone) {
+      const effectiveBassPc = mod12(bassResolution ?? lowestCtPitch);
       if (effectiveBassPc !== chord.bassPc) {
         if (effectiveBassPc === chord.fifthPc) {
-          addV('R08_CHORD', h.startStep, `Quinte im Bass erzeugt verbotenen Quartsextakkord (${chord.label}, §54/§56).`, [lowestOverall.vId]);
+          addV('R08_CHORD', h.startStep, `Quinte im Bass erzeugt verbotenen Quartsextakkord (${chord.label}, §54/§56).`, [lowestOverallId]);
         } else {
-          addV('R08_CHORD', h.startStep, `Basston ${pitchName(lowestOverall.st.pitch, keyCtx)} widerspricht der Umkehrung von ${chord.label} (§8).`, [lowestOverall.vId]);
+          addV('R08_CHORD', h.startStep, `Basston ${pitchName(lowestOverallSt.pitch, keyCtx)} widerspricht der Umkehrung von ${chord.label} (§8).`, [lowestOverallId]);
         }
       }
     }
 
-    if (!isFirst && !isLast && soundingOnBeat1.length >= 3) {
-      const hasThird = effectivePcsOnBeat1.has(chord.thirdPc);
-      const hasRoot = effectivePcsOnBeat1.has(chord.rootPc);
-      const hasFifth = effectivePcsOnBeat1.has(chord.fifthPc);
-      const hasSeventh = chord.isSeventh && chord.seventhPc != null && effectivePcsOnBeat1.has(chord.seventhPc);
+    if (!isFirst && !isLast && soundingCount >= 3) {
+      const hasThird = (effPcMask & (1 << chord.thirdPc)) !== 0;
+      const hasRoot = (effPcMask & (1 << chord.rootPc)) !== 0;
+      const hasFifth = (effPcMask & (1 << chord.fifthPc)) !== 0;
+      const hasSeventh = chord.isSeventh && chord.seventhPc != null && (effPcMask & (1 << chord.seventhPc)) !== 0;
       if (!hasThird || (!hasRoot && !hasFifth)) {
         addV('Y58_INCOMPLETE', h.startStep, `Unvollständiger Akkord ${chord.label} (Terz + Grundton/Quinte erforderlich ab 3 Stimmen, §58).`, [], 'inner');
       } else if (isPenult && !chord.isSeventh && (!hasRoot || !hasThird || !hasFifth)) {
@@ -557,7 +652,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
       } else if (!chord.isSeventh && (!hasRoot || !hasFifth)) {
         addV('G58_FULL_TRIAD', h.startStep, `Akkord ${chord.label} ohne alle 3 Dreiklangstöne (§58 Empfehlung).`);
       }
-    } else if (isPenult && soundingOnBeat1.length === 2 && effectivePcsOnBeat1.size < 2) {
+    } else if (isPenult && soundingCount === 2 && (effPcMask & (effPcMask - 1)) === 0) {
       // §58 p. 49 [GREEN]: In 2 voices, penultimate chord should have at least 2 distinct chord tones on beat 1
       addV('G58_FULL_TRIAD', h.startStep, `Zweistimmiger Penultima-Akkord ${chord.label} sollte mindestens 2 verschiedene Akkordtöne auf Schlag 1 enthalten (§58).`);
     }
@@ -670,10 +765,13 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     }
   }
 
+  if (aborted) return makeAborted();
+
   // =========================================================================
   // 3. MELODIC, NCT & MELODIC-MINOR RULES PER VOICE (§6, §24–§36, §61–§71)
   // =========================================================================
   for (const vId of activeVoiceIds) {
+    if (aborted) return makeAborted();
     const track = voices[vId];
     const role = track.role;
     const notes = track.notes;
@@ -736,7 +834,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     for (let i = 0; i < notes.length - 1; i++) {
       const a = notes[i];
       const b = notes[i + 1];
-      const iv = analyzeInterval(a.pitch, b.pitch, keyCtx);
+      const iv = ivLookup(a.pitch, b.pitch);
       intervals.push(iv);
 
       // §4 / §27Ba Non-diatonic pitch check (allowing active Musica Ficta cadential/Picardy chord tones)
@@ -944,27 +1042,41 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     const maxLeaps10 = (role === 'sp2' || role === 'sp3') ? 6 : 8;
     const maxLeaps15 = (role === 'sp2' || role === 'sp3') ? 8 : 10;
     let inDense10 = false;
-    for (let i = 0; i + 9 <= leapFlags.length; i++) {
-      const c10 = leapFlags.slice(i, i + 9).filter(Boolean).length;
-      if (c10 > maxLeaps10) {
-        if (!inDense10) {
-          addV('Y25_LEAPS', notes[i + 9].startStep, `${vName}: zu hohe Sprungdichte (${c10} Sprünge in 10 Noten, §25).`, [vId], 'density');
-          inDense10 = true;
+    if (leapFlags.length >= 9) {
+      let c10 = 0;
+      for (let k = 0; k < 9; k++) if (leapFlags[k]) c10++;
+      for (let i = 0; i + 9 <= leapFlags.length; i++) {
+        if (i > 0) {
+          if (leapFlags[i - 1]) c10--;
+          if (leapFlags[i + 8]) c10++;
         }
-      } else {
-        inDense10 = false;
+        if (c10 > maxLeaps10) {
+          if (!inDense10) {
+            addV('Y25_LEAPS', notes[i + 9].startStep, `${vName}: zu hohe Sprungdichte (${c10} Sprünge in 10 Noten, §25).`, [vId], 'density');
+            inDense10 = true;
+          }
+        } else {
+          inDense10 = false;
+        }
       }
     }
     let inDense15 = false;
-    for (let i = 0; i + 14 <= leapFlags.length; i++) {
-      const c15 = leapFlags.slice(i, i + 14).filter(Boolean).length;
-      if (c15 > maxLeaps15) {
-        if (!inDense15) {
-          addV('Y25_LEAPS', notes[i + 14].startStep, `${vName}: zu hohe Sprungdichte (${c15} Sprünge in 15 Noten, §25).`, [vId], 'density');
-          inDense15 = true;
+    if (leapFlags.length >= 14) {
+      let c15 = 0;
+      for (let k = 0; k < 14; k++) if (leapFlags[k]) c15++;
+      for (let i = 0; i + 14 <= leapFlags.length; i++) {
+        if (i > 0) {
+          if (leapFlags[i - 1]) c15--;
+          if (leapFlags[i + 13]) c15++;
         }
-      } else {
-        inDense15 = false;
+        if (c15 > maxLeaps15) {
+          if (!inDense15) {
+            addV('Y25_LEAPS', notes[i + 14].startStep, `${vName}: zu hohe Sprungdichte (${c15} Sprünge in 15 Noten, §25).`, [vId], 'density');
+            inDense15 = true;
+          }
+        } else {
+          inDense15 = false;
+        }
       }
     }
 
@@ -1209,7 +1321,9 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
           }
         }
         if (sameAll) {
-          const sig = `${notes[i].startStep % barSteps}:${notes.slice(i, i + fragLen).map(x => x.pitch).join(',')}`;
+          const beat = notes[i].startStep % barSteps;
+          let sig = ((beat * 128 + notes[i].pitch) * 128 + notes[i + 1].pitch) * 128 + notes[i + 2].pitch;
+          if (fragLen === 4) sig = sig * 128 + notes[i + 3].pitch;
           if (!immediateMotifSigs.has(sig)) {
             immediateMotifSigs.add(sig);
             addV('Y32_MELODY', notes[i + fragLen * 2].startStep, `${vName}: dreifache unmittelbare Wiederholung einer ${fragLen}-Ton-Gruppe (§32Ab).`, [vId], 'repeat');
@@ -1220,14 +1334,20 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
       const byBeatAndPitches = new Map();
       for (let i = 0; i + fragLen <= notes.length; i++) {
         const beat = notes[i].startStep % barSteps;
-        const sig = `${beat}:${notes.slice(i, i + fragLen).map(x => x.pitch).join(',')}`;
-        let list = byBeatAndPitches.get(sig);
-        if (!list) { list = []; byBeatAndPitches.set(sig, list); }
-        // Only count non-overlapping occurrences
-        if (list.length === 0 || i >= list[list.length - 1] + fragLen) {
-          list.push(i);
-          if (list.length === 3 && !immediateMotifSigs.has(sig)) {
-            addV('Y32_MELODY', notes[i].startStep, `${vName}: ${fragLen}-Ton-Motiv dreimal auf gleicher Zählzeit wiederholt (§32Ac).`, [vId], 'repeat');
+        let sig = ((beat * 128 + notes[i].pitch) * 128 + notes[i + 1].pitch) * 128 + notes[i + 2].pitch;
+        if (fragLen === 4) sig = sig * 128 + notes[i + 3].pitch;
+        const packed = byBeatAndPitches.get(sig);
+        if (packed === undefined) {
+          byBeatAndPitches.set(sig, 100000 + i);
+        } else {
+          const lastIdx = packed % 100000;
+          // Only count non-overlapping occurrences
+          if (i >= lastIdx + fragLen) {
+            const count = (packed - lastIdx) / 100000 + 1;
+            byBeatAndPitches.set(sig, count * 100000 + i);
+            if (count === 3 && !immediateMotifSigs.has(sig)) {
+              addV('Y32_MELODY', notes[i].startStep, `${vName}: ${fragLen}-Ton-Motiv dreimal auf gleicher Zählzeit wiederholt (§32Ac).`, [vId], 'repeat');
+            }
           }
         }
       }
@@ -1235,16 +1355,16 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
 
     // §32Ca & §32Cb: Many tonic notes in highest or lowest part (excluding last note!)
     if ((vId === activeVoiceIds[0] || vId === activeVoiceIds[activeVoiceIds.length - 1]) && notes.length > 1) {
-      const nonFinal = notes.slice(0, -1);
+      const nonFinalLen = notes.length - 1;
       let inTonic6 = false;
-      for (let i = 0; i + 6 <= nonFinal.length; i++) {
+      for (let i = 0; i + 6 <= nonFinalLen; i++) {
         let tc = 0;
         for (let k = i; k < i + 6; k++) {
-          if (mod12(nonFinal[k].pitch) === keyCtx.root) tc++;
+          if (mod12(notes[k].pitch) === keyCtx.root) tc++;
         }
         if (tc >= 3) {
           if (!inTonic6) {
-            addV('Y32_MELODY', nonFinal[i + 5].startStep, `${vName}: ${tc} Grundtöne innerhalb von 6 Noten in einer Außenstimme (§32Ca).`, [vId], 'tonic');
+            addV('Y32_MELODY', notes[i + 5].startStep, `${vName}: ${tc} Grundtöne innerhalb von 6 Noten in einer Außenstimme (§32Ca).`, [vId], 'tonic');
             inTonic6 = true;
           }
         } else {
@@ -1254,14 +1374,14 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
 
       const maxTonic12 = role === 'sp4' ? 5 : 4;
       let inTonic12 = false;
-      for (let i = 0; i + 12 <= nonFinal.length; i++) {
+      for (let i = 0; i + 12 <= nonFinalLen; i++) {
         let tc = 0;
         for (let k = i; k < i + 12; k++) {
-          if (mod12(nonFinal[k].pitch) === keyCtx.root) tc++;
+          if (mod12(notes[k].pitch) === keyCtx.root) tc++;
         }
         if (tc >= maxTonic12) {
           if (!inTonic12) {
-            addV('Y32_MELODY', nonFinal[i + 11].startStep, `${vName}: ${tc} Grundtöne innerhalb von 12 Noten in einer Außenstimme (§32Cb).`, [vId], 'tonic');
+            addV('Y32_MELODY', notes[i + 11].startStep, `${vName}: ${tc} Grundtöne innerhalb von 12 Noten in einer Außenstimme (§32Cb).`, [vId], 'tonic');
             inTonic12 = true;
           }
         } else {
@@ -1273,8 +1393,14 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     // §32Da: 5 consecutive notes within <= 2nd interval (<= 2 semitones) -> RED!
     let inStag2 = false;
     for (let i = 0; i + 5 <= notes.length; i++) {
-      const slice = notes.slice(i, i + 5).map(x => x.pitch);
-      if (Math.max(...slice) - Math.min(...slice) <= 2) {
+      let minP = notes[i].pitch;
+      let maxP = minP;
+      for (let k = i + 1; k < i + 5; k++) {
+        const p = notes[k].pitch;
+        if (p < minP) minP = p;
+        else if (p > maxP) maxP = p;
+      }
+      if (maxP - minP <= 2) {
         if (!inStag2) {
           addV('R32_MOTIF_RED', notes[i + 4].startStep, `${vName}: Stagnation – 5 aufeinanderfolgende Noten innerhalb einer Sekunde (§32Da).`, [vId], 'stagnation');
           inStag2 = true;
@@ -1288,8 +1414,14 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     const stag3Len = (role === 'sp1' || role === 'sp4') ? 7 : (role === 'sp2' ? 8 : 9);
     let inStag3 = false;
     for (let i = 0; i + stag3Len <= notes.length; i++) {
-      const slice = notes.slice(i, i + stag3Len).map(x => x.pitch);
-      if (Math.max(...slice) - Math.min(...slice) <= 4) {
+      let minP = notes[i].pitch;
+      let maxP = minP;
+      for (let k = i + 1; k < i + stag3Len; k++) {
+        const p = notes[k].pitch;
+        if (p < minP) minP = p;
+        else if (p > maxP) maxP = p;
+      }
+      if (maxP - minP <= 4) {
         if (!inStag3) {
           addV('Y32_MELODY', notes[i + stag3Len - 1].startStep, `${vName}: Stagnation – ${stag3Len} Noten innerhalb einer Terz (§32Db).`, [vId], 'stagnation');
           inStag3 = true;
@@ -1303,8 +1435,14 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     const stag4Len = role === 'sp5' ? 14 : (role === 'sp3' ? 12 : 11);
     let inStag4 = false;
     for (let i = 0; i + stag4Len <= notes.length; i++) {
-      const slice = notes.slice(i, i + stag4Len).map(x => x.pitch);
-      if (Math.max(...slice) - Math.min(...slice) <= 5) {
+      let minP = notes[i].pitch;
+      let maxP = minP;
+      for (let k = i + 1; k < i + stag4Len; k++) {
+        const p = notes[k].pitch;
+        if (p < minP) minP = p;
+        else if (p > maxP) maxP = p;
+      }
+      if (maxP - minP <= 5) {
         if (!inStag4) {
           addV('Y32_MELODY', notes[i + stag4Len - 1].startStep, `${vName}: Stagnation – ${stag4Len} Noten innerhalb einer Quarte (§32Dc).`, [vId], 'stagnation');
           inStag4 = true;
@@ -1317,12 +1455,16 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     // §32B: Same note >= 5 times within 9 adjacent notes
     let inPitch9 = false;
     for (let i = 0; i + 9 <= notes.length; i++) {
-      const counts = new Map();
-      for (let k = i; k < i + 9; k++) {
-        const p = notes[k].pitch;
-        counts.set(p, (counts.get(p) || 0) + 1);
+      let hit5 = false;
+      for (let a = i; a < i + 5; a++) {
+        const p = notes[a].pitch;
+        let cnt = 1;
+        for (let b = a + 1; b < i + 9; b++) {
+          if (notes[b].pitch === p) cnt++;
+        }
+        if (cnt >= 5) { hit5 = true; break; }
       }
-      if ([...counts.values()].some(c => c >= 5)) {
+      if (hit5) {
         if (!inPitch9) {
           addV('Y32_MELODY', notes[i + 8].startStep, `${vName}: derselbe Ton 5-mal innerhalb von 9 Noten (§32B).`, [vId], 'frequency');
           inPitch9 = true;
@@ -1334,11 +1476,22 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
 
     // §32: green even in the upper voice. The cantus is explicitly exempt.
     if (role !== 'cantus' && notes.length >= 5) {
-      const maxP = Math.max(...notes.map(x => x.pitch));
-      const hits = notes.filter(x => x.pitch === maxP);
-      if (hits.length > 1) {
-        addV('G32_CLIMAX', hits[1].startStep, `${vName}: melodischer Hochpunkt ${pitchName(maxP, keyCtx)} mehrfach erreicht (§32).`, [vId],
-          vId === activeVoiceIds[0] ? 'top' : 'other', hits[0].startStep);
+      let maxP = -Infinity;
+      let firstHit = null;
+      let secondHit = null;
+      for (let i = 0; i < notes.length; i++) {
+        const p = notes[i].pitch;
+        if (p > maxP) {
+          maxP = p;
+          firstHit = notes[i];
+          secondHit = null;
+        } else if (p === maxP && secondHit === null) {
+          secondHit = notes[i];
+        }
+      }
+      if (secondHit !== null) {
+        addV('G32_CLIMAX', secondHit.startStep, `${vName}: melodischer Hochpunkt ${pitchName(maxP, keyCtx)} mehrfach erreicht (§32).`, [vId],
+          vId === activeVoiceIds[0] ? 'top' : 'other', firstHit.startStep);
       }
     }
   }
@@ -1361,31 +1514,61 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     }
   }
 
+  if (aborted) return makeAborted();
+
   // =========================================================================
   // 4. VERTICAL, DOUBLING, SUSPENSION & PAIRWISE VOICE-LEADING (§37–§55, §63–§67)
   // =========================================================================
   // Step-by-step vertical checks (crossing duration, doubling, fourths, tritones, suspension clash, dissonances)
   const crossingRuns = new Map(); // pairKey -> { start, len }
+  const nctByVoice = {};
+  for (let vi = 0; vi < activeVoiceIds.length; vi++) {
+    const id = activeVoiceIds[vi];
+    nctByVoice[id] = nctMap.get(id);
+  }
+  const sounding = [];
 
   for (let s = 0; s < throughStep; s++) {
-    const sounding = [];
-    for (const vId of activeVoiceIds) {
+    if (aborted) return makeAborted();
+    const h = harmonyAtStep[s];
+    const isBeat1 = (s % barSteps) === 0;
+    const isHarmonyStart = h && s === h.startStep;
+
+    if (s > 0 && crossingRuns.size === 0 && !isBeat1 && !isHarmonyStart && !(h && s === h.endStep - 1)) {
+      let anyChange = false;
+      for (let vi = 0; vi < activeVoiceIds.length; vi++) {
+        const trackAt = voices[activeVoiceIds[vi]].atStep;
+        if (trackAt[s]?.span !== trackAt[s - 1]?.span) {
+          anyChange = true;
+          break;
+        }
+      }
+      if (!anyChange) continue;
+    }
+
+    sounding.length = 0;
+    for (let vi = 0; vi < activeVoiceIds.length; vi++) {
+      const vId = activeVoiceIds[vi];
       const st = voices[vId].atStep[s];
       if (st) {
-        const nct = nctMap.get(vId)[st.noteIndex];
+        const nct = nctByVoice[vId][st.noteIndex];
         sounding.push({ vId, st, pitch: st.pitch, nct });
       }
     }
     if (sounding.length < 2) continue;
 
-    const h = harmonyAtStep[s];
-    const isBeat1 = (s % barSteps) === 0;
-    const isHarmonyStart = h && s === h.startStep;
     const measureIdx = Math.floor(s / barSteps);
 
     // Actual lowest sounding note at step `s`
-    const byPitchAsc = [...sounding].sort((a, b) => a.pitch - b.pitch || b.vId - a.vId);
-    const actualBass = byPitchAsc[0];
+    let actualBass = sounding[0];
+    let anySoundingOnset = actualBass.st.isOnset;
+    for (let i = 1; i < sounding.length; i++) {
+      const cur = sounding[i];
+      if (cur.st.isOnset) anySoundingOnset = true;
+      if (cur.pitch < actualBass.pitch || (cur.pitch === actualBass.pitch && cur.vId > actualBass.vId)) {
+        actualBass = cur;
+      }
+    }
     const releasedPitch = fixedMelody && s > 0 && !fixedMelody.atStep[s] ? fixedMelody.atStep[s - 1]?.pitch : null;
     const melodyRelease = releasedPitch != null && releasedPitch < actualBass.pitch && activeVoiceIds.every(id => {
       const previous = voices[id].atStep[s - 1];
@@ -1420,7 +1603,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     const activeChordLtPc = h?.chord?.usesFictaLeadingTone
       ? keyCtx.fictaRaised7Pc
       : (keyCtx.hasLeadingTone ? keyCtx.leadingTonePc : null);
-    if (activeChordLtPc != null && h?.chord) {
+    if (activeChordLtPc != null && h?.chord && (isHarmonyStart || s === h.endStep - 1)) {
       // §6 Table: VII/VII# is NOT a leading tone when current chord is III and next chord is not I
       const nextHAtEnd = h.endStep < totalSteps ? harmonyAtStep[h.endStep] : null;
       const isNotLtInIII = h.chord.rootDeg === 2 && nextHAtEnd?.chord?.rootDeg !== 0;
@@ -1499,7 +1682,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     }
 
     // §52 p. 42: Doubling of any note of a harmonic tritone is prohibited (Yellow) if both notes of tritone are chord tones
-    if (!keyCtx.isAncient && sounding.length >= 3) {
+    if (!keyCtx.isAncient && sounding.length >= 3 && (anySoundingOnset || isHarmonyStart)) {
       const ctHolders = sounding.filter(x => isChordToneAtStep(x.nct, s));
       const byPc = new Map();
       for (const x of ctHolders) {
@@ -1576,7 +1759,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
         const lId = activeVoiceIds[idxL];
         const uSt = voices[uId].atStep[s];
         const lSt = voices[lId].atStep[s];
-        const pairKey = `${uId}-${lId}`;
+        const pairKey = (uId << 3) | lId;
         const isAdjacentPair = idxL === idxU + 1;
 
         if (!uSt || !lSt) {
@@ -1790,6 +1973,8 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     }
   }
 
+  if (aborted) return makeAborted();
+
   // §55C Systematic harmonic tritone resolution check across EVERY harmony (fixes sustained whole/half-note tritones!)
   if (!keyCtx.isAncient || keyCtx.musicaFicta) {
     for (let hIdx = 0; hIdx < harmonies.length - 1; hIdx++) {
@@ -1853,11 +2038,16 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     }
   }
 
+  if (aborted) return makeAborted();
+
   // Pairwise transition & sequence checks: Parallels (§42), Separated 5ths/8ves (§43), Hidden 5ths/8ves (§44-45), Consecutive 3/6 (§40), Consecutive 2/7/9 (§46), §63B Suspension 5ths
   for (let idxU = 0; idxU < activeVoiceIds.length; idxU++) {
     for (let idxL = idxU + 1; idxL < activeVoiceIds.length; idxL++) {
+      if (aborted) return makeAborted();
       const uId = activeVoiceIds[idxU];
       const lId = activeVoiceIds[idxL];
+      const uAt = voices[uId].atStep;
+      const lAt = voices[lId].atStep;
       const isOuterPair = idxU === 0 && idxL === activeVoiceIds.length - 1;
       const floridPair = isFloridRole(voices[uId].role) || isFloridRole(voices[lId].role);
       const fixedPair = uId === melodyId || lId === melodyId;
@@ -1865,8 +2055,8 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
       // Build distinct pitch-pair event stream across steps 0..totalSteps-1
       const events = [];
       for (let s = 0; s < throughStep; s++) {
-        const uSt = voices[uId].atStep[s];
-        const lSt = voices[lId].atStep[s];
+        const uSt = uAt[s];
+        const lSt = lAt[s];
         if (!uSt || !lSt) {
           const held = fixedPair && events[events.length - 1];
           if (held && held.endStep == null) held.endStep = s;
@@ -1877,7 +2067,7 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
           // Merge only if neither voice changed pitch (tie)
           if (prev && prev.uPitch === uSt.pitch && prev.lPitch === lSt.pitch && prev.endStep == null) continue;
           if (fixedPair && prev && prev.endStep == null) prev.endStep = s;
-          const iv = analyzeInterval(Math.min(uSt.pitch, lSt.pitch), Math.max(uSt.pitch, lSt.pitch), keyCtx);
+          const iv = ivLookup(Math.min(uSt.pitch, lSt.pitch), Math.max(uSt.pitch, lSt.pitch));
           events.push({
             step: s,
             uPitch: uSt.pitch,
@@ -2120,8 +2310,8 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
           const uId = activeVoiceIds[i - 1];
           const u0 = voices[uId].atStep[sPrev].pitch;
           const u1 = voices[uId].atStep[sCurr].pitch;
-          const g0 = analyzeInterval(p0, u0, keyCtx).simpleGeneric;
-          const g1 = analyzeInterval(p1, u1, keyCtx).simpleGeneric;
+          const g0 = ivLookup(p0, u0).simpleGeneric;
+          const g1 = ivLookup(p1, u1).simpleGeneric;
           if (g0 !== g1) { sameGenericStructure = false; break; }
         }
       }
@@ -2184,6 +2374,8 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     }
   }
 
+  if (aborted) return makeAborted();
+
   // =========================================================================
   // 5. NON-BLOCKING "STRICT STYLE" ANNOTATIONS (Informational only, 0 cost)
   // Highlights musically valid Renaissance+ turns that ultra-strict 16th-c. /
@@ -2196,19 +2388,6 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
   // =========================================================================
   // 6. AGGREGATE SUMMARY
   // =========================================================================
-  let redCount = 0;
-  let yellowCount = 0;
-  let greenCount = 0;
-  let redCost = 0;
-  let yellowCost = 0;
-  let greenCost = 0;
-
-  for (const v of violations) {
-    if (v.severity === 'red') { redCount++; redCost += v.cost; }
-    else if (v.severity === 'yellow') { yellowCount++; yellowCost += v.cost; }
-    else { greenCount++; greenCost += v.cost; }
-  }
-
   return {
     validStrict: redCount === 0 && styleExceptions.length === 0,
     redCount,
@@ -2217,13 +2396,14 @@ export function validatePiece(piece, { throughStep = piece.totalSteps, includeSt
     redCost,
     yellowCost,
     greenCost,
+    frontierPendingReds,
     totalCost: redCost + yellowCost + greenCost,
     violations,
     strictNotes,
     strictNoteCount: strictNotes.length,
     nctMap,
     ...(fixedMelody ? { solverRedCount: redCount, solverYellowCost: yellowCost, styleExceptions,
-      inputWarnings: complete ? collectMelodyWarnings(piece, fixedMelody, quarter, barSteps) : [] } : {}),
+      inputWarnings: complete && includeInputWarnings ? collectMelodyWarnings(piece, fixedMelody, quarter, barSteps) : [] } : {}),
   };
 }
 
@@ -2496,8 +2676,7 @@ function isUpbeatPassingChordTone(notes, idx, step, keyCtx, quarter, barSteps) {
 }
 
 function diatonicPosition(pitch, keyCtx) {
-  const sp = spellPitch(pitch, keyCtx);
-  return sp.octave * 7 + sp.letterIdx;
+  return diatonicPos(pitch, keyCtx);
 }
 
 /**

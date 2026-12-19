@@ -37,34 +37,72 @@ import { shortBars, timeBounds, barStepsFor, quartersPerMeasure, resolveMeter } 
  *     - And at every quarter step `s`, `atStep[s]` tells you the sounding `NoteSpan`, whether `s === span.startStep`
  *       (an actual onset!), or `s > span.startStep` (sustained / tied!).
  */
+const EMPTY_AT_STEP_CACHE = new Map();
+
+function getEmptyAtStep(totalSteps) {
+  let arr = EMPTY_AT_STEP_CACHE.get(totalSteps);
+  if (!arr) {
+    arr = Object.freeze(new Array(totalSteps).fill(null));
+    EMPTY_AT_STEP_CACHE.set(totalSteps, arr);
+  }
+  return arr;
+}
+
 export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures, stepsPerQuarter = 1, meter = '4/4') {
   const barSteps = barStepsFor(meter, stepsPerQuarter);
   const totalSteps = totalMeasures * barSteps;
-  const sorted = [...(rawNotes || [])]
-    .filter(n => n && n.pitch != null && n.durationSteps > 0)
-    .sort((a, b) => a.startStep - b.startStep)
-    .map((n, idx) => ({
+  const raw = rawNotes || [];
+  if (raw.length === 0) {
+    return {
+      voiceId,
+      role,
+      ...(stepsPerQuarter !== 1 ? { stepsPerQuarter } : {}),
+      notes: [],
+      atStep: getEmptyAtStep(totalSteps),
+      firstOnsetStep: null,
+    };
+  }
+
+  let filtered = [];
+  let inOrder = true;
+  let prevStart = -Infinity;
+  for (let i = 0; i < raw.length; i++) {
+    const n = raw[i];
+    if (!n || n.pitch == null || !(n.durationSteps > 0)) continue;
+    if (n.startStep < prevStart) inOrder = false;
+    prevStart = n.startStep;
+    filtered.push(n);
+  }
+  if (!inOrder) filtered.sort((a, b) => a.startStep - b.startStep);
+
+  const sorted = new Array(filtered.length);
+  const atStep = new Array(totalSteps).fill(null);
+  for (let idx = 0; idx < filtered.length; idx++) {
+    const n = filtered[idx];
+    const endStep = n.startStep + n.durationSteps;
+    const span = {
       index: idx,
       voiceId,
       pitch: n.pitch,
       ...(n.spelling ? { spelling: n.spelling } : {}),
       startStep: n.startStep,
       durationSteps: n.durationSteps,
-      endStep: n.startStep + n.durationSteps,
-      crossesBarline: Math.floor(n.startStep / barSteps) !== Math.floor((n.startStep + n.durationSteps - 1) / barSteps),
-      nctType: n.nctType || null, // populated/verified by validator or solver ('chord' | 'passing' | 'neighbor' | 'dnt' | 'cambiata' | 'suspension' | 'pdd' | 'anticipation')
-    }));
-
-  const atStep = new Array(totalSteps).fill(null);
-  for (const span of sorted) {
-    for (let s = Math.max(0, span.startStep); s < Math.min(totalSteps, span.endStep); s++) {
+      endStep,
+      crossesBarline: Math.floor(n.startStep / barSteps) !== Math.floor((endStep - 1) / barSteps),
+      nctType: n.nctType || null,
+    };
+    sorted[idx] = span;
+    const startBar = Math.floor(span.startStep / barSteps);
+    const sStart = Math.max(0, span.startStep);
+    const sEnd = Math.min(totalSteps, endStep);
+    for (let s = sStart; s < sEnd; s++) {
       atStep[s] = {
         pitch: span.pitch,
-        noteIndex: span.index,
+        noteIndex: idx,
         span,
         isOnset: s === span.startStep,
         isSustained: s > span.startStep,
-        isTiedAcrossBar: Math.floor(s / barSteps) > Math.floor(span.startStep / barSteps),
+        isTiedAcrossBar: Math.floor(s / barSteps) > startBar,
       };
     }
   }
@@ -77,6 +115,48 @@ export function buildVoiceTrack(voiceId, role, rawNotes, totalMeasures, stepsPer
     atStep,
     firstOnsetStep: sorted.length > 0 ? sorted[0].startStep : null,
   };
+}
+
+/**
+ * Rebuilds only a single voice track in an existing piece (100% lossless fast path for local search/polishing).
+ */
+export function replaceVoiceInPiece(piece, voiceId, rawNotes) {
+  const track = piece.voices[voiceId];
+  const nextTrack = buildVoiceTrack(voiceId, track.role, rawNotes, piece.measures, piece.stepsPerQuarter ?? 1, piece.meter || '4/4');
+  return { ...piece, voices: { ...piece.voices, [voiceId]: nextTrack } };
+}
+
+/**
+ * Rebuilds only the specified voice tracks (and optionally harmonies) in an existing piece.
+ */
+export function replaceVoicesInPiece(piece, updatedNotesByVoice, harmonies = null) {
+  const quarter = piece.stepsPerQuarter ?? 1;
+  const meterId = piece.meter || '4/4';
+  const voices = { ...piece.voices };
+  if (updatedNotesByVoice) {
+    for (const idStr of Object.keys(updatedNotesByVoice)) {
+      const id = Number(idStr);
+      const track = piece.voices[id];
+      voices[id] = buildVoiceTrack(id, track.role, updatedNotesByVoice[idStr], piece.measures, quarter, meterId);
+    }
+  }
+  if (!harmonies) return { ...piece, voices };
+  const totalSteps = piece.totalSteps;
+  const harmonyAtStep = new Array(totalSteps).fill(null);
+  const sortedHarmonies = [...harmonies];
+  let inOrder = true;
+  for (let i = 1; i < sortedHarmonies.length; i++) {
+    if (sortedHarmonies[i].startStep < sortedHarmonies[i - 1].startStep) { inOrder = false; break; }
+  }
+  if (!inOrder) sortedHarmonies.sort((a, b) => a.startStep - b.startStep);
+  for (let idx = 0; idx < sortedHarmonies.length; idx++) {
+    const h = sortedHarmonies[idx];
+    h.index = idx;
+    const sStart = Math.max(0, h.startStep);
+    const sEnd = Math.min(totalSteps, h.endStep);
+    for (let s = sStart; s < sEnd; s++) harmonyAtStep[s] = h;
+  }
+  return { ...piece, voices, harmonies: sortedHarmonies, harmonyAtStep };
 }
 
 /**

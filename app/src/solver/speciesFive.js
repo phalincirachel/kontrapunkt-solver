@@ -3,7 +3,7 @@ import { FLORID_STEPS_PER_QUARTER as QUARTER, VOCAL_RANGES, VOICE_IDS } from '..
 import { floridEntriesForMeter, floridRhythmsForMeasure, floridWholeForMeter, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
 import { shortBars, timeBounds, barStepsFor, quartersPerMeasure } from '../theory/meter.js';
 import { analyzeInterval, mod12 } from '../theory/key.js';
-import { buildPiece, fitCantusToVoiceRange } from '../theory/score.js';
+import { buildPiece, fitCantusToVoiceRange, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { isChordTonePitch } from '../validator/nct.js';
 import { validatePiece } from '../validator/validator.js';
 import { computeEntrySteps, getAllScalePitchesInRange, getPitchesInRangeForPcs } from './entryPlan.js';
@@ -329,7 +329,12 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
             if (notes.length === track.notes.length && notes.every(({ pitch, startStep, durationSteps }, i) =>
               pitch === track.notes[i].pitch && startStep === track.notes[i].startStep && durationSteps === track.notes[i].durationSteps)) continue;
             const revised = rebuild(piece, voiceId, notes);
-            const validation = validatePiece(revised, { includeStrictNotes: false });
+            const validation = validatePiece(revised, {
+              includeStrictNotes: false,
+              includeInputWarnings: false,
+              skipDetails: true,
+              maxRedCount: best.validation.redCount,
+            });
             if (validation.redCount > best.validation.redCount || (validation.styleExceptions?.length ?? 0) > (best.validation.styleExceptions?.length ?? 0)) continue;
             const rhythmWarnings = validation.violations.filter(isRhythmWarning).length;
             if (rhythmWarnings > best.rhythmWarnings) continue;
@@ -404,10 +409,10 @@ function voiceLeadingCosts({ piece, validation, music }) {
 }
 
 function rebuild(piece, voiceId, notes, harmonies = piece.harmonies) {
-  const voices = { ...piece.voices };
-  if (voiceId != null) voices[voiceId] = { role: piece.voices[voiceId].role, notes };
-  return buildPiece({ ...shortBars(piece), measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies, stepsPerQuarter: QUARTER,
-    harmonicRhythm: piece.harmonicRhythm, meter: piece.meter || '4/4', vocalRanges: piece.vocalRanges || null });
+  if (harmonies === piece.harmonies) {
+    return voiceId != null ? replaceVoiceInPiece(piece, voiceId, notes) : piece;
+  }
+  return replaceVoicesInPiece(piece, voiceId != null ? { [voiceId]: notes } : null, harmonies);
 }
 
 // A rejected foundation may have a bad pitch even before an SP5 voice sounds.

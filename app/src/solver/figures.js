@@ -25,6 +25,23 @@ function addBeatMasks(figures, m, chord, qPerBar = 4) {
   return figures;
 }
 
+const FIGURE_CACHE_MAP = new WeakMap();
+const MAX_FIGURE_CACHE_ENTRIES = 25000;
+let lastFigKeyCtx = null;
+let lastFigCache = null;
+
+function getFigureCache(keyCtx) {
+  if (keyCtx === lastFigKeyCtx) return lastFigCache;
+  let cache = FIGURE_CACHE_MAP.get(keyCtx);
+  if (!cache) {
+    cache = new Map();
+    FIGURE_CACHE_MAP.set(keyCtx, cache);
+  }
+  lastFigKeyCtx = keyCtx;
+  lastFigCache = cache;
+  return cache;
+}
+
 /**
  * Generates all locally legal NoteSpan figures inside measure `m` (`steps qPerBar*m .. qPerBar*(m+1)`)
  * for a single voice `vId` (`role = 'sp2' | 'sp3'`), given:
@@ -34,6 +51,25 @@ function addBeatMasks(figures, m, chord, qPerBar = 4) {
  */
 export function generateVoiceMeasureFigures(options) {
   const qPerBar = quartersPerMeasure(options.meter);
+  const { keyCtx, chord, nextChord } = options;
+  if (keyCtx && chord?.id != null && (!nextChord || nextChord.id != null)) {
+    const cache = getFigureCache(keyCtx);
+    let forbMask = 0;
+    const fSet = options.forbiddenBeat2Pcs;
+    if (fSet) {
+      for (const pc of fSet) forbMask |= 1 << (pc & 15);
+    }
+    const ranges = options.vocalRanges || VOCAL_RANGES;
+    const rangeTag = ranges === VOCAL_RANGES
+      ? ''
+      : `:${ranges[options.vId].min},${ranges[options.vId].max},${ranges[options.vId].lowMax},${ranges[options.vId].midMax}`;
+    const cacheKey = `${qPerBar}:${options.measures}:${options.vId}:${options.role}:${options.m}:${chord.id}:${nextChord ? nextChord.id : -1}:${options.pStart ?? -1}:${options.pNext ?? -1}:${options.entryStep}:${options.isLowestVoice ? 1 : 0}:${forbMask}:${options.allowSoftLeaps ? 1 : 0}:${options.allowLateSp3Entry ? 1 : 0}${rangeTag}`;
+    const hit = cache.get(cacheKey);
+    if (hit !== undefined) return hit;
+    const built = addBeatMasks(generateMeasureFigures({ ...options, qPerBar }), options.m, chord, qPerBar);
+    if (cache.size < MAX_FIGURE_CACHE_ENTRIES) cache.set(cacheKey, built);
+    return built;
+  }
   return addBeatMasks(generateMeasureFigures({ ...options, qPerBar }), options.m, options.chord, qPerBar);
 }
 

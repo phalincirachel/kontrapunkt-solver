@@ -14,8 +14,8 @@
 import { PREVIEW_INTERVAL_MS } from './preview.js';
 import { VOCAL_RANGES, VOICE_IDS, getVoiceRegister, isAdjacentUpperPair, isHigherVoice } from '../theory/constants.js';
 import { quartersPerMeasure, resolveMeter } from '../theory/meter.js';
-import { detectKey, mod12, analyzeInterval, spellPitch, expectedTritoneResolutionPcs } from '../theory/key.js';
-import { buildPiece, fitCantusToVoiceRange, normalizeFixedMelody } from '../theory/score.js';
+import { detectKey, mod12, analyzeInterval, diatonicPos, getIntervalLookup, expectedTritoneResolutionPcs } from '../theory/key.js';
+import { buildPiece, fitCantusToVoiceRange, normalizeFixedMelody, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { validatePiece } from '../validator/validator.js';
 import { canDelaySp3Opening, computeEntrySteps, getPitchesInRangeWithFallback, openingHighNoteCost } from './entryPlan.js';
 import { solveStructuralSkeletons } from './skeleton.js';
@@ -606,24 +606,6 @@ function assemblePieceFromVoices(measures, keyCtx, voiceRoles, harmonies, notesB
   return buildPiece({ measures, keyCtx, voices, harmonies, meter, vocalRanges: customRanges });
 }
 
-const intervalLookups = new WeakMap();
-
-function getIntervalLookup(keyCtx) {
-  let lookup = intervalLookups.get(keyCtx);
-  if (!lookup) {
-    const cache = new Array(128 * 128);
-    lookup = (a, b) => {
-      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || a >= 128 || b < 0 || b >= 128) {
-        return analyzeInterval(a, b, keyCtx);
-      }
-      const offset = a * 128 + b;
-      return cache[offset] ?? (cache[offset] = analyzeInterval(a, b, keyCtx));
-    };
-    intervalLookups.set(keyCtx, lookup);
-  }
-  return lookup;
-}
-
 /**
  * STAGE 2b: Solves all `floridVoiceIds` (`sp2` / `sp3`) over a given `StructuralSkeleton`.
  */
@@ -985,14 +967,22 @@ function solveFloridForSkeleton({
   const lastBarStart = (measures - 1) * qPerBar;
 
   for (const st of beam.slice(0, validateTopK)) {
-    const notesByVoice = { ...skeleton.fixedVoiceNotes };
+    const floridUpdates = {};
     for (const vId of floridVoiceIds) {
-      notesByVoice[vId] = st.spansByVoice[vId].concat([
+      floridUpdates[vId] = st.spansByVoice[vId].concat([
         { pitch: st.currBeat1[vId], startStep: lastBarStart, durationSteps: qPerBar },
       ]);
     }
-    const cand = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skeleton.harmonies, notesByVoice, meter, customRanges);
-    const val = validatePiece(cand, { includeStrictNotes: false });
+    const cand = replaceVoicesInPiece(fixedPiece, floridUpdates);
+    const val = validatePiece(cand, {
+      includeStrictNotes: false,
+      skipDetails: true,
+      collectViolations: false,
+      maxRedCount: bestVal ? bestVal.redCount : Infinity,
+    });
+    if (val.aborted || (bestVal && (val.redCount > bestVal.redCount || (val.redCount === bestVal.redCount && val.yellowCost > bestVal.yellowCost)))) {
+      continue;
+    }
     const music = computeMusicalityPenalty(cand, val);
     if (isBetterResult(val, bestVal, music, bestMusic)) {
       bestVal = val;
@@ -1212,8 +1202,7 @@ function checkFigureAgainstFixedVoices({
 }
 
 function diatonicPosFlorid(pitch, keyCtx) {
-  const sp = spellPitch(pitch, keyCtx);
-  return sp.octave * 7 + sp.letterIdx;
+  return diatonicPos(pitch, keyCtx);
 }
 
 function checkAndScoreCrossBarHistory(
@@ -2306,7 +2295,7 @@ async function polishWithLNS({
       vocalRanges: ranges,
       allowLateSp3Entry: options.m === 0 && options.role === 'sp3' && canDelaySp3Opening(entrySteps, options.vId, meter),
     });
-    if (options.m === 0 && options.role === 'sp3') figures.sort((a, b) => a.localCost - b.localCost);
+    if (options.m === 0 && options.role === 'sp3') return [...figures].sort((a, b) => a.localCost - b.localCost);
     return figures;
   };
 
@@ -2319,13 +2308,18 @@ async function polishWithLNS({
     if (pass > 0 && Date.now() > deadlineMs) break;
     let improvedInPass = false;
     const tryCandidate = (candPiece, firstMeasure, lastMeasure = firstMeasure) => {
-      const candVal = validatePiece(candPiece, { includeStrictNotes: false });
+      const candVal = validatePiece(candPiece, {
+        includeStrictNotes: false,
+        skipDetails: true,
+        collectViolations: false,
+        maxRedCount: bestVal.redCount,
+      });
       let accepted = false;
-      if (candVal.redCount < bestVal.redCount || (candVal.redCount === bestVal.redCount && candVal.yellowCost <= bestVal.yellowCost)) {
+      if (!candVal.aborted && (candVal.redCount < bestVal.redCount || (candVal.redCount === bestVal.redCount && candVal.yellowCost <= bestVal.yellowCost))) {
         const candMusic = computeMusicalityPenalty(candPiece, candVal);
         if (isBetterResult(candVal, bestVal, candMusic, bestMusic)) {
           bestPiece = candPiece;
-          bestVal = candVal;
+          bestVal = validatePiece(candPiece, { includeStrictNotes: false, skipDetails: true });
           bestMusic = candMusic;
           improvedInPass = accepted = true;
         }
@@ -2361,11 +2355,7 @@ async function polishWithLNS({
             .filter(p => p !== curPitch && (sVId !== botVoiceId || mod12(p) === chordM.bassPc));
           for (const altP of pool) {
             const newSp1Notes = curNotes.map((sp, idx) => idx === m ? { pitch: altP, startStep: m * qPerBar, durationSteps: qPerBar } : sp);
-            const newVoiceMap = {};
-            for (const id of activeVoiceIds) {
-              newVoiceMap[id] = id === sVId ? newSp1Notes : bestPiece.voices[id].notes;
-            }
-            const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+            const candPiece = replaceVoiceInPiece(bestPiece, sVId, newSp1Notes);
             tryCandidate(candPiece, m);
           }
         }
@@ -2390,11 +2380,7 @@ async function polishWithLNS({
               const newSp1Notes = curNotes.map((sp, idx) =>
                 idx === m ? { pitch: a0, startStep: m * qPerBar, durationSteps: qPerBar }
                   : (idx === m + 1 ? { pitch: a1, startStep: (m + 1) * qPerBar, durationSteps: qPerBar } : sp));
-              const newVoiceMap = {};
-              for (const id of activeVoiceIds) {
-                newVoiceMap[id] = id === sVId ? newSp1Notes : bestPiece.voices[id].notes;
-              }
-              const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+              const candPiece = replaceVoiceInPiece(bestPiece, sVId, newSp1Notes);
               tryCandidate(candPiece, m, m + 1);
             }
           }
@@ -2425,9 +2411,7 @@ async function polishWithLNS({
               .filter(p => p !== sp.pitch && (v4 !== botVoiceId || (!isFinalNote ? mod12(p) !== chM.fifthPc : mod12(p) === chM.bassPc)) && Math.abs(p - sp.pitch) <= 7);
             for (const altP of pool) {
               const newN = curNotes.map((n, k) => k === idx ? { pitch: altP, startStep: n.startStep, durationSteps: n.durationSteps } : n);
-              const newVoiceMap = {};
-              for (const id of activeVoiceIds) newVoiceMap[id] = id === v4 ? newN : bestPiece.voices[id].notes;
-              const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+              const candPiece = replaceVoiceInPiece(bestPiece, v4, newN);
               tryCandidate(candPiece, m, m + Number(isTiedSync));
             }
           } else if (isBrokenHalf && idx > 0 && curNotes[idx - 1].durationSteps === halfUnit && curNotes[idx - 1].startStep === sp.startStep - halfUnit) {
@@ -2454,9 +2438,7 @@ async function polishWithLNS({
                   else if (k === idx + 1 && altRes != null) newN.push({ ...curNotes[k], pitch: altRes });
                   else newN.push(curNotes[k]);
                 }
-                const newVoiceMap = {};
-                for (const id of activeVoiceIds) newVoiceMap[id] = id === v4 ? newN : bestPiece.voices[id].notes;
-                const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+                const candPiece = replaceVoiceInPiece(bestPiece, v4, newN);
                 if (tryCandidate(candPiece, m - 1, m)) { healed = true; break; }
               }
               if (healed) break;
@@ -2485,9 +2467,7 @@ async function polishWithLNS({
               for (const pB of poolB) {
                 if (pA === nA.pitch && pB === nB.pitch) continue;
                 const newN = latestNotes.map((n, k) => k === idx ? { ...n, pitch: pA } : k === idx + 1 ? { ...n, pitch: pB } : n);
-                const newVoiceMap = {};
-                for (const id of activeVoiceIds) newVoiceMap[id] = id === v4 ? newN : bestPiece.voices[id].notes;
-                const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+                const candPiece = replaceVoiceInPiece(bestPiece, v4, newN);
                 tryCandidate(candPiece, mA, mB);
               }
             }
@@ -2524,9 +2504,7 @@ async function polishWithLNS({
           }).slice(0, 10);
           for (const fPen of figsPen) {
             const newN = [...prefixPen, ...fPen.spans, { pitch: altFin, startStep: finStart, durationSteps: qPerBar }];
-            const newVoiceMap = {};
-            for (const id of activeVoiceIds) newVoiceMap[id] = id === vId ? newN : bestPiece.voices[id].notes;
-            const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+            const candPiece = replaceVoiceInPiece(bestPiece, vId, newN);
             tryCandidate(candPiece, mPen, mFin);
           }
         }
@@ -2558,9 +2536,7 @@ async function polishWithLNS({
                 for (const fA of fAnteList) {
                   for (const fP of fPenList) {
                     const newN = [...prefixAnte, ...fA.spans, ...fP.spans, { pitch: altFin, startStep: finStart, durationSteps: qPerBar }];
-                    const newVoiceMap = {};
-                    for (const id of activeVoiceIds) newVoiceMap[id] = id === vId ? newN : bestPiece.voices[id].notes;
-                    const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+                    const candPiece = replaceVoiceInPiece(bestPiece, vId, newN);
                     tryCandidate(candPiece, mAnte, mFin);
                   }
                 }
@@ -2673,13 +2649,7 @@ async function polishWithLNS({
               if (crossesBass) continue;
             }
 
-            const newVoiceMap = {};
-            for (const id of activeVoiceIds) {
-              newVoiceMap[id] = id === vId
-                ? [...prefixNotes, ...midSpans, ...suffixNotes]
-                : bestPiece.voices[id].notes;
-            }
-            const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+            const candPiece = replaceVoiceInPiece(bestPiece, vId, [...prefixNotes, ...midSpans, ...suffixNotes]);
             tryCandidate(candPiece, mA, mB);
           }
         }
@@ -2875,14 +2845,9 @@ async function polishWithLNS({
         const suffB = bestPiece.voices[vB].notes.filter(sp => sp.startStep >= winEnd);
 
         for (const fA of figsA) {
+          const pieceWithA = replaceVoiceInPiece(bestPiece, vA, [...prefA, ...fA.spans, ...suffA]);
           for (const fB of figsB) {
-            const newVoiceMap = {};
-            for (const id of activeVoiceIds) {
-              if (id === vA) newVoiceMap[id] = [...prefA, ...fA.spans, ...suffA];
-              else if (id === vB) newVoiceMap[id] = [...prefB, ...fB.spans, ...suffB];
-              else newVoiceMap[id] = bestPiece.voices[id].notes;
-            }
-            const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+            const candPiece = replaceVoiceInPiece(pieceWithA, vB, [...prefB, ...fB.spans, ...suffB]);
             tryCandidate(candPiece, m);
           }
         }
@@ -2915,14 +2880,9 @@ async function polishWithLNS({
             const suffF = bestPiece.voices[fV].notes.filter(sp => sp.startStep >= winEnd);
             for (const altSp1 of sp1Pool) {
               const nextSp1 = curSp1.map((n, idx) => idx === m ? { ...n, pitch: altSp1 } : n);
+              const pieceWithSp1 = replaceVoiceInPiece(bestPiece, sV, nextSp1);
               for (const fig of figsF) {
-                const newVoiceMap = {};
-                for (const id of activeVoiceIds) {
-                  if (id === sV) newVoiceMap[id] = nextSp1;
-                  else if (id === fV) newVoiceMap[id] = [...prefF, ...fig.spans, ...suffF];
-                  else newVoiceMap[id] = bestPiece.voices[id].notes;
-                }
-                const candPiece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, curHarmonies, newVoiceMap, meter, customRanges);
+                const candPiece = replaceVoiceInPiece(pieceWithSp1, fV, [...prefF, ...fig.spans, ...suffF]);
                 tryCandidate(candPiece, m);
               }
             }

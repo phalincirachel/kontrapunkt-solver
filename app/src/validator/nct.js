@@ -4,7 +4,7 @@
  */
 import { CONSONANT_MOD12_WITH_BASS } from '../theory/constants.js';
 import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
-import { mod12, analyzeInterval } from '../theory/key.js';
+import { mod12, getIntervalLookup } from '../theory/key.js';
 
 /**
  * Checks whether a classified NoteSpan acts as a chord tone AT a specific quarter-note `step`.
@@ -115,6 +115,7 @@ export function ensurePieceHarmonies(piece) {
  */
 export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPreparation = false } = {}) {
   const { voices, activeVoiceIds, keyCtx, measures } = piece;
+  const ivLookup = getIntervalLookup(keyCtx);
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
   const qPerBar = quartersPerMeasure(piece.meter);
@@ -138,7 +139,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
     // Pass 1: Identify chord tones AND ties that become suspensions on a new harmony (§61-64)
     for (let i = 0; i < n; i++) {
       if (florid) {
-        classifyFloridSuspension(piece, track, i, labels, harmonyAtStep, quarter, barSteps, isThreeFour, allowPotentialPreparation);
+        classifyFloridSuspension(piece, track, i, labels, harmonyAtStep, quarter, barSteps, isThreeFour, allowPotentialPreparation, ivLookup);
         continue;
       }
       const sp = notes[i];
@@ -165,7 +166,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
           const prepDur = dissonantTailHarmony.step - sp.startStep;
           if (i + 1 < n && susDur <= quarter && prepDur >= susDur) {
             const nextSp = notes[i + 1];
-            const iv = analyzeInterval(sp.pitch, nextSp.pitch, keyCtx);
+            const iv = ivLookup(sp.pitch, nextSp.pitch);
             const nextIsChord = isChordAtStep(nextSp.pitch, nextSp.startStep);
             const validDown = iv.genericInterval === 2 && iv.semiSigned < 0 && !iv.isAugOrDim;
             const validUp = iv.genericInterval === 2 && iv.semiSigned === 1 && keyCtx.hasLeadingTone && mod12(sp.pitch) === keyCtx.leadingTonePc && mod12(nextSp.pitch) === keyCtx.root;
@@ -210,7 +211,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
           const resStep = resSp.startStep;
           const resMeas = Math.floor(resStep / barSteps);
           const susMeas = Math.floor(barStep / barSteps);
-          const iv = analyzeInterval(sp.pitch, resSp.pitch, keyCtx);
+          const iv = ivLookup(sp.pitch, resSp.pitch);
           const resIsChord = isChordAtStep(resSp.pitch, resStep);
 
           const validDown = iv.genericInterval === 2 && iv.semiSigned < 0 && !iv.isAugOrDim;
@@ -258,9 +259,9 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
       if (!florid && (n1.durationSteps !== quarter || n2.durationSteps !== quarter || unusualFigureLengths)) continue;
       if (n1OnDownbeat || n2OnDownbeat) continue;
 
-      const iv1 = analyzeInterval(c1.pitch, n1.pitch, keyCtx);
-      const iv2 = analyzeInterval(n1.pitch, n2.pitch, keyCtx);
-      const iv3 = analyzeInterval(n2.pitch, c2.pitch, keyCtx);
+      const iv1 = ivLookup(c1.pitch, n1.pitch);
+      const iv2 = ivLookup(n1.pitch, n2.pitch);
+      const iv3 = ivLookup(n2.pitch, c2.pitch);
       if (iv1.isAugOrDim || iv2.isAugOrDim || iv3.isAugOrDim) continue;
 
       // §68 Double Neighbor Tones: C1 == C2, step -> opposite 3rd -> step back to C1
@@ -319,8 +320,8 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
         const next = notes[nextIdx];
         const hCurr = harmonyAtStep[curr.startStep];
         const onHarmonyBeat1 = hCurr && curr.startStep === hCurr.startStep;
-        const ivIn = analyzeInterval(prev.pitch, curr.pitch, keyCtx);
-        const ivOut = analyzeInterval(curr.pitch, next.pitch, keyCtx);
+        const ivIn = ivLookup(prev.pitch, curr.pitch);
+        const ivOut = ivLookup(curr.pitch, next.pitch);
         const stepwiseBoth = ivIn.genericInterval === 2 && ivOut.genericInterval === 2 && !ivIn.isAugOrDim && !ivOut.isAugOrDim;
 
         if (!onHarmonyBeat1 && curr.durationSteps <= prev.durationSteps && curr.durationSteps <= half && stepwiseBoth) {
@@ -381,7 +382,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
         }
         if (allUpbeatSteps) {
           for (let k = i; k <= j + 1; k++) {
-            const iv = analyzeInterval(notes[k - 1].pitch, notes[k].pitch, keyCtx);
+            const iv = ivLookup(notes[k - 1].pitch, notes[k].pitch);
             if (iv.genericInterval !== 2 || iv.isAugOrDim) {
               allUpbeatSteps = false;
               break;
@@ -425,8 +426,8 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
       const harmony = harmonyAtStep[current.startStep];
       if (harmony?.startStep !== current.startStep || current.durationSteps > previous.durationSteps
         || !isChordToneAtStep(labels[i - 1], current.startStep - 1) || !isChordToneAtStep(labels[i + 1], next.startStep)) continue;
-      const inward = analyzeInterval(previous.pitch, current.pitch, keyCtx);
-      const outward = analyzeInterval(current.pitch, next.pitch, keyCtx);
+      const inward = ivLookup(previous.pitch, current.pitch);
+      const outward = ivLookup(current.pitch, next.pitch);
       if (inward.genericInterval !== 2 || outward.genericInterval !== 2 || inward.isAugOrDim || outward.isAugOrDim) continue;
       const sameHarmony = harmonyAtStep[current.startStep - 1]?.chord.label === harmony.chord.label;
       const againstSuspension = activeVoiceIds.some(other => {
@@ -446,7 +447,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
   return result;
 }
 
-function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, quarter, barSteps, isThreeFour, allowPotentialPreparation) {
+function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, quarter, barSteps, isThreeFour, allowPotentialPreparation, ivLookup) {
   if (labels[index]) return;
   const { notes, voiceId } = track;
   const { keyCtx, activeVoiceIds, voices } = piece;
@@ -487,7 +488,7 @@ function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, qu
   const releaseHarmony = harmonyAtStep[firstResolution.startStep];
   const releaseBass = Math.min(firstResolution.pitch, ...activeVoiceIds.filter(id => id !== voiceId)
     .map(id => voices[id].atStep[firstResolution.startStep]?.pitch ?? Infinity));
-  const releaseInterval = analyzeInterval(releaseBass, firstResolution.pitch, keyCtx);
+  const releaseInterval = ivLookup(releaseBass, firstResolution.pitch);
   const consonantHarmonyChange = consonant && releaseHarmony !== harmony && releaseHarmony?.startStep === firstResolution.startStep
     && Math.floor(susStep / barSteps) === Math.floor(firstResolution.startStep / barSteps)
     && releaseInterval.simpleGeneric === 5 && mod12(releaseInterval.semiSigned) === 7;
@@ -500,7 +501,7 @@ function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, qu
     if (!res || harmonyAtStep[res.startStep] !== releaseHarmony || !isChordTonePitch(res.pitch, releaseHarmony)) continue;
     if (track.role === 'melody' && ornaments > 0 && (notes[resSpanIndex - 1].endStep !== res.startStep
       || (ornaments === 2 && firstResolution.endStep !== notes[index + 2].startStep))) continue;
-    const iv = analyzeInterval(span.pitch, res.pitch, keyCtx);
+    const iv = ivLookup(span.pitch, res.pitch);
     if (iv.genericInterval !== 2 || iv.isAugOrDim) continue;
     const resolvesUp = iv.semiSigned > 0;
     if (consonantHarmonyChange && (!resolvesUp || ornaments > 0)) continue;
@@ -508,8 +509,8 @@ function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, qu
     if (ornaments === 1) {
       const ornament = firstResolution;
       if (ornament.durationSteps !== quarter || isChordTonePitch(ornament.pitch, harmony)) continue;
-      const inInterval = analyzeInterval(span.pitch, ornament.pitch, keyCtx);
-      const outInterval = analyzeInterval(ornament.pitch, res.pitch, keyCtx);
+      const inInterval = ivLookup(span.pitch, ornament.pitch);
+      const outInterval = ivLookup(ornament.pitch, res.pitch);
       const sizes = [inInterval.genericInterval, outInterval.genericInterval];
       if (inInterval.isAugOrDim || outInterval.isAugOrDim || !sizes.includes(2) || !sizes.includes(3)
         || Math.sign(inInterval.semiSigned) === Math.sign(outInterval.semiSigned)) continue;
@@ -518,7 +519,7 @@ function classifyFloridSuspension(piece, track, index, labels, harmonyAtStep, qu
       const neighbor = notes[index + 2];
       if (firstResolution.durationSteps !== quarter / 2 || neighbor.durationSteps !== quarter / 2
         || firstResolution.pitch !== res.pitch || isChordTonePitch(neighbor.pitch, harmony)) continue;
-      const neighborInterval = analyzeInterval(res.pitch, neighbor.pitch, keyCtx);
+      const neighborInterval = ivLookup(res.pitch, neighbor.pitch);
       if (neighborInterval.genericInterval !== 2 || neighborInterval.isAugOrDim
         || Math.sign(neighborInterval.semiSigned) !== Math.sign(iv.semiSigned)) continue;
       labels[index + 1] = { type: 'chord' };

@@ -191,11 +191,79 @@ function computeAlter(letterIdx, targetPc) {
   return diff; // -2..+2
 }
 
+const SHARP_MAP = [
+  [0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0],
+  [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0],
+];
+const FLAT_MAP = [
+  [0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0],
+  [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0],
+];
+
+const KEY_CACHE_MAP = new WeakMap();
+const DEFAULT_KEY_CACHE = createKeyCache();
+let lastKeyCtx = null;
+let lastKeyCache = null;
+
+function createKeyCache() {
+  const diatonicPos = new Int16Array(128);
+  diatonicPos.fill(-32768);
+  return {
+    spells: new Array(128),
+    names: new Array(128),
+    diatonicPos,
+    intervals: new Array(128 * 128),
+    intervalLookup: null,
+  };
+}
+
+function getKeyCache(keyCtx) {
+  if (!keyCtx) return DEFAULT_KEY_CACHE;
+  if (keyCtx === lastKeyCtx) return lastKeyCache;
+  let cache = KEY_CACHE_MAP.get(keyCtx);
+  if (!cache) {
+    cache = createKeyCache();
+    KEY_CACHE_MAP.set(keyCtx, cache);
+  }
+  lastKeyCtx = keyCtx;
+  lastKeyCache = cache;
+  return cache;
+}
+
 /**
  * Spells a MIDI pitch accurately in the given KeyContext (or fallback fifths).
  */
 export function spellPitch(midiPitch, keyCtx) {
+  if (midiPitch >= 0 && midiPitch < 128 && (midiPitch | 0) === midiPitch) {
+    const cache = getKeyCache(keyCtx);
+    let sp = cache.spells[midiPitch];
+    if (sp === undefined) {
+      sp = spellMidiInKey(midiPitch, keyCtx?.pcToDegreeInfo, keyCtx?.fifths ?? 0);
+      cache.spells[midiPitch] = sp;
+      cache.diatonicPos[midiPitch] = sp.octave * 7 + sp.letterIdx;
+    }
+    return sp;
+  }
   return spellMidiInKey(midiPitch, keyCtx?.pcToDegreeInfo, keyCtx?.fifths ?? 0);
+}
+
+/**
+ * Fast cached diatonic staff position (`octave * 7 + letterIdx`) for a MIDI pitch in `keyCtx`.
+ */
+export function diatonicPos(midiPitch, keyCtx) {
+  if (midiPitch >= 0 && midiPitch < 128 && (midiPitch | 0) === midiPitch) {
+    const cache = getKeyCache(keyCtx);
+    let pos = cache.diatonicPos[midiPitch];
+    if (pos === -32768) {
+      const sp = spellMidiInKey(midiPitch, keyCtx?.pcToDegreeInfo, keyCtx?.fifths ?? 0);
+      cache.spells[midiPitch] = sp;
+      pos = sp.octave * 7 + sp.letterIdx;
+      cache.diatonicPos[midiPitch] = pos;
+    }
+    return pos;
+  }
+  const sp = spellMidiInKey(midiPitch, keyCtx?.pcToDegreeInfo, keyCtx?.fifths ?? 0);
+  return sp.octave * 7 + sp.letterIdx;
 }
 
 function spellMidiInKey(midiPitch, pcToDegreeInfo, fifths = 0) {
@@ -221,15 +289,7 @@ function spellMidiInKey(midiPitch, pcToDegreeInfo, fifths = 0) {
   }
 
   // Chromatic fallback based on key signature
-  const sharpMap = [
-    [0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0],
-    [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0],
-  ];
-  const flatMap = [
-    [0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0],
-    [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0],
-  ];
-  const [letterIdx, alter] = (fifths >= 0 ? sharpMap : flatMap)[pc];
+  const [letterIdx, alter] = (fifths >= 0 ? SHARP_MAP : FLAT_MAP)[pc];
   return {
     step: LETTERS[letterIdx],
     letterIdx,
@@ -242,6 +302,17 @@ function spellMidiInKey(midiPitch, pcToDegreeInfo, fifths = 0) {
 
 export function pitchName(midiPitch, keyCtx = null) {
   if (midiPitch == null) return 'rest';
+  if (midiPitch >= 0 && midiPitch < 128 && (midiPitch | 0) === midiPitch) {
+    const cache = getKeyCache(keyCtx);
+    let name = cache.names[midiPitch];
+    if (name === undefined) {
+      const s = spellPitch(midiPitch, keyCtx);
+      const acc = s.alter === 2 ? '##' : s.alter === 1 ? '#' : s.alter === -1 ? 'b' : s.alter === -2 ? 'bb' : '';
+      name = `${s.step}${acc}${s.octave}`;
+      cache.names[midiPitch] = name;
+    }
+    return name;
+  }
   const s = spellPitch(midiPitch, keyCtx);
   const acc = s.alter === 2 ? '##' : s.alter === 1 ? '#' : s.alter === -1 ? 'b' : s.alter === -2 ? 'bb' : '';
   return `${s.step}${acc}${s.octave}`;
@@ -252,13 +323,47 @@ export function pitchName(midiPitch, keyCtx = null) {
  * Crucial for Artinfuser §27 (melodic augmented 2nd, diminished 4th, chromatic semitone) and §42 (d5 vs A4).
  */
 export function analyzeInterval(pitchA, pitchB, keyCtx) {
+  if (pitchA >= 0 && pitchA < 128 && pitchB >= 0 && pitchB < 128 && (pitchA | 0) === pitchA && (pitchB | 0) === pitchB) {
+    const cache = getKeyCache(keyCtx);
+    const idx = (pitchA << 7) | pitchB;
+    let iv = cache.intervals[idx];
+    if (iv === undefined) {
+      iv = computeInterval(pitchA, pitchB, keyCtx);
+      cache.intervals[idx] = iv;
+    }
+    return iv;
+  }
+  return computeInterval(pitchA, pitchB, keyCtx);
+}
+
+/**
+ * Returns a key-bound fast interval lookup function (hoists cache lookup outside tight loops).
+ */
+export function getIntervalLookup(keyCtx) {
+  const cache = getKeyCache(keyCtx);
+  if (!cache.intervalLookup) {
+    const intervals = cache.intervals;
+    cache.intervalLookup = (a, b) => {
+      if (a >= 0 && a < 128 && b >= 0 && b < 128 && (a | 0) === a && (b | 0) === b) {
+        const idx = (a << 7) | b;
+        let iv = intervals[idx];
+        if (iv === undefined) {
+          iv = computeInterval(a, b, keyCtx);
+          intervals[idx] = iv;
+        }
+        return iv;
+      }
+      return computeInterval(a, b, keyCtx);
+    };
+  }
+  return cache.intervalLookup;
+}
+
+function computeInterval(pitchA, pitchB, keyCtx) {
   const semiSigned = pitchB - pitchA;
   const semiAbs = Math.abs(semiSigned);
-  const spA = spellPitch(pitchA, keyCtx);
-  const spB = spellPitch(pitchB, keyCtx);
-
-  const diatonicPosA = spA.octave * 7 + spA.letterIdx;
-  const diatonicPosB = spB.octave * 7 + spB.letterIdx;
+  const diatonicPosA = diatonicPos(pitchA, keyCtx);
+  const diatonicPosB = diatonicPos(pitchB, keyCtx);
   const diatonicSigned = diatonicPosB - diatonicPosA;
   const diatonicSteps = Math.abs(diatonicSigned); // 0 = unison/aug1, 1 = 2nd, 2 = 3rd, 3 = 4th, 4 = 5th, 5 = 6th, 6 = 7th, 7 = 8ve
   const simpleDiatonic = diatonicSteps % 7;

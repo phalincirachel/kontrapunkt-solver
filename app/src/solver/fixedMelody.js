@@ -1,7 +1,7 @@
 import { PREVIEW_INTERVAL_MS } from './preview.js';
 import { FLORID_STEPS_PER_QUARTER as QUARTER, VOCAL_RANGES, VOICE_IDS, isHigherVoice } from '../theory/constants.js';
 import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
-import { analyzeInterval, detectKeyFromMelody, getIntervalLookup, mod12 } from '../theory/key.js';
+import { analyzeInterval, buildKeyContext, detectKeyFromMelody, getIntervalLookup, mod12 } from '../theory/key.js';
 import { shortBars, timeBounds } from '../theory/meter.js';
 import { buildPiece, buildVoiceTrack, fitMelodyToVoiceRange, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { isChordToneAtStep } from '../validator/nct.js';
@@ -15,10 +15,23 @@ import { scoreHarmonyAndProgression } from './skeleton.js';
 const HALF = 2 * QUARTER;
 const nextTick = () => new Promise(resolve => setTimeout(resolve, 0));
 const POLISH_PASSES = { fast: 1, standard: 2, thorough: 3, deep: 5 };
+const POLISH_BUDGET_MS = { fast: 2500, standard: 6000, thorough: 9000, deep: 14000 };
+
+function redViolationMeasures(validation, measures) {
+  const out = new Set();
+  for (const issue of validation?.violations || []) {
+    if (issue.severity !== 'red' || issue.measure == null) continue;
+    const m = Math.max(0, Math.min(measures - 1, issue.measure - 1));
+    out.add(m);
+    if (m > 0) out.add(m - 1);
+    if (m + 1 < measures) out.add(m + 1);
+  }
+  return out;
+}
 
 /** Joint harmony and accompaniment search for a supplied, immutable rhythmic line. */
 export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/4', vocalRanges = VOCAL_RANGES, mode, tonic, musicaFicta = true, autoTransposeCf, effort,
-  harmonicRhythm, onProgress, onPreview, shouldCancel, onCandidate }) {
+  harmonicRhythm, onProgress, onPreview, shouldCancel, onCandidate, workerPool = null }) {
   const started = Date.now();
   const report = (phase, percent, message) => onProgress?.({ phase, percent, message, elapsedMs: Date.now() - started });
   const checkCancelled = () => { if (shouldCancel?.()) throw new Error('Abgebrochen.'); };
@@ -83,7 +96,14 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
 
   const showPolish = (measure, piece, outcome) => publish('lns', measure, outcome, piece);
   const contexts = registrations.map(makeContext);
+  let alreadyPolished = false;
+  const yellowEscalateLimit = effort === 'fast' ? Infinity : effort === 'deep' ? 2 : 4;
   for (const tier of ['strict', 'expanded', 'best_effort']) {
+    if (tier === 'best_effort' && best && best.validation.redCount > 0 && best.validation.redCount <= 2) {
+      best = await polishMelodyAccompaniment(best, 2, checkCancelled, showPolish);
+      alreadyPolished = true;
+      if (best.validation.redCount === 0) break;
+    }
     const attempts = tier === 'strict' ? contexts : tier === 'expanded'
       ? contexts.flatMap(context => [context, ...alternateEntries(context)]) : contexts.slice(0, 1);
     for (const context of attempts) {
@@ -93,20 +113,30 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
         (measure, piece) => {
           report('florid', 10 + Math.round(63 * (measure + 1) / measures), `Vorgabemelodie · Takt ${measure + 1} von ${measures} …`);
           publish('florid', measure, 'searching', piece, context.track.notes);
-        }, checkCancelled);
+        }, checkCancelled, workerPool);
       if (candidate && tier !== 'best_effort' && candidate.validation.redCount > 0 && candidate.validation.redCount <= 2) {
         const pool = candidate.alternatives?.length ? candidate.alternatives : [candidate];
         let bestPolished = null;
         for (const alt of pool) {
           if (alt.validation.redCount > 2) continue;
-          const p = await polishMelodyAccompaniment({ ...alt, context, tier }, 1, checkCancelled, showPolish);
+          const redBars = redViolationMeasures(alt.validation, measures);
+          const p = await polishMelodyAccompaniment({ ...alt, context, tier }, 1, checkCancelled, showPolish,
+            { onlyMeasures: redBars.size ? redBars : null });
           if (betterCandidate(p, bestPolished)) bestPolished = p;
           if (bestPolished.validation.redCount === 0) break;
         }
         if (bestPolished) candidate = bestPolished;
       }
-      if (candidate && betterCandidate(candidate, best)) best = { ...candidate, context, tier };
-      if (best?.validation.redCount === 0 && (best.validation.yellowCount === 0 || effort === 'fast')) break;
+      if (candidate && betterCandidate(candidate, best)) {
+        best = { ...candidate, context, tier };
+        alreadyPolished = false;
+      }
+      if (best?.validation.redCount === 0 && (best.validation.yellowCount === 0 || effort === 'fast'
+        || (tier === 'expanded' && (effort !== 'deep' || best.validation.yellowCount <= 2)))) break;
+    }
+    if (tier === 'strict' && best?.validation.redCount === 0 && best.validation.yellowCount > 0 && effort !== 'fast') {
+      best = await polishMelodyAccompaniment(best, 1, checkCancelled, showPolish, { deadlineMs: Date.now() + 900 });
+      if (best.validation.yellowCount <= yellowEscalateLimit) break;
     }
     if (best?.validation.redCount === 0 && (best.validation.yellowCount === 0 || effort === 'fast' || tier === 'expanded')) break;
   }
@@ -114,7 +144,9 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
 
   report('lns', 78, 'Prüfe Stimmführung und alternative Harmonisierungen …');
   const passes = Object.hasOwn(POLISH_PASSES, effort) ? POLISH_PASSES[effort] : POLISH_PASSES.standard;
-  best = await polishMelodyAccompaniment(best, passes, checkCancelled, showPolish);
+  const budgetMs = Object.hasOwn(POLISH_BUDGET_MS, effort) ? POLISH_BUDGET_MS[effort] : POLISH_BUDGET_MS.standard;
+  const remainingPasses = alreadyPolished ? Math.max(1, passes - 1) : passes;
+  best = await polishMelodyAccompaniment(best, remainingPasses, checkCancelled, showPolish, { deadlineMs: Date.now() + budgetMs });
   const { piece, music, context, tier } = best;
   const validation = validatePiece(piece);
   const elapsedMs = Date.now() - started;
@@ -136,15 +168,104 @@ function alternateEntries(context) {
   return options;
 }
 
-async function searchAccompaniment(context, tier, width, onMeasure, checkCancelled) {
+/**
+ * Exact backward dynamic programming over harmony plans from bar M-1 down to 0.
+ * Computes minimum future harmonic/cadential/melody-NCT cost after each plan so
+ * forward beam search prioritizes feasible continuations (A* f = g + h) and avoids dead ends.
+ */
+function computeFutureHarmonyCosts(plans, context) {
+  const { measures, keyCtx, voiceRoles, bassId, evaluateHarmony } = context;
+  const movingBass = voiceRoles[bassId] !== 'sp1';
+  const totalFrom = Array.from({ length: measures }, () => new Map());
+  const futureAfter = Array.from({ length: measures }, () => new Map());
+
+  const lastM = measures - 1;
+  for (const plan of plans[lastM]) {
+    const splitCost = plan.harmonies.length > 1
+      ? 110 + scoreHarmonyAndProgression({ chord: plan.harmonies[0].chord }, plan.harmonies[1].chord, lastM, measures, keyCtx)
+      : 0;
+    const selfEval = evaluateHarmony(lastM, null, plan).cost;
+    totalFrom[lastM].set(plan.key, plan.cadenceCost + splitCost + selfEval);
+    futureAfter[lastM].set(plan.key, 0);
+  }
+
+  for (let m = lastM - 1; m >= 0; m--) {
+    const nextTotal = totalFrom[m + 1];
+    // Representative next-bar plans: single best continuation per opening chord ID (<= ~14 entries)
+    const bestByFirstChord = new Map();
+    for (const np of plans[m + 1]) {
+      const cId = np.harmonies[0].chord.id;
+      const tot = nextTotal.get(np.key) ?? Infinity;
+      const cur = bestByFirstChord.get(cId);
+      if (!cur || tot < cur.tot) bestByFirstChord.set(cId, { plan: np, tot });
+    }
+    const repNext = [...bestByFirstChord.values()].sort((a, b) => a.tot - b.tot);
+
+    for (const plan of plans[m]) {
+      const lastChord = plan.harmonies.at(-1).chord;
+      let bestNext = Infinity;
+      for (let i = 0; i < repNext.length; i++) {
+        const { plan: np, tot } = repNext[i];
+        if (tot >= bestNext) break;
+        const prog = scoreHarmonyAndProgression({ chord: lastChord }, np.harmonies[0].chord, m + 1, measures, keyCtx, movingBass);
+        const cand = prog + tot;
+        if (cand < bestNext) bestNext = cand;
+      }
+      const nextVal = Number.isFinite(bestNext) ? bestNext : 0;
+      futureAfter[m].set(plan.key, nextVal);
+      const splitCost = plan.harmonies.length > 1
+        ? (m === measures - 2 ? 110 : 340) + scoreHarmonyAndProgression({ chord: plan.harmonies[0].chord }, plan.harmonies[1].chord, m, measures, keyCtx)
+        : 0;
+      const selfEval = evaluateHarmony(m, null, plan).cost;
+      totalFrom[m].set(plan.key, plan.cadenceCost + splitCost + selfEval + nextVal);
+    }
+  }
+  return futureAfter;
+}
+
+async function searchAccompaniment(context, tier, width, onMeasure, checkCancelled, workerPool = null) {
   const { measures, meterId, barSteps, track, keyCtx, activeIds, companionIds, melodyId, evaluateHarmony, harmonicRhythm } = context;
   const broad = tier !== 'strict';
   const plans = melodyHarmonyPlans(track, measures, QUARTER, keyCtx, activeIds.length, harmonicRhythm, broad, meterId);
+  const futureAfter = computeFutureHarmonyCosts(plans, context);
+  const usePool = Boolean(workerPool && workerPool.size >= 2 && !context.onCandidate);
+  let poolCtxId = 0;
+  let planLookupByMeasure = null;
+  let chordById = null;
+  if (usePool) {
+    poolCtxId = Math.floor(Math.random() * 1e9) + 1;
+    planLookupByMeasure = plans.map(opts => new Map(opts.map(p => [p.key, p])));
+    chordById = new Map(keyCtx.chords.map(c => [c.id, c]));
+    await workerPool.broadcast('initFixedContext', {
+      ctxId: poolCtxId,
+      measures,
+      meterId,
+      barSteps,
+      qPerBar: context.qPerBar,
+      timing: context.timing,
+      bounds: context.bounds,
+      keySpec: { root: keyCtx.root, mode: keyCtx.mode, musicaFicta: keyCtx.musicaFicta },
+      voiceRoles: context.voiceRoles,
+      activeIds,
+      companionIds,
+      melodyId,
+      bassId: context.bassId,
+      harmonicRhythm,
+      entrySteps: context.entrySteps,
+      ranges: context.customRanges,
+      melodyNotes: track.notes.map(({ pitch, startStep, durationSteps, spelling }) => ({
+        pitch, startStep, durationSteps, ...(spelling ? { spelling } : {}),
+      })),
+      broad,
+    });
+  }
   let beam = [{ lines: Array(companionIds.length).fill(null), pitches: Array(5).fill(null), plans: [], cost: 0, ruleCost: 0, disbalance: 0 }];
+  try {
   for (const [measure, options] of plans.entries()) {
     checkCancelled();
     const byPlan = new Map();
     const pickedByPrevPair = new Map();
+    const futureMap = futureAfter[measure];
     for (const state of beam) {
       const previous = state.plans.at(-1);
       const previousPrevious = state.plans.at(-2);
@@ -156,7 +277,9 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
           const progression = harmonyProgressionCost(plan, previous, previousPrevious, measure, context);
           const boundaryCost = previous ? evaluateHarmony(measure - 1, previousPrevious, previous, plan).cost : 0;
           const guideCost = analysis.cost + boundaryCost * 0.65;
-          return { plan, analysis, progression, guideCost, delta: progression + guideCost };
+          const hFuture = futureMap.get(plan.key) ?? 0;
+          const heuristic = hFuture >= 10000 ? 10000 : 0;
+          return { plan, analysis, progression, guideCost, delta: progression + guideCost + heuristic };
         }).sort((a, b) => a.delta - b.delta);
 
         const feasible = tier !== 'best_effort' ? ranked.filter(item => item.analysis.cost < 10000) : [];
@@ -182,17 +305,99 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       }
     }
 
-    const arrivals = [];
     const groups = [...byPlan.values()].sort((a, b) => a.rank - b.rank).slice(0, broad ? 11 : 8);
+    const throughStep = (measure + 1) * barSteps;
+    const final = measure === measures - 1;
+    const frontier = throughStep - barSteps;
+    const useWindow = !final && measure >= 5;
+    const winFromStep = useWindow ? (measure - 4) * barSteps : 0;
+    const winScoreFrom = useWindow ? (measure - 2) * barSteps : 0;
+    const winSplitStep = !final && measure >= 4 ? (measure - 1) * barSteps : null;
+
+    if (usePool && groups.length >= 2) {
+      const localWidth = Math.max(broad ? 28 : 15, Math.ceil(width * 2.8 / groups.length));
+      const groupResults = await workerPool.map(
+        groups,
+        'evalFixedGroup',
+        ({ plan, states }) => ({
+          ctxId: poolCtxId,
+          measure,
+          planKey: plan.key,
+          tier,
+          localWidth,
+          throughStep,
+          final,
+          frontier,
+          useWindow,
+          winFromStep,
+          winScoreFrom,
+          winSplitStep,
+          states: states.map(st => ({
+            lines: st.lines,
+            pitches: st.pitches,
+            planKeys: st.plans.map(p => p.key),
+            cost: st.cost,
+            ruleCost: st.ruleCost,
+            frozenRuleCost: st.frozenRuleCost || 0,
+            nextFreezeCost: st.nextFreezeCost || 0,
+            guideCost: st.guideCost,
+            disbalance: st.disbalance,
+            barOpening: st.barOpening,
+          })),
+        }),
+        { shouldCancel: checkCancelled }
+      );
+      if (final) {
+        let best = null;
+        const topFinal = [];
+        for (const res of groupResults) {
+          if (!res) continue;
+          const hydrate = (cand) => {
+            if (!cand) return null;
+            if (cand.plans) return cand;
+            cand.piece.keyCtx = keyCtx;
+            for (const h of cand.piece.harmonies) {
+              if (h.chord?.id != null && chordById.has(h.chord.id)) h.chord = chordById.get(h.chord.id);
+            }
+            cand.plans = cand.planKeys.map((k, mIdx) => planLookupByMeasure[mIdx].get(k));
+            delete cand.planKeys;
+            return cand;
+          };
+          const gBest = hydrate(res.best);
+          if (gBest && betterCandidate(gBest, best)) best = gBest;
+          for (const alt of res.topFinal || []) topFinal.push(hydrate(alt));
+        }
+        if (!best) return null;
+        if (best.validation.redCount > 0 && topFinal.length > 1) {
+          topFinal.sort((a, b) => (betterCandidate(a, b) ? -1 : 1));
+          best.alternatives = topFinal.slice(0, 3);
+        }
+        onMeasure(measure, best.piece);
+        return best;
+      }
+      const assessed = [];
+      for (const res of groupResults) {
+        if (!res?.assessed?.length) continue;
+        for (const st of res.assessed) {
+          st.plans = st.planKeys.map((k, mIdx) => planLookupByMeasure[mIdx].get(k));
+          delete st.planKeys;
+          assessed.push(st);
+        }
+      }
+      if (!assessed.length) return null;
+      beam = pruneStates(assessed, width, true);
+      onMeasure(measure, materialize(context, beam[0]));
+      await nextTick();
+      continue;
+    }
+
+    const arrivals = [];
     for (const { plan, states } of groups) {
       const localWidth = Math.max(broad ? 28 : 15, Math.ceil(width * 2.8 / groups.length));
       arrivals.push(...searchMeasure(context, measure, plan, states, tier, localWidth));
     }
     if (!arrivals.length) return null;
 
-    const throughStep = (measure + 1) * barSteps;
-    const final = measure === measures - 1;
-    const frontier = throughStep - barSteps;
     const clippedMelody = track.notes.filter(note => note.startStep < throughStep).map(note => ({
       ...note,
       durationSteps: Math.min(throughStep, note.endStep) - note.startStep,
@@ -205,6 +410,9 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       const piece = materialize(context, state, melodyTrack);
       const maxRed = final && !context.onCandidate && best && best.validation.redCount === 0 ? 0 : Infinity;
       const validation = validatePiece(piece, {
+        fromStep: winFromStep,
+        scoreFromStep: winScoreFrom,
+        splitStep: winSplitStep,
         throughStep,
         includeStrictNotes: false,
         includeInputWarnings: false,
@@ -234,11 +442,13 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
         }
       } else {
         // A tie or stepwise figure near the frontier can acquire its resolution in the next bar.
-        const ruleCost = validation.styleExceptions.length * 800
+        const frozenRuleCost = useWindow ? (state.frozenRuleCost || 0) + (state.nextFreezeCost || 0) : 0;
+        const windowRuleCost = validation.styleExceptions.length * 800
           + validation.redCost - validation.frontierPendingReds * 9600
           + validation.yellowCost * 2.4 + validation.yellowCount * 140
           + validation.greenCost * 0.25;
-        assessed.push({ ...state, guideCost: 0, ruleCost, piece });
+        const ruleCost = frozenRuleCost + windowRuleCost;
+        assessed.push({ ...state, guideCost: 0, ruleCost, frozenRuleCost, nextFreezeCost: validation.beforeSplitRuleCost, piece });
       }
     }
     if (final) {
@@ -255,6 +465,9 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
     await nextTick();
   }
   return null;
+  } finally {
+    if (usePool) workerPool.broadcast('clearFixedContext', { ctxId: poolCtxId }).catch(() => {});
+  }
 }
 
 function harmonyProgressionCost(plan, previous, previousPrevious, measure, { keyCtx, measures, voiceRoles, bassId }) {
@@ -309,7 +522,7 @@ function searchMeasure(context, measure, plan, states, tier, width) {
 }
 
 function expandEvent(context, state, event, tier, arrivals) {
-  const { activeIds, activeIndexById, companionIds, melodyId, barSteps } = context;
+  const { activeIds, activeIndexById, companionIds, melodyId, bassId, barSteps, keyCtx, ivLookup } = context;
   const pitches = state.pitches.slice();
   const lines = state.lines.slice();
   const onsets = Array(5).fill(false);
@@ -320,11 +533,23 @@ function expandEvent(context, state, event, tier, arrivals) {
   const fixedPitch = pitches[melodyId];
   const melActIdx = activeIndexById[melodyId];
   const prevHarmony = state.plans.at(-2)?.harmonies.at(-1) ?? null;
+  const chord = event.harmony.chord;
+  const pcsSet = chord.pcsSet;
+  const isStrict = tier === 'strict';
+  const isBestEffort = tier === 'best_effort';
+  const activeLt = event.atHarmonyStart
+    ? (chord.usesFictaLeadingTone ? keyCtx.fictaRaised7Pc : (keyCtx.hasLeadingTone && chord.rootDeg !== 2 ? keyCtx.leadingTonePc : null))
+    : null;
   const domains = companionIds.map((id, i) => {
     let opts = voiceOptions(context, state.lines[i], id, i, event, tier, prevHarmony);
-    if (tier !== 'best_effort' && fixedPitch != null) {
+    if (isStrict && event.atHarmonyStart && event.step >= barSteps && id === bassId && melodyId !== bassId) {
+      const bassFiltered = opts.filter(o => o.pitch == null || o.line?.resPitch != null
+        || !pcsSet.has(mod12(o.pitch)) || mod12(o.pitch) === chord.bassPc);
+      if (bassFiltered.length) opts = bassFiltered;
+    }
+    if (!isBestEffort && fixedPitch != null) {
       const adj = Math.abs(activeIndexById[id] - melActIdx) === 1;
-      const forbidCross = tier === 'strict' || activeIds.length === 2 || event.step < barSteps || event.final || !adj;
+      const forbidCross = isStrict || activeIds.length === 2 || event.step < barSteps || event.final || !adj;
       if (forbidCross) {
         const filtered = opts.filter(o => o.pitch == null
           || (isHigherVoice(id, melodyId) ? o.pitch >= fixedPitch : o.pitch <= fixedPitch));
@@ -333,44 +558,83 @@ function expandEvent(context, state, event, tier, arrivals) {
     }
     return opts.slice(0, optionLimit);
   });
+  // MRV ordering: expand companion voices with smallest domains first (100% lossless pruning!)
+  const numComp = companionIds.length;
+  const order = Array.from({ length: numComp }, (_, i) => i);
+  if (numComp > 1) order.sort((a, b) => domains[a].length - domains[b].length || a - b);
+
   const lowestVoice = activeIds.at(-1);
   const secondLowest = activeIds.at(-2);
-  const combine = (index, cost) => {
-    if (index === companionIds.length) {
+  const old = state.pitches;
+  const melodyCt = fixedPitch != null && isChordToneAtStep(fixedInfo, event.step);
+
+  const combine = (depth, cost) => {
+    if (depth === numComp) {
       const coupling = scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, tier);
       if (!coupling) return;
       arrivals.push({ ...state, lines: lines.slice(), pitches: pitches.slice(), cost: state.cost + cost + coupling.cost,
         disbalance: coupling.disbalance, barOpening: event.offset === 0 ? pitches.slice() : state.barOpening });
       return;
     }
+    const index = order[depth];
     const id = companionIds[index];
     const idActIdx = activeIndexById[id];
-    for (const { line, pitch, onset, cost: localCost } of domains[index]) {
-      if (tier !== 'best_effort' && pitch != null) {
+    const dom = domains[index];
+    for (let di = 0; di < dom.length; di++) {
+      const { line, pitch, onset, cost: localCost } = dom[di];
+      if (!isBestEffort && pitch != null) {
+        const curCt = pcsSet.has(mod12(pitch));
         let prefixConflict = false;
-        const checkOther = (oId, oP) => {
+        const checkOther = (oId, oP, oOnset, oCt) => {
           if (oP == null) return false;
           const oActIdx = activeIndexById[oId];
           const adjacent = Math.abs(idActIdx - oActIdx) === 1;
-          const crossed = (isHigherVoice(id, oId) && pitch < oP) || (isHigherVoice(oId, id) && pitch > oP);
-          if (crossed && (tier === 'strict' || activeIds.length === 2 || event.step < barSteps || event.final || !adjacent)) return true;
-          if (pitch === oP && event.offset === 0 && event.step >= barSteps && !event.final) {
+          const idIsUpper = idActIdx < oActIdx;
+          const up = idIsUpper ? pitch : oP;
+          const low = idIsUpper ? oP : pitch;
+          if (up < low && (isStrict || activeIds.length === 2 || event.step < barSteps || event.final || !adjacent)) return true;
+          const gap = up >= low ? up - low : low - up;
+          if (gap === 0 && event.offset === 0 && event.step >= barSteps && !event.final) {
             const lowTwo = activeIds.length >= 4 && ((id === lowestVoice && oId === secondLowest) || (oId === lowestVoice && id === secondLowest));
             if (!lowTwo) return true;
           }
+          if (activeLt != null && curCt && oCt && mod12(pitch) === activeLt && mod12(oP) === activeLt) return true;
+          const oldId = old[id];
+          const oldO = old[oId];
+          if (oldId != null && oldO != null && (onset || oOnset)) {
+            const uMove = idIsUpper ? pitch - oldId : oP - oldO;
+            const lMove = idIsUpper ? oP - oldO : pitch - oldId;
+            if (uMove !== 0 || lMove !== 0) {
+              const semi = gap % 12;
+              const oldU = idIsUpper ? oldId : oldO;
+              const oldL = idIsUpper ? oldO : oldId;
+              const oldGap = oldU >= oldL ? oldU - oldL : oldL - oldU;
+              if ((semi === 0 && oldGap % 12 === 0) || (semi === 7 && oldGap % 12 === 7
+                && ivLookup(up <= low ? up : low, up >= low ? up : low).simpleGeneric === 5
+                && ivLookup(oldU <= oldL ? oldU : oldL, oldU >= oldL ? oldU : oldL).simpleGeneric === 5)) {
+                return true;
+              }
+              if (gap === 0 && oldGap === 1 && (uMove === 0 || lMove === 0)) return true;
+              const similar = uMove !== 0 && ((uMove > 0 && lMove > 0) || (uMove < 0 && lMove < 0));
+              if (similar && gap === 0 && event.offset === 0 && !(event.final && Math.abs(oldU >= oldL ? uMove : lMove) <= 2)) return true;
+              if (similar && gap <= 2 && gap > 0 && onset && oOnset && (gap === 1 || (!old.includes(up) && !old.includes(low)))) return true;
+            }
+          }
           return false;
         };
-        if (checkOther(melodyId, pitches[melodyId])) prefixConflict = true;
-        for (let j = 0; j < index && !prefixConflict; j++) {
-          const oId = companionIds[j];
-          if (checkOther(oId, pitches[oId])) prefixConflict = true;
+        if (checkOther(melodyId, fixedPitch, onsets[melodyId], melodyCt)) prefixConflict = true;
+        for (let j = 0; j < depth && !prefixConflict; j++) {
+          const oIdx = order[j];
+          const oId = companionIds[oIdx];
+          const oP = pitches[oId];
+          if (oP != null && checkOther(oId, oP, onsets[oId], pcsSet.has(mod12(oP)))) prefixConflict = true;
         }
         if (prefixConflict) continue;
       }
       lines[index] = line;
       pitches[id] = pitch;
       onsets[id] = onset;
-      combine(index + 1, cost + localCost);
+      combine(depth + 1, cost + localCost);
     }
   };
   combine(0, 0);
@@ -833,13 +1097,28 @@ function betterCandidate(candidate, best) {
     || (a.greenCost - b.greenCost) * GREEN_COST_WEIGHT + candidate.music - best.music) < 0;
 }
 
-async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPreview) {
+async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPreview, { onlyMeasures = null, deadlineMs = Infinity } = {}) {
   let best = initial;
   const { context } = initial;
   const { companionIds, measures, meterId, barSteps, customRanges, keyCtx, track, activeIds, harmonicRhythm } = context;
   const harmonyOptions = melodyHarmonyPlans(track, measures, QUARTER, keyCtx, activeIds.length, harmonicRhythm, false, meterId);
   const attemptPiece = (piece, plans, measure) => {
     const needViolations = best.validation.redCount > 0;
+    if (!needViolations && measures >= 8) {
+      const localFrom = Math.max(0, (measure - 2) * barSteps);
+      const localThrough = Math.min(piece.totalSteps, (measure + 2) * barSteps);
+      const localCheck = validatePiece(piece, {
+        fromStep: localFrom,
+        scoreFromStep: localFrom,
+        throughStep: localThrough,
+        includeStrictNotes: false,
+        includeInputWarnings: false,
+        skipDetails: true,
+        collectViolations: false,
+        maxRedCount: 0,
+      });
+      if (localCheck.aborted || localCheck.redCount > 0) return;
+    }
     const validation = validatePiece(piece, {
       includeStrictNotes: false,
       includeInputWarnings: false,
@@ -870,8 +1149,26 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
     }
   };
   for (let pass = 0; pass < passes; pass++) {
+    if (pass > 0 && best.validation.redCount === 0 && Date.now() > deadlineMs) break;
     const before = best;
-    for (let measure = 0; measure < measures; measure++) {
+    let measureOrder;
+    if (onlyMeasures) {
+      measureOrder = [...onlyMeasures].sort((a, b) => a - b);
+    } else if (pass > 0 && best.validation.redCount === 0) {
+      const hot = new Set();
+      for (const issue of best.validation.violations || []) {
+        if (issue.measure == null) continue;
+        const m = Math.max(0, Math.min(measures - 1, issue.measure - 1));
+        hot.add(m);
+        if (m > 0) hot.add(m - 1);
+      }
+      measureOrder = [...hot];
+      for (let m = 0; m < measures; m++) if (!hot.has(m)) measureOrder.push(m);
+    } else {
+      measureOrder = Array.from({ length: measures }, (_, m) => m);
+    }
+    for (const measure of measureOrder) {
+      if (pass > 0 && best.validation.redCount === 0 && Date.now() > deadlineMs) break;
       checkCancelled();
       onPreview(measure, best.piece, 'searching');
       const current = best.plans[measure];
@@ -1039,4 +1336,169 @@ async function repairNotePairs(getCandidate, attempt, checkCancelled, targetSeve
     }
     await nextTick();
   }
+}
+
+/**
+ * Reconstructs a self-contained helper-worker context once per `searchAccompaniment` call.
+ */
+export function createFixedMeasureWorkerContext(init) {
+  const ranges = init.ranges || VOCAL_RANGES;
+  const keyCtx = buildKeyContext(init.keySpec.root, init.keySpec.mode, { musicaFicta: init.keySpec.musicaFicta });
+  const track = buildVoiceTrack(init.melodyId, 'melody', init.melodyNotes, init.measures, QUARTER, init.meterId);
+  const scalePitches = init.companionIds.map(id => getAllScalePitchesInRange(id, keyCtx, ranges));
+  const pitchDomains = keyCtx.chords.reduce((domains, chord) => {
+    domains.set(chord.id, init.companionIds.map(id => getPitchesInRangeForPcs(id, chord.pcsSet, ranges)));
+    return domains;
+  }, new Map());
+  const evaluateHarmony = createMelodyHarmonyEvaluator(track, init.measures, QUARTER, keyCtx, init.bassId, init.meterId);
+  const activeIndexById = Array(5).fill(-1);
+  init.activeIds.forEach((id, idx) => { activeIndexById[id] = idx; });
+  const ivLookup = getIntervalLookup(keyCtx);
+  const plans = melodyHarmonyPlans(track, init.measures, QUARTER, keyCtx, init.activeIds.length, init.harmonicRhythm, init.broad, init.meterId);
+  const planLookupByMeasure = plans.map(opts => new Map(opts.map(p => [p.key, p])));
+  const context = {
+    timing: init.timing,
+    bounds: init.bounds,
+    onCandidate: null,
+    measures: init.measures,
+    meterId: init.meterId,
+    barSteps: init.barSteps,
+    qPerBar: init.qPerBar,
+    ranges,
+    customRanges: init.ranges || null,
+    track,
+    keyCtx,
+    ivLookup,
+    shift: 0,
+    voiceRoles: init.voiceRoles,
+    activeIds: init.activeIds,
+    activeIndexById,
+    companionIds: init.companionIds,
+    melodyId: init.melodyId,
+    bassId: init.bassId,
+    harmonicRhythm: init.harmonicRhythm,
+    entrySteps: init.entrySteps,
+    scalePitches,
+    pitchDomains,
+    evaluateHarmony,
+  };
+  return { context, planLookupByMeasure, melodyTrackByMeasure: new Map() };
+}
+
+/**
+ * Evaluates a single harmony group in `searchAccompaniment` on a helper worker.
+ */
+export function runFixedMeasureGroupTask(workerCtx, task) {
+  const { context, planLookupByMeasure, melodyTrackByMeasure } = workerCtx;
+  const { measure, planKey, tier, localWidth, throughStep, final, frontier, useWindow, winFromStep, winScoreFrom, winSplitStep } = task;
+  const plan = planLookupByMeasure[measure].get(planKey);
+  if (!plan) return final ? { best: null, topFinal: [] } : { assessed: [] };
+
+  const hydratedStates = task.states.map(st => {
+    const plansArr = st.planKeys.map((k, mIdx) => planLookupByMeasure[mIdx].get(k));
+    const previous = plansArr.length >= 2 ? plansArr[plansArr.length - 2] : undefined;
+    const analysis = context.evaluateHarmony(measure, previous, plan);
+    return {
+      lines: st.lines,
+      pitches: st.pitches,
+      plans: plansArr,
+      analysis,
+      cost: st.cost,
+      ruleCost: st.ruleCost,
+      frozenRuleCost: st.frozenRuleCost,
+      nextFreezeCost: st.nextFreezeCost,
+      guideCost: st.guideCost,
+      disbalance: st.disbalance,
+      barOpening: st.barOpening,
+    };
+  });
+
+  const arrivals = searchMeasure(context, measure, plan, hydratedStates, tier, localWidth);
+  if (!arrivals.length) return final ? { best: null, topFinal: [] } : { assessed: [] };
+
+  let melodyTrack = melodyTrackByMeasure.get(measure);
+  if (!melodyTrack) {
+    const clippedMelody = context.track.notes.filter(note => note.startStep < throughStep).map(note => ({
+      ...note,
+      durationSteps: Math.min(throughStep, note.endStep) - note.startStep,
+    }));
+    melodyTrack = buildVoiceTrack(context.melodyId, 'melody', clippedMelody, context.measures, QUARTER, context.meterId);
+    melodyTrackByMeasure.set(measure, melodyTrack);
+  }
+
+  if (final) {
+    let best = null;
+    const topFinal = [];
+    for (const state of arrivals) {
+      const piece = materialize(context, state, melodyTrack);
+      const maxRed = best && best.validation.redCount === 0 ? 0 : Infinity;
+      const validation = validatePiece(piece, {
+        fromStep: 0,
+        scoreFromStep: 0,
+        splitStep: null,
+        throughStep,
+        includeStrictNotes: false,
+        includeInputWarnings: false,
+        skipDetails: true,
+        collectViolations: true,
+        frontierStep: null,
+        maxRedCount: maxRed,
+      });
+      if (validation.aborted) continue;
+      const skipMusic = best && (
+        validation.redCount > best.validation.redCount
+        || (validation.redCount === best.validation.redCount && (
+          (validation.redCount > 0 && countMelodyNctRed(validation) > countMelodyNctRed(best.validation))
+          || (validation.redCount === 0 && (
+            validation.styleExceptions.length > best.validation.styleExceptions.length
+            || (validation.styleExceptions.length === best.validation.styleExceptions.length && validation.yellowCost > best.validation.yellowCost)
+          ))
+        ))
+      );
+      const music = skipMusic ? Infinity : computeMusicalityPenalty(piece, validation);
+      const candidate = { piece, validation, music, planKeys: state.plans.map(p => p.key) };
+      if (betterCandidate(candidate, best)) best = candidate;
+      if (validation.redCount > 0 && validation.redCount <= 2) topFinal.push(candidate);
+    }
+    if (topFinal.length > 3) {
+      topFinal.sort((a, b) => (betterCandidate(a, b) ? -1 : 1));
+      topFinal.length = 3;
+    }
+    return { best, topFinal };
+  }
+
+  const assessed = [];
+  for (const state of arrivals) {
+    const piece = materialize(context, state, melodyTrack);
+    const validation = validatePiece(piece, {
+      fromStep: winFromStep,
+      scoreFromStep: winScoreFrom,
+      splitStep: winSplitStep,
+      throughStep,
+      includeStrictNotes: false,
+      includeInputWarnings: false,
+      skipDetails: true,
+      collectViolations: false,
+      frontierStep: frontier,
+      maxRedCount: Infinity,
+    });
+    const frozenRuleCost = useWindow ? (state.frozenRuleCost || 0) + (state.nextFreezeCost || 0) : 0;
+    const windowRuleCost = validation.styleExceptions.length * 800
+      + validation.redCost - validation.frontierPendingReds * 9600
+      + validation.yellowCost * 2.4 + validation.yellowCount * 140
+      + validation.greenCost * 0.25;
+    assessed.push({
+      lines: state.lines,
+      pitches: state.pitches,
+      planKeys: state.plans.map(p => p.key),
+      cost: state.cost,
+      guideCost: 0,
+      ruleCost: frozenRuleCost + windowRuleCost,
+      frozenRuleCost,
+      nextFreezeCost: validation.beforeSplitRuleCost,
+      disbalance: state.disbalance,
+      barOpening: state.barOpening,
+    });
+  }
+  return { assessed };
 }

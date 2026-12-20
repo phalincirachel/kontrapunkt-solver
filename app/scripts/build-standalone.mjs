@@ -41,6 +41,7 @@ const ALL_MODULES = [
   'src/solver/profileSearch.js',
   'src/solver/solver.js',
   'src/solver/recompose.js',
+  'src/worker/solverPool.js',
   'src/worker/solver.worker.js',
   'src/ui/i18n.js',
   'src/ui/audioPlayer.js',

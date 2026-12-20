@@ -87,23 +87,64 @@ let melodyPlayingState = false;
 const mutedVoices = new Set();
 const visibleSeverities = new Set(['red', 'yellow', 'green', 'strict']);
 
+let poolWorkers = [];
+
+function spawnSolverWorker() {
+  if (window.__INLINE_SOLVER_WORKER_BLOB_URL__) {
+    return new Worker(window.__INLINE_SOLVER_WORKER_BLOB_URL__);
+  }
+  if (location.protocol !== 'file:') {
+    return new Worker(new URL('../worker/solver.worker.js', import.meta.url), { type: 'module' });
+  }
+  return null;
+}
+
+function terminateWorkers() {
+  if (worker) {
+    worker.terminate();
+    worker = null;
+  }
+  for (const helper of poolWorkers) helper.terminate();
+  poolWorkers = [];
+}
+
 function initWorker() {
   try {
-    if (window.__INLINE_SOLVER_WORKER_BLOB_URL__) {
-      worker = new Worker(window.__INLINE_SOLVER_WORKER_BLOB_URL__);
-    } else if (location.protocol !== 'file:') {
-      worker = new Worker(new URL('../worker/solver.worker.js', import.meta.url), { type: 'module' });
-    }
+    terminateWorkers();
+    worker = spawnSolverWorker();
     if (worker) {
       worker.onmessage = handleWorkerMessage;
       worker.onerror = () => {
-        worker.terminate();
-        worker = null;
+        terminateWorkers();
         updatePreviewControl();
       };
+      // Attach a MessageChannel-based helper pool for multi-core Stage 2 & Fixed-Melody parallelism.
+      const poolSize = Math.min(Math.max(0, (navigator.hardwareConcurrency || 4) - 1), 6);
+      if (poolSize >= 2 && typeof MessageChannel !== 'undefined') {
+        try {
+          const ports = [];
+          for (let i = 0; i < poolSize; i++) {
+            const helper = spawnSolverWorker();
+            if (!helper) break;
+            const ch = new MessageChannel();
+            helper.postMessage({ type: 'attachHelper', port: ch.port2 }, [ch.port2]);
+            poolWorkers.push(helper);
+            ports.push(ch.port1);
+          }
+          if (ports.length >= 2) {
+            worker.postMessage({ type: 'attachPool', ports }, ports);
+          } else {
+            for (const helper of poolWorkers) helper.terminate();
+            poolWorkers = [];
+          }
+        } catch {
+          for (const helper of poolWorkers) helper.terminate();
+          poolWorkers = [];
+        }
+      }
     }
   } catch {
-    worker = null;
+    terminateWorkers();
   }
 }
 
@@ -1151,8 +1192,7 @@ function startSolve(payload) {
     const activeWorker = worker;
     activeWorker.onerror = () => {
       if (worker !== activeWorker) return;
-      activeWorker.terminate();
-      worker = null;
+      terminateWorkers();
       clearSearchPreview();
       updatePreviewControl();
       if (isSolving && runId === currentRunId) runOnMainThread(runId, payload);
@@ -1168,8 +1208,7 @@ function cancelSolve() {
   cancelMainThread = true;
   currentRunId++;
   if (worker) {
-    worker.terminate();
-    worker = null;
+    terminateWorkers();
     initWorker();
   }
   finishSolvingUI();

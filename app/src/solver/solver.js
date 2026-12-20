@@ -14,7 +14,7 @@
 import { PREVIEW_INTERVAL_MS } from './preview.js';
 import { VOCAL_RANGES, VOICE_IDS, getVoiceRegister, isAdjacentUpperPair, isHigherVoice } from '../theory/constants.js';
 import { quartersPerMeasure, resolveMeter } from '../theory/meter.js';
-import { detectKey, mod12, analyzeInterval, diatonicPos, getIntervalLookup, expectedTritoneResolutionPcs } from '../theory/key.js';
+import { buildKeyContext, detectKey, mod12, analyzeInterval, diatonicPos, getIntervalLookup, expectedTritoneResolutionPcs } from '../theory/key.js';
 import { buildPiece, fitCantusToVoiceRange, normalizeFixedMelody, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { validatePiece } from '../validator/validator.js';
 import { canDelaySp3Opening, computeEntrySteps, getPitchesInRangeWithFallback, openingHighNoteCost } from './entryPlan.js';
@@ -139,6 +139,7 @@ async function solveBase({
   onPreview = null,
   shouldCancel = null,
   onCandidate = null,
+  workerPool = null,
 }, plannedEntries = null) {
   const startTimeMs = Date.now();
   const report = (phase, percent, message) => {
@@ -166,7 +167,7 @@ async function solveBase({
     }
     const options = { fixedMelody, voiceRoles: { ...voiceRoles, [cantusVoiceId]: 'melody' }, harmonicRhythm,
       meter: fixedMelody.meter || meterId, vocalRanges: ranges, mode, tonic, musicaFicta,
-      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate };
+      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool };
     return activeVoiceIds.some(id => voiceRoles[id] === 'sp5')
       ? solveSpeciesFive(options, solveCounterpoint) : solveFixedMelody({ ...options, melodyId: cantusVoiceId });
   }
@@ -174,7 +175,7 @@ async function solveBase({
 
   if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
     return solveSpeciesFive({
-      cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, musicaFicta, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate,
+      cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, musicaFicta, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool,
     }, solveCounterpoint);
   }
 
@@ -352,21 +353,72 @@ async function solveBase({
       return result;
     };
 
+    const elaborateBatch = async (skelList, width, phase, start, span) => {
+      if (workerPool && workerPool.size >= 2 && floridVoiceIds.length > 0 && skelList.length >= 2) {
+        const keySpec = { root: keyCtx.root, mode: keyCtx.mode, musicaFicta: keyCtx.musicaFicta };
+        const chordById = new Map(keyCtx.chords.map(c => [c.id, c]));
+        const rawResults = await workerPool.map(
+          skelList,
+          'elaborateSkeleton',
+          (skel) => ({
+            skeleton: {
+              harmonies: skel.harmonies.map(h => ({ startStep: h.startStep, endStep: h.endStep, chordId: h.chord.id })),
+              fixedVoiceNotes: skel.fixedVoiceNotes,
+              beat1Targets: skel.beat1Targets,
+              guideDownbeats: skel.guideDownbeats,
+            },
+            measures,
+            keySpec,
+            voiceRoles,
+            activeVoiceIds,
+            floridVoiceIds,
+            entrySteps: activeEntrySteps,
+            meter: meterId,
+            vocalRanges: ranges === VOCAL_RANGES ? null : ranges,
+            beamWidth: width,
+            validateTopK,
+            allowSoftFallback: tier !== 'strict',
+            isBestEffort: tier === 'best_effort',
+          }),
+          {
+            shouldCancel,
+            onItemDone: (_res, _idx, done, total) => {
+              const pct = start + Math.round((done / total) * span);
+              report('florid', pct, `Stufe 2 (${tierLabel}) · ${phase} (${done}/${total}) …`);
+            },
+          }
+        );
+        for (let i = 0; i < skelList.length; i++) {
+          const result = rawResults[i];
+          if (!result) continue;
+          const skel = skelList[i];
+          result.piece.keyCtx = keyCtx;
+          for (const h of result.piece.harmonies) {
+            if (h.chord?.id != null && chordById.has(h.chord.id)) h.chord = chordById.get(h.chord.id);
+          }
+          onCandidate?.(result.validation, result.piece, result.music, effectiveShift, tier);
+          const candidate = { ...result, skeleton: skel, tier, entrySteps: activeEntrySteps };
+          const previous = candidates.get(skel);
+          if (!previous || compareCandidates(candidate, previous) < 0) candidates.set(skel, candidate);
+        }
+        return;
+      }
+      for (const [i, skel] of skelList.entries()) {
+        await elaborate(skel, width, i, skelList.length, phase, start, span);
+      }
+    };
+
     const lightweight = Boolean(feedbackPenalty || entryOverride);
     if ((screening || lightweight) && floridVoiceIds.length > 0 && tier !== 'best_effort') {
       const probeWidth = profile.probeWidth || 24;
       const probeSpan = Math.round(pctSpan * 0.55);
-      for (const [i, skel] of skeletons.entries()) {
-        await elaborate(skel, probeWidth, i, skeletons.length, 'Vorauswahl', pctStart, probeSpan);
-      }
+      await elaborateBatch(skeletons, probeWidth, 'Vorauswahl', pctStart, probeSpan);
       const bestProbes = [...candidates.values()].sort(compareCandidates);
       const finalists = new Set(bestProbes.map(candidate => candidate.skeleton));
       for (const skel of skeletons) finalists.add(skel);
       const deepCount = lightweight ? 3 : profile.deepCount;
       const deep = [...finalists].slice(0, deepCount);
-      for (const [i, skel] of deep.entries()) {
-        await elaborate(skel, tierBeamFlorid, i, deep.length, 'Ausarbeitung', pctStart + probeSpan, pctSpan - probeSpan);
-      }
+      await elaborateBatch(deep, tierBeamFlorid, 'Ausarbeitung', pctStart + probeSpan, pctSpan - probeSpan);
       if (!lightweight && ![...candidates.values()].some(candidate => candidate.validation.redCount === 0)) {
         // A narrow beam can exhaust a good route. Retry the other skeletons
         // at full width before deciding the tier could not solve the score.
@@ -376,6 +428,8 @@ async function solveBase({
           if (result?.validation.redCount === 0) break;
         }
       }
+    } else if (!isFast && workerPool && workerPool.size >= 2 && floridVoiceIds.length > 0 && skeletons.length >= 2) {
+      await elaborateBatch(skeletons, tierBeamFlorid, 'Ausarbeitung', pctStart, pctSpan);
     } else {
       let cleanCount = 0;
       for (const [i, skel] of skeletons.entries()) {
@@ -2970,6 +3024,52 @@ function isFloridUpbeatPassingCT(spans, pNext, step, intervalBetween, qPerBar = 
   return iv1.genericInterval === 2 && iv2.genericInterval === 2
     && !iv1.isAugOrDim && !iv2.isAugOrDim
     && Math.sign(iv1.semiSigned) === Math.sign(iv2.semiSigned);
+}
+
+const WORKER_KEY_CACHE = new Map();
+
+function getWorkerKeyCtx({ root, mode, musicaFicta }) {
+  const k = `${root}:${mode}:${musicaFicta ? 1 : 0}`;
+  let ctx = WORKER_KEY_CACHE.get(k);
+  if (!ctx) {
+    ctx = buildKeyContext(root, mode, { musicaFicta });
+    WORKER_KEY_CACHE.set(k, ctx);
+  }
+  return ctx;
+}
+
+/**
+ * Pure worker-pool task entry point for parallel Stage 2 florid skeleton elaboration.
+ */
+export function runElaborateSkeletonTask(task) {
+  const keyCtx = getWorkerKeyCtx(task.keySpec);
+  const chordById = new Map(keyCtx.chords.map(c => [c.id, c]));
+  const skeleton = {
+    harmonies: task.skeleton.harmonies.map(h => ({
+      startStep: h.startStep,
+      endStep: h.endStep,
+      chord: chordById.get(h.chordId),
+    })),
+    fixedVoiceNotes: task.skeleton.fixedVoiceNotes,
+    beat1Targets: task.skeleton.beat1Targets,
+    guideDownbeats: task.skeleton.guideDownbeats,
+  };
+  return solveFloridForSkeleton({
+    skeleton,
+    measures: task.measures,
+    keyCtx,
+    voiceRoles: task.voiceRoles,
+    activeVoiceIds: task.activeVoiceIds,
+    floridVoiceIds: task.floridVoiceIds,
+    entrySteps: task.entrySteps,
+    meter: task.meter,
+    vocalRanges: task.vocalRanges || VOCAL_RANGES,
+    beamWidth: task.beamWidth,
+    validateTopK: task.validateTopK,
+    allowSoftFallback: task.allowSoftFallback,
+    isBestEffort: task.isBestEffort,
+    preview: null,
+  });
 }
 
 function yieldTick() {

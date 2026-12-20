@@ -111,6 +111,9 @@ function formatLoc(step, quarter, barSteps) {
  * Validates a complete `CounterpointPiece` against all Artinfuser rules (§§1–71).
  */
 export function validatePiece(piece, {
+  fromStep = 0,
+  scoreFromStep = 0,
+  splitStep = null,
   throughStep = piece.totalSteps,
   includeStrictNotes = true,
   includeInputWarnings = true,
@@ -135,16 +138,20 @@ export function validatePiece(piece, {
   let yellowCost = 0;
   let greenCost = 0;
   let frontierPendingReds = 0;
+  let beforeSplitRuleCost = 0;
   let aborted = false;
-  const addV = (code, step, detail, voiceIds = [], subrule = null, fromStep = null) => {
+  const addV = (code, step, detail, voiceIds = [], subrule = null, fromStepArg = null) => {
     if (aborted) return;
+    if (scoreFromStep > 0 && step != null && step < scoreFromStep) return;
     const def = ARTINFUSER_RULES[code];
     if (!def) throw new Error(`Unknown rule code: ${code}`);
     if (def.severity === 'red') {
       redCount++;
       redCost += def.cost;
-      if (frontierStep != null && step >= frontierStep && (code === 'R06_NCT' || code === 'R55_TRITONE' || code === 'R57_CADENCE')) {
-        frontierPendingReds++;
+      const isPending = frontierStep != null && step >= frontierStep && (code === 'R06_NCT' || code === 'R55_TRITONE' || code === 'R57_CADENCE');
+      if (isPending) frontierPendingReds++;
+      if (splitStep != null && step != null && step < splitStep) {
+        beforeSplitRuleCost += isPending ? 400 : def.cost;
       }
       if (redCount > maxRedCount) {
         aborted = true;
@@ -153,16 +160,22 @@ export function validatePiece(piece, {
     } else if (def.severity === 'yellow') {
       yellowCount++;
       yellowCost += def.cost;
+      if (splitStep != null && step != null && step < splitStep) {
+        beforeSplitRuleCost += def.cost * 2.4 + 140;
+      }
     } else {
       greenCount++;
       greenCost += def.cost;
+      if (splitStep != null && step != null && step < splitStep) {
+        beforeSplitRuleCost += def.cost * 0.25;
+      }
     }
     if (!collectViolations) return;
     if (skipDetails) {
       violations.push({
         code,
         ruleId: subrule ? code + '.' + subrule : undefined,
-        fromStep,
+        fromStep: fromStepArg,
         severity: def.severity,
         cost: def.cost,
         step,
@@ -173,7 +186,7 @@ export function validatePiece(piece, {
       violations.push({
         code,
         ...(subrule ? {ruleId:code+'.'+subrule} : {}),
-        ...(fromStep != null ? {fromStep} : {}),
+        ...(fromStepArg != null ? {fromStep: fromStepArg} : {}),
         sec: def.sec,
         severity: def.severity,
         cost: def.cost,
@@ -214,6 +227,7 @@ export function validatePiece(piece, {
     yellowCost,
     greenCost,
     frontierPendingReds,
+    beforeSplitRuleCost,
     totalCost: redCost + yellowCost + greenCost,
     violations,
     strictNotes: [],
@@ -396,16 +410,18 @@ export function validatePiece(piece, {
   }
 
   // §18 Simultaneous voice entries (Footnote 8: up to two SP2/SP4 voices may start simultaneously)
-  const byEntryStep = new Map();
-  for (const e of nonWholeEntries) {
-    if (!byEntryStep.has(e.startStep)) byEntryStep.set(e.startStep, []);
-    byEntryStep.get(e.startStep).push(e);
-  }
-  for (const [step, list] of byEntryStep.entries()) {
-    if (list.length >= 2) {
-      const twoSp2Or4 = list.length === 2 && list.every(x => x.role === 'sp2' || x.role === 'sp4');
-      if (!twoSp2Or4) {
-        addV('Y18_SIM_START', step, `${list.length} bewegte Stimmen setzen gleichzeitig ein (§18).`, list.map(x => x.vId));
+  if (fromStep === 0) {
+    const byEntryStep = new Map();
+    for (const e of nonWholeEntries) {
+      if (!byEntryStep.has(e.startStep)) byEntryStep.set(e.startStep, []);
+      byEntryStep.get(e.startStep).push(e);
+    }
+    for (const [step, list] of byEntryStep.entries()) {
+      if (list.length >= 2) {
+        const twoSp2Or4 = list.length === 2 && list.every(x => x.role === 'sp2' || x.role === 'sp4');
+        if (!twoSp2Or4) {
+          addV('Y18_SIM_START', step, `${list.length} bewegte Stimmen setzen gleichzeitig ein (§18).`, list.map(x => x.vId));
+        }
       }
     }
   }
@@ -426,7 +442,7 @@ export function validatePiece(piece, {
     disbalRun = 0;
     disbalVoices = [];
   };
-  for (let s = 0; s < throughStep; s++) {
+  for (let s = fromStep; s < throughStep; s++) {
     let hasLow = false;
     let hasHigh = false;
     for (let vi = 0; vi < activeVoiceIds.length; vi++) {
@@ -474,6 +490,8 @@ export function validatePiece(piece, {
   for (let hIdx = 0; hIdx < harmonies.length; hIdx++) {
     if (aborted) return makeAborted();
     const h = harmonies[hIdx];
+    if (h.endStep <= fromStep) continue;
+    if (h.startStep >= throughStep) break;
     const chord = h.chord;
     const isFirst = hIdx === 0;
     const isLast = fixedMelody ? h.endStep === actualEnd : hIdx === harmonies.length - 1;
@@ -521,10 +539,13 @@ export function validatePiece(piece, {
         if (fixedMelody && piece.harmonicRhythm === 'half-bars' && firstInBar && hEndMeas === hStartMeas
           && (harmonyOffset === half || (isThreeFour && allowedPenultSplits.includes(harmonyOffset)))
           && hStartMeas !== measures - 1) {
-          styleExceptions.push(skipDetails
-            ? { code: 'R57_CADENCE', step: h.startStep }
-            : { code: 'R57_CADENCE', step: h.startStep, location: formatLoc(h.startStep, quarter, barSteps),
-                detail: `Zweite Harmonie auf Schlag ${harmonyOffset / quarter + 1} außerhalb der Penultima (§57/§59).` });
+          if (scoreFromStep === 0 || h.startStep >= scoreFromStep) {
+            if (splitStep != null && h.startStep < splitStep) beforeSplitRuleCost += 800;
+            styleExceptions.push(skipDetails
+              ? { code: 'R57_CADENCE', step: h.startStep }
+              : { code: 'R57_CADENCE', step: h.startStep, location: formatLoc(h.startStep, quarter, barSteps),
+                  detail: `Zweite Harmonie auf Schlag ${harmonyOffset / quarter + 1} außerhalb der Penultima (§57/§59).` });
+          }
         } else {
           addV('R57_CADENCE', h.startStep, `Eine zweite Harmonie setzt im vorletzten Takt in ${meterObj.id} erst ab Schlag ${meterObj.penultSplitQuarters[0] + 1} ein (§57).`, [], 'split');
         }
@@ -785,6 +806,8 @@ export function validatePiece(piece, {
       const penultEndStep = (measures - 1) * barSteps;
       for (let i = 0; i < notes.length; i++) {
         const sp = notes[i];
+        if (sp.endStep <= fromStep) continue;
+        if (sp.startStep >= throughStep) break;
         const info = ncts[i];
         if (!isMelody && (info?.tiedTwoBars || (role === 'sp5' && Math.floor((sp.endStep - 1) / barSteps) - Math.floor(sp.startStep / barSteps) > 1))) {
           addV('R17_RHYTHM', sp.startStep, `${vName}: Note darf nicht gleichzeitig über zwei Taktstriche gebunden sein (§61/§64 Fn.43).`, [vId]);
@@ -1475,7 +1498,7 @@ export function validatePiece(piece, {
     }
 
     // §32: green even in the upper voice. The cantus is explicitly exempt.
-    if (role !== 'cantus' && notes.length >= 5) {
+    if (fromStep === 0 && role !== 'cantus' && notes.length >= 5) {
       let maxP = -Infinity;
       let firstHit = null;
       let secondHit = null;
@@ -1498,7 +1521,7 @@ export function validatePiece(piece, {
 
   // §31 Simultaneous pitch repeat in ALL active voices across a step
   if (numVoices >= 2) {
-    for (let s = 1; s < throughStep; s++) {
+    for (let s = Math.max(1, fromStep); s < throughStep; s++) {
       let allArticulateSamePitch = true;
       for (const vId of activeVoiceIds) {
         const prev = voices[vId].atStep[s - 1];
@@ -1528,7 +1551,7 @@ export function validatePiece(piece, {
   }
   const sounding = [];
 
-  for (let s = 0; s < throughStep; s++) {
+  for (let s = fromStep; s < throughStep; s++) {
     if (aborted) return makeAborted();
     const h = harmonyAtStep[s];
     const isBeat1 = (s % barSteps) === 0;
@@ -1979,8 +2002,10 @@ export function validatePiece(piece, {
   if (!keyCtx.isAncient || keyCtx.musicaFicta) {
     for (let hIdx = 0; hIdx < harmonies.length - 1; hIdx++) {
       const h = harmonies[hIdx];
+      if (!h || h.endStep <= fromStep) continue;
+      if (h.startStep >= throughStep) break;
       const nextH = harmonies[hIdx + 1];
-      if (!h?.chord || !nextH?.chord) continue;
+      if (!h.chord || !nextH?.chord) continue;
       if (keyCtx.isAncient && !h.chord.isMusicaFicta) continue;
       const reportedTritoneVoices = new Set();
 
@@ -2052,9 +2077,9 @@ export function validatePiece(piece, {
       const floridPair = isFloridRole(voices[uId].role) || isFloridRole(voices[lId].role);
       const fixedPair = uId === melodyId || lId === melodyId;
 
-      // Build distinct pitch-pair event stream across steps 0..totalSteps-1
+      // Build distinct pitch-pair event stream across steps fromStep..throughStep-1
       const events = [];
-      for (let s = 0; s < throughStep; s++) {
+      for (let s = fromStep; s < throughStep; s++) {
         const uSt = uAt[s];
         const lSt = lAt[s];
         if (!uSt || !lSt) {
@@ -2331,6 +2356,8 @@ export function validatePiece(piece, {
     const notes = voices[vId].notes;
     const ncts = nctMap.get(vId);
     for (let i = 0; i < notes.length; i++) {
+      if (notes[i].endStep <= fromStep) continue;
+      if (notes[i].startStep >= throughStep) break;
       const info = ncts[i];
       const floridConsonant = isFloridRole(voices[vId].role) && info?.isConsonantSyncopation;
       if (!floridConsonant && (info?.type !== 'suspension' || !info.isDissonantSuspension)) continue;
@@ -2397,6 +2424,7 @@ export function validatePiece(piece, {
     yellowCost,
     greenCost,
     frontierPendingReds,
+    beforeSplitRuleCost,
     totalCost: redCost + yellowCost + greenCost,
     violations,
     strictNotes,

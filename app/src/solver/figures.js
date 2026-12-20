@@ -367,13 +367,13 @@ function generateSp2Figures({
       softLeapPen += 45;
     }
 
-    // §25 5th leap leaving check inside SP2
+    // §25 5th leap leaving check inside SP2 (Y25_LEAPS.fifth is now GREEN!)
     let sp2FifthPen = softLeapPen;
     if (iv1.genericInterval === 5 && Math.sign(iv2.semiSigned) !== -Math.sign(iv1.semiSigned)) {
-      sp2FifthPen += 580; // Y25_LEAPS
+      sp2FifthPen += isLowestVoice ? 12 : 45;
     }
     if (isPenult && iv2.genericInterval === 5 && Math.sign(iv1.semiSigned) !== -Math.sign(iv2.semiSigned)) {
-      sp2FifthPen += 580;
+      sp2FifthPen += isLowestVoice ? 12 : 45;
     }
 
     let cost = pitchRegisterCost(vId, p2, false, vocalRanges) + (unsteppedBass5th ? (mod12(pNext) === chord.rootPc ? 28 : 52) : 0) + sp2FifthPen;
@@ -985,14 +985,14 @@ function generateFallbackFigures({ vId, role, m, measures, chord, pStart, pNext,
   }];
 }
 
-function barlineLeapPenalty(prevPrev, prev, next, chord, nextChord) {
+function barlineLeapPenalty(prevPrev, prev, next, chord, nextChord, isLowestVoice = false) {
   const dist = Math.abs(next - prev);
   if (dist <= 2) return 0;
   const bigLeapExtra = dist >= 7 ? 75 : (dist >= 5 ? 28 : 0);
   if (harmonicLeapException(chord, nextChord)) return 4 + bigLeapExtra;
   if (prevPrev == null) return (dist >= 6 ? 32 : 4) + bigLeapExtra; // G26_OPEN_LEAP (5th+ green; 3rd/4th allowed)
   if (Math.sign(prev - prevPrev) === -Math.sign(next - prev)) return 6 + bigLeapExtra; // prepared opposite (§26 exc 1)
-  return 590 + bigLeapExtra; // Y26_BAR_LEAP (strictly outweighs 2 greens!)
+  return (!isLowestVoice && dist >= 7) ? (320 + bigLeapExtra) : (36 + bigLeapExtra); // Y26_BAR_LEAP.large vs .small (GREEN)
 }
 
 function leadingToneResolutionPenalty(lastInBar, nextBeat1, chord, nextChord, keyCtx) {

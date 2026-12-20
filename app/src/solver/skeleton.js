@@ -615,7 +615,7 @@ function expandVoicesForMeasure({
             const prevDir = Math.sign(prevEnd - prevPrev);
             const currDir = Math.sign(p - prevEnd);
             if (!(prevDir !== 0 && prevDir === -currDir)) {
-              c += 590; // Y26_BAR_LEAP
+              c += (vId !== botVoiceId && dist >= 7) ? 320 : 36; // Y26_BAR_LEAP.large vs .small (GREEN)
             }
           }
         }
@@ -708,7 +708,9 @@ function expandVoicesForMeasure({
           const dist = Math.abs(p - prevEnd);
           if (dist >= 3 && state.chord.rootPc !== chord.rootPc) {
             const prevDir = prevPrevSp4 != null ? Math.sign(prevEnd - prevPrevSp4) : 0;
-            if (!(prevDir !== 0 && prevDir === -Math.sign(p - prevEnd))) c += 590;
+            if (!(prevDir !== 0 && prevDir === -Math.sign(p - prevEnd))) {
+              c += (vId !== botVoiceId && dist >= 7) ? 320 : 36; // Y26_BAR_LEAP.large vs .small (GREEN)
+            }
           }
           if (keyCtx.isMinor) {
             c += melodicMinorStructuralPenalty(prevPrevSp4, prevEnd, p, true, true, keyCtx);
@@ -886,7 +888,9 @@ function expandVoicesForMeasure({
             }
             if (Math.abs(p1 - prevEnd) >= 3 && state.chord.rootPc !== chord.rootPc) {
               const prevDir = prevPrevSp4 != null ? Math.sign(prevEnd - prevPrevSp4) : 0;
-              if (!(prevDir !== 0 && prevDir === -Math.sign(p1 - prevEnd))) c1 += 590;
+              if (!(prevDir !== 0 && prevDir === -Math.sign(p1 - prevEnd))) {
+                c1 += (vId !== botVoiceId && Math.abs(p1 - prevEnd) >= 7) ? 320 : 36;
+              }
             }
             if (keyCtx.isMinor) {
               c1 += melodicMinorStructuralPenalty(prevPrevSp4, prevEnd, p1, true, true, keyCtx);
@@ -1304,9 +1308,9 @@ function evaluateMeasureCombination({
         }
       }
 
-      // §43 [RED] Downbeat-to-downbeat 5ths/8ves across adjacent measures (`m-1` beat 1 -> `m` beat 1):
-      // Gap between end of beat-1 interval and start of next beat-1 is ALWAYS <= 3 quarters (< 4 quarters = 1 measure)!
-      // Allowed ONLY in final cadence (`isLast`) with net contrary motion (or identical stationary pitches)!
+      // §43 Downbeat-to-downbeat 5ths/8ves across adjacent measures (`m-1` beat 1 -> `m` beat 1):
+      // Outer pair in similar motion is RED (`R43_BATTUTA.outer`); inner pair or contrary motion is YELLOW (`R43_BATTUTA.inner`).
+      // (Direct bar-to-bar parallels when neither voice moved in `m-1` are separately hard-rejected under §42 below.)
       const prevB1U = state.beat1Pitches[uId];
       const prevB1L = state.beat1Pitches[lId];
       const currB1U = chosen[uId].b1;
@@ -1321,7 +1325,14 @@ function evaluateMeasureCombination({
           const netDU = currB1U - prevB1U;
           const netDL = currB1L - prevB1L;
           const netContra = netDU !== 0 && netDL !== 0 && Math.sign(netDU) === -Math.sign(netDL);
-          if (!(isLast && netContra) && rejectOrPenalize(10000)) return null;
+          const isOuterB1 = uId === topVoiceId && lId === botVoiceId;
+          if (!(isLast && netContra)) {
+            if (isOuterB1 && !netContra) {
+              if (rejectOrPenalize(10000)) return null;
+            } else {
+              cost += 540; // R43_BATTUTA.inner [YELLOW]
+            }
+          }
         }
       }
 
@@ -1409,7 +1420,13 @@ function evaluateMeasureCombination({
         if (bothNewOnsets && dU !== 0 && dL !== 0 && Math.sign(dU) === Math.sign(dL) && (currP5 || currP8) && currDiff > 0) {
           if (isOuter && state.chord !== chord) {
             const allowedFinal8ve = isLast && currP8 && Math.abs(dU) <= 2;
-            if (!allowedFinal8ve && rejectOrPenalize(10000)) return null;
+            if (!allowedFinal8ve) {
+              if (Math.abs(dU) > 2) {
+                if (rejectOrPenalize(10000)) return null; // R44_HIDDEN_OUT.leap [RED]
+              } else {
+                cost += 540; // R44_HIDDEN_OUT.step [YELLOW]
+              }
+            }
           } else if (!isOuter && Math.abs(dU) > 2 && Math.abs(dL) > 2) {
             const hasCommonPrev = state.chord.pcsSet.has(mod12(currU)) || state.chord.pcsSet.has(mod12(currL));
             if (!hasCommonPrev) cost += 590; // Y44_UPBEAT_OUT (§45)
@@ -1456,7 +1473,7 @@ function evaluateMeasureCombination({
             const run = (prevRec && prevRec.iv === ig) ? prevRec.count + 1 : 2;
             nextPar36Run[pk] = { iv: ig, count: run };
             const maxAllow = ig === 4 ? 2 : 3;
-            if (run > maxAllow) cost += 580; // Y40_PAR_3_6
+            if (run > maxAllow) cost += 45; // Y40_PAR_3_6 (GREEN)
           }
         }
       } else {
@@ -1639,9 +1656,9 @@ function evaluateMeasureCombination({
     } else {
       nextDisbalSteps = 0;
     }
-    if (peakDisbal > 6 && rejectOrPenalize(10000)) return null;
-    if (peakDisbal >= 4) cost += 590;
-    else if (disbalB1 || disbalB3) cost += 120;
+    if (peakDisbal > 6) cost += 580; // R11_DISBAL_RED (YELLOW)
+    else if (peakDisbal >= 4) cost += 48; // Y11_DISBAL (GREEN)
+    else if (disbalB1 || disbalB3) cost += 24;
   }
 
   const beat1Pitches = { 0: null, 4: null, 1: null, 2: null, 3: null };
@@ -1823,7 +1840,7 @@ function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, 
       const elapsed = (fullSeq.length - 1) - landIdx;
       const okComp = visited.size >= 2 && bestRet >= 3 && hasStepBack;
       if (aborted || ((isLast || elapsed >= 8) && !okComp)) {
-        c += 585; // Y25_LEAPS uncompensated 5th / two unidirectional 3rds
+        c += 38; // Y25_LEAPS.fifth / G25_TWO_THIRDS (GREEN)
         break;
       }
     }
@@ -1865,7 +1882,7 @@ function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, 
   // Discourage Bass/SP1/SP4 stagnation (7 consecutive notes within <= 4 semitones)
   if (hist.length >= 6) {
     const all7 = [...hist.slice(-6), currP];
-    if (Math.max(...all7) - Math.min(...all7) <= 4) c += 580; // Y32Db stagnation!
+    if (Math.max(...all7) - Math.min(...all7) <= 4) c += 40; // Y32_MELODY.stagnation (GREEN)
   }
 
   // §32Ca / §32Cb: Avoid >= 3 tonic notes in 6 adjacent non-final notes (or >= 4 in 12) in outer voices!
@@ -1873,11 +1890,11 @@ function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, 
     const nonFin = [...hist, currP];
     if (nonFin.length >= 6) {
       const t6 = nonFin.slice(-6).filter(x => mod12(x) === keyCtx.root).length;
-      if (t6 >= 3) c += 585;
+      if (t6 >= 3) c += 40; // Y32_MELODY.tonic (GREEN)
     }
     if (nonFin.length >= 12) {
       const t12 = nonFin.slice(-12).filter(x => mod12(x) === keyCtx.root).length;
-      if (t12 >= 4) c += 585;
+      if (t12 >= 4) c += 40; // Y32_MELODY.tonic (GREEN)
     }
   }
 
@@ -2158,8 +2175,9 @@ function bestFloridBridgeCostInPrevMeasure({
           if (!isAdj || numVoices === 2 || prevM === 0 || (crossesBass && b === 0)) { ok = false; break; }
         }
         if (b === 0 && prevM > 0 && p === fP) {
-          const isLow2In4v = numVoices >= 4 && Math.min(vIdx, fIdx) === numVoices - 2 && Math.max(vIdx, fIdx) === numVoices - 1;
-          if (!isLow2In4v) { ok = false; break; }
+          const isOuterUni = (vId === activeVoiceIds[0] && fId === botVoiceId) || (fId === activeVoiceIds[0] && vId === botVoiceId);
+          const isAdjInnerUni = numVoices >= 3 && isAdj && !isOuterUni;
+          if (!isAdjInnerUni) { ok = false; break; }
         }
         const bridgeLtPc = prevChord.usesFictaLeadingTone ? keyCtx.fictaRaised7Pc : (keyCtx.hasLeadingTone ? keyCtx.leadingTonePc : null);
         if (bridgeLtPc != null && (b === 0 || b === qPerBar - 1) && mod12(p) === bridgeLtPc && mod12(fP) === bridgeLtPc) {
@@ -2218,6 +2236,20 @@ function bestFloridBridgeCostInPrevMeasure({
               }
             }
           }
+        } else if (!pIsCT && fIsCT) {
+          // §67 [RED] Harsh minor-2nd/minor-9th NCT clash against a fixed chord tone (overlap >= half note, leap into m2, or Bass m9)
+          const idxSpV = fig.spans.findIndex(sp => s >= sp.startStep && s < sp.startStep + sp.durationSteps);
+          const spV = idxSpV >= 0 ? fig.spans[idxSpV] : null;
+          const absDist = Math.abs(p - fP);
+          if (absDist === 1 || absDist === 13) {
+            const prevPV = idxSpV > 0 ? fig.spans[idxSpV - 1].pitch : null;
+            const leapIntoM2 = absDist === 1 && prevPV !== null && Math.abs(p - prevPV) > 2;
+            const isBassM9 = absDist === 13 && ((fId === botVoiceId && p > fP) || (vId === botVoiceId && fP > p));
+            const halfOverlap = spV && spV.durationSteps >= 2
+              && ((b + 1 < qPerBar && fig.pitchesByBeat[b + 1] === p && fixedSlices[fId][b + 1] === fP)
+                || (b > 0 && fig.pitchesByBeat[b - 1] === p && fixedSlices[fId][b - 1] === fP));
+            if (leapIntoM2 || isBassM9 || halfOverlap) { ok = false; break; }
+          }
         }
       }
 
@@ -2230,6 +2262,24 @@ function bestFloridBridgeCostInPrevMeasure({
         const surroundedSteps = sp && (sp.startStep % qPerBar !== 0) && prevP !== null && nextP !== null
           && Math.abs(sp.pitch - prevP) >= 1 && Math.abs(sp.pitch - prevP) <= 2
           && Math.abs(nextP - sp.pitch) >= 1 && Math.abs(nextP - sp.pitch) <= 2;
+
+        // §67 [RED] Bass non-chord tone: unanchored (0 consonant upper chord tones when >=2 sound) or half-note m2/m9/M7
+        if (!pIsCT) {
+          let ctCnt = 0;
+          let consWithCt = 0;
+          let harshBassHalf = false;
+          for (const fId of fixedIds) {
+            const fP = fixedSlices[fId][b];
+            if (fP === null) continue;
+            const semiB = mod12(Math.abs(fP - p));
+            if (prevChord.pcsSet.has(mod12(fP))) {
+              ctCnt++;
+              if (semiB === 0 || semiB === 3 || semiB === 4 || semiB === 7 || semiB === 8 || semiB === 9) consWithCt++;
+            }
+            if (sp && sp.durationSteps >= 2 && (semiB === 1 || semiB === 11)) harshBassHalf = true;
+          }
+          if ((ctCnt >= 2 && consWithCt === 0) || harshBassHalf) { ok = false; break; }
+        }
 
         for (const fId of fixedIds) {
           const fP = fixedSlices[fId][b];
@@ -2297,7 +2347,10 @@ function bestFloridBridgeCostInPrevMeasure({
           }
           if (k === qPerBar && isOuterPair && prevChord !== nextChord && dV !== 0 && dF !== 0 && Math.sign(dV) === Math.sign(dF) && (cp5 || cp8) && curV !== curF) {
             const upperStep = (vId === topVoiceId ? Math.abs(dV) : Math.abs(dF)) <= 2;
-            if (!(isNextLast && cp8 && upperStep)) { ok = false; break; }
+            if (!(isNextLast && cp8 && upperStep)) {
+              if (!upperStep) { ok = false; break; } // R44_HIDDEN_OUT.leap [RED]
+              figPen += 540; // R44_HIDDEN_OUT.step [YELLOW]
+            }
           }
 
           // §50/§51 Soft barline overlap & crossing-by-leaps penalty so Stage 1 prefers non-overlapping bridges
@@ -2319,21 +2372,29 @@ function bestFloridBridgeCostInPrevMeasure({
             }
           }
 
-          // §43 Separated 5ths/8ves: check ALL recent P5/P8 intervals ending within < 1 measure!
+          // §43 Separated 5ths/8ves: outer similar motion with gap < 3q is RED; inner/contrary/gap>=3q is YELLOW
           if (k === qPerBar && cp5) {
             for (const e of recentP5) {
-              if ((qPerBar - e.endK) < qPerBar && (curV !== e.v || curF !== e.f)) {
+              const gapQ = qPerBar - e.endK;
+              if (gapQ < qPerBar && (curV !== e.v || curF !== e.f)) {
                 const netContra = Math.sign(curV - e.v) === -Math.sign(curF - e.f) && curV !== e.v;
-                if (!(isNextLast && netContra)) { ok = false; break; }
+                if (!(isNextLast && netContra)) {
+                  if (isOuterPair && !netContra && gapQ < 3) { ok = false; break; }
+                  figPen += 540;
+                }
               }
             }
             if (!ok) break;
           }
           if (k === qPerBar && cp8) {
             for (const e of recentP8) {
-              if ((qPerBar - e.endK) < qPerBar && (curV !== e.v || curF !== e.f)) {
+              const gapQ = qPerBar - e.endK;
+              if (gapQ < qPerBar && (curV !== e.v || curF !== e.f)) {
                 const netContra = Math.sign(curV - e.v) === -Math.sign(curF - e.f) && curV !== e.v;
-                if (!(isNextLast && netContra)) { ok = false; break; }
+                if (!(isNextLast && netContra)) {
+                  if (isOuterPair && !netContra && gapQ < 3) { ok = false; break; }
+                  figPen += 540;
+                }
               }
             }
             if (!ok) break;

@@ -678,18 +678,39 @@ function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClea
       const placement = voicePlacementCost(piece, voiceId, pitch, step, step + durationSteps, preferClearVoicing, isHeldSus, resolvesSus);
       if (Number.isFinite(placement)) allowed.push({ pitch, placement });
     }
+    const isInnerSp5 = piece.activeVoiceIds.length >= 3
+      && voiceId !== piece.activeVoiceIds[0] && voiceId !== piece.activeVoiceIds.at(-1);
     const nextBeam = [];
     for (const state of beam) {
       const prev = state.notes.at(-1) ?? before;
       const prevPrev = state.notes.length >= 2 ? state.notes.at(-2) : (state.notes.length === 1 ? before : prefix.at(-2));
       for (const { pitch, placement } of allowed) {
-        if (!held && prev?.pitch === pitch) continue;
-        if (last && after && !bindsNext && after.pitch === pitch) continue;
+        const isRepeat = !held && prev?.pitch === pitch;
+        if (isRepeat) {
+          if (!isInnerSp5 || prevPrev?.pitch === pitch) continue; // R31_REPEAT_RED.voice YELLOW in >=3v inner voices (no 3x!)
+        }
+        if (last && after && !bindsNext && after.pitch === pitch && (!isInnerSp5 || prev?.pitch === pitch)) continue;
+        // R67_VERT_DISS.harsh_m2: forbid leaping into a tight minor 2nd (1st) against an NCT!
+        if (!held && prev && Math.abs(pitch - prev.pitch) >= 3 && piece.activeVoiceIds.length >= 3) {
+          const nctMapSp5 = getPieceNctMap(piece);
+          const selfIsCTHere = isChordTonePitch(pitch, harmony);
+          let badM2Leap = false;
+          for (const oId of piece.activeVoiceIds) {
+            if (oId === voiceId) continue;
+            const ost = voices[oId].atStep[step];
+            if (!ost || Math.abs(pitch - ost.pitch) !== 1) continue;
+            const oNct = nctMapSp5.get(oId)?.[ost.noteIndex];
+            const oIsCT = isChordToneAtStep(oNct, step);
+            const oSus = oNct?.type === 'suspension' && oNct.isDissonantSuspension && step >= oNct.susStep;
+            if (!oSus && (selfIsCTHere !== oIsCT)) { badM2Leap = true; break; }
+          }
+          if (badM2Leap) continue;
+        }
         const prevStepOffset = prev ? (prev.startStep % barSteps) : -1;
         const prevStrongQuarter = prev != null && prev.durationSteps === QUARTER && (qPerBar === 4 ? (prevStepOffset === 0 || prevStepOffset === HALF) : prevStepOffset === 0);
         const currStrongQuarter = durationSteps === QUARTER && (qPerBar === 4 ? ((step % barSteps) === 0 || (step % barSteps) === HALF) : (step % barSteps) === 0);
-        const motion = !held && prev ? motionCost(prev.pitch, pitch, prev.durationSteps, durationSteps, keyCtx, prevPrev?.pitch ?? null, prevStrongQuarter) : 0;
-        const approach = last && after && !bindsNext ? motionCost(pitch, after.pitch, durationSteps, after.durationSteps, keyCtx, prev?.pitch ?? null, currStrongQuarter) : 0;
+        const motion = !held && prev ? (isRepeat ? 32 : motionCost(prev.pitch, pitch, prev.durationSteps, durationSteps, keyCtx, prevPrev?.pitch ?? null, prevStrongQuarter)) : 0;
+        const approach = last && after && !bindsNext ? (after.pitch === pitch ? 32 : motionCost(pitch, after.pitch, durationSteps, after.durationSteps, keyCtx, prev?.pitch ?? null, currStrongQuarter)) : 0;
         const outsideChord = !isChordTonePitch(pitch, harmony);
         let chordCost = outsideChord ? (step === harmony?.startStep && !held ? 8 : 2) : 0;
         // Y66_HALF_NEIGHBOR: discourage half-note neighbor tones in SP5 as well
@@ -783,6 +804,7 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
     let selfBassHarsh = false;
     let selfNctDissCount = 0;
     let selfNctHasHarsh = false;
+    let selfNctHasSevere = false;
     let hasThirdAtBeat3 = pitchIsCT && harmony?.chord && mod12(pitch) === harmony.chord.thirdPc;
 
     for (let otherIndex = 0; otherIndex < activeVoiceIds.length; otherIndex++) {
@@ -790,10 +812,9 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
       const otherId = activeVoiceIds[otherIndex];
       const other = voices[otherId].atStep[step];
       if (!other) continue;
-      const bottomPair = activeVoiceIds.length >= 4
-        && Math.min(index, otherIndex) === activeVoiceIds.length - 2
-        && Math.max(index, otherIndex) === activeVoiceIds.length - 1;
-      if (pitch === other.pitch && isBeat1 && !outerBar && !bottomPair) return Infinity;
+      const isOuterPair = Math.min(index, otherIndex) === 0 && Math.max(index, otherIndex) === activeVoiceIds.length - 1;
+      const innerAdjUniOk = activeVoiceIds.length >= 3 && Math.abs(index - otherIndex) === 1 && !isOuterPair;
+      if (pitch === other.pitch && isBeat1 && !outerBar && !innerAdjUniOk) return Infinity;
       const crossed = index < otherIndex ? pitch < other.pitch : pitch > other.pitch;
       if (crossed && (outerBar || activeVoiceIds.length === 2 || Math.abs(index - otherIndex) !== 1)) return Infinity;
       if (preferClearVoicing && pitch === other.pitch && isBeat1 && !outerBar) cost += 24;
@@ -844,15 +865,26 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
         if (semiMod === 6 && involvesBass) return Infinity;
       }
 
+      // §67 [RED] R67_VERT_DISS.harsh_m2: half-note m2/m9 or Bass m9 against chord tone
+      if (activeVoiceIds.length >= 3 && pitchIsNonSusNct && oIsCT && (rawDist === 1 || rawDist === 13)) {
+        const overlap = Math.min(end, other.span.endStep) - step;
+        if (overlap >= HALF || (rawDist === 13 && involvesBass)) return Infinity;
+      }
+      if (activeVoiceIds.length >= 3 && pitchIsCT && oIsNonSusNct && rawDist === 13 && selfIsBass && step === start) {
+        return Infinity;
+      }
+
       if (isCheckStep || other.isOnset) {
         if (pitchIsNonSusNct && oIsNonSusNct && isDiss) {
           selfNctDissCount++;
           if (rawDist <= 2 || rawDist === 13 || semiMod === 11 || (semiMod === 6 && involvesBass)) selfNctHasHarsh = true;
+          if (rawDist === 1 || rawDist === 13 || semiMod === 11 || (semiMod === 6 && involvesBass)) selfNctHasSevere = true;
           cost += (rawDist <= 2 || semiMod === 1 || semiMod === 11 || semiMod === 6) ? 65 : 35;
         } else if (pitchIsNonSusNct && oIsCT) {
           if (isDiss) {
             selfNctDissCount++;
             if (rawDist <= 2 || rawDist === 13 || semiMod === 11 || (semiMod === 6 && involvesBass)) selfNctHasHarsh = true;
+            if (rawDist === 1 || rawDist === 13 || semiMod === 11 || (semiMod === 6 && involvesBass)) selfNctHasSevere = true;
             if (rawDist === 1 || rawDist === 13) cost += 75;
             else if (semiMod === 11) cost += involvesBass ? 50 : 30;
             else if (rawDist === 2) cost += 26;
@@ -873,11 +905,13 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
 
     if (isCheckStep) {
       if (pitchIsNonSusNct && otherNonSusNctCount >= 1) {
+        if (activeVoiceIds.length >= 3 && selfNctHasSevere) return Infinity; // R67_VERT_DISS.cluster [RED]
         if (isBeat3) cost += 95;
         else if (selfNctHasHarsh || selfNctDissCount >= 2) cost += 75;
       }
       if (pitchIsNonSusNct && selfIsBass && activeVoiceIds.length >= 3) {
-        if ((otherCtCount >= 2 && selfBassConsWithCt === 0) || selfBassHarsh || (dur >= HALF && selfBassDissCount >= 2)) {
+        if ((otherCtCount >= 2 && selfBassConsWithCt === 0) || (dur >= HALF && selfBassHarsh)) return Infinity; // R67_VERT_DISS.bass_nct [RED]
+        if (selfBassHarsh || (dur >= HALF && selfBassDissCount >= 2)) {
           cost += 95;
         }
       }

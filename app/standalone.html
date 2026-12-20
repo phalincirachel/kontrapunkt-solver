@@ -5052,69 +5052,69 @@ const { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, mea
 const { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } = __require("src/theory/key.js");
 const { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } = __require("src/validator/nct.js");
 const ARTINFUSER_RULES = Object.freeze({
-  // RED — Strictly Prohibited
-  R06_NCT:        { sec: '§6/§66-70', severity: 'red', cost: 10000, title: 'Unaufgelöste oder unzulässige harmoniefremde Note' },
-  R08_CHORD:      { sec: '§8/§56',    severity: 'red', cost: 10000, title: 'Unzulässiger Akkord oder Quartsextakkord (6/4)' },
-  R11_RANGE:      { sec: '§11',       severity: 'red', cost: 10000, title: 'Ton außerhalb des zulässigen Stimmumfangs' },
-  R11_DISBAL_RED: { sec: '§11',       severity: 'red', cost: 10000, title: 'Dauerhafte Register-Disbalance (> 3 Halbe)' },
-  R17_RHYTHM:     { sec: '§17-§19',   severity: 'red', cost: 10000, title: 'Rhythmus-, Pausen- oder Schlusstakt-Verstoß der Spezies' },
-  R25_LEAP_RED:   { sec: '§25',       severity: 'red', cost: 10000, title: 'Großer Sprung (6/8) ohne Gegenbewegung / unzulässige Sprungkette' },
-  R27_MEL_INT:    { sec: '§27',       severity: 'red', cost: 10000, title: 'Verbotenes melodisches Intervall (Chromatik, überm./verm., 7, >8)' },
-  R28_TRITONE:    { sec: '§28',       severity: 'red', cost: 10000, title: 'Unaufgelöster melodischer Tritonus in 3–4 Tönen' },
-  R31_REPEAT_RED: { sec: '§31',       severity: 'red', cost: 10000, title: 'Verbotene unmittelbare Tonwiederholung' },
-  R32_MOTIF_RED:  { sec: '§32A/D',    severity: 'red', cost: 10000, title: 'Unmittelbare 2-Ton-Wiederholung (SP1/4) oder Sekund-Stagnation (5 Töne)' },
-  R36_CHROM_RED:  { sec: '§36',       severity: 'red', cost: 10000, title: 'Harter Querstand zweier Akkordtöne / chromatischer Konflikt' },
-  R42_PAR_5_8:    { sec: '§42',       severity: 'red', cost: 10000, title: 'Offene oder gegenläufige Quint-/Oktav-/Prim-Parallelen (inkl. d5→P5)' },
-  R43_BATTUTA:    { sec: '§43',       severity: 'red', cost: 10000, title: 'Nachschlagende Quinten/Oktaven (< 1 Takt Abstand)' },
-  R44_HIDDEN_OUT: { sec: '§44',       severity: 'red', cost: 10000, title: 'Verdeckte Quinten/Oktaven der Außenstimmen auf Takt-Eins' },
-  R47_SIM_2ND:    { sec: '§47A',      severity: 'red', cost: 10000, title: 'Gerade Bewegung in eine kleine oder unvorbereitete große Sekunde' },
-  R48_START_NOTE: { sec: '§5/§48',    severity: 'red', cost: 10000, title: 'Stimmeinsatz mit harmoniefremdem Ton oder scharfer Dissonanz' },
-  R50_CROSS_RED:  { sec: '§50',       severity: 'red', cost: 10000, title: 'Verbotene Stimmkreuzung (nicht-benachbart, 2-stimmig, Randtakt oder >1.5 Takte)' },
-  R52_DOUBLING:   { sec: '§52',       severity: 'red', cost: 10000, title: 'Verbotene Verdopplung (Leitton, Vorhalt oder harmoniefremder Ton)' },
-  R53_UNISON_RED: { sec: '§53',       severity: 'red', cost: 10000, title: 'Unzulässiger Einklang auf Takt-Eins oder durch gerade Bewegung' },
-  R54_FOURTH:     { sec: '§54',       severity: 'red', cost: 10000, title: 'Unzulässige harmonische Quarte über dem Bass' },
-  R55_TRITONE:    { sec: '§55',       severity: 'red', cost: 10000, title: 'Verbotener oder unaufgelöster harmonischer Tritonus' },
-  R57_CADENCE:    { sec: '§57',       severity: 'red', cost: 10000, title: 'Pflichtharmonie verletzt (Anfang I, Penultima V/VII6, Schluss I)' },
-  R58_AMBIGUOUS:  { sec: '§58',       severity: 'red', cost: 10000, title: 'Mehrdeutiger Akkordbeginn (kein Akkordton auf Zählzeit 1)' },
-  R64_SUS_RES:    { sec: '§64',       severity: 'red', cost: 10000, title: 'Vorhaltsauflösung gestört oder durch gerade Bewegung verdoppelt' },
-  R65_SUS_CLASH:  { sec: '§65',       severity: 'red', cost: 10000, title: 'Vorhalt klingt unzulässig gleichzeitig mit seinem Auflösungston' },
-  R67_VERT_DISS:  { sec: '§46-47/§67',severity: 'red', cost: 10000, title: 'Unzulässige vertikale Dissonanz zwischen Stimmen' },
-  R68_DNT_UNISON: { sec: '§68',       severity: 'red', cost: 10000, title: 'Doppelwechselnote (DNT) mündet direkt in einen Einklang' },
+  // RED — Strictly Prohibited (Core Contrapuntal & Harmonic Laws)
+  R06_NCT:        { sec: '§6/§66-70', severity: 'red',    cost: 10000, title: 'Unaufgelöste oder unzulässige harmoniefremde Note' },
+  R08_CHORD:      { sec: '§8/§56',    severity: 'red',    cost: 10000, title: 'Unzulässiger Akkord oder Quartsextakkord (6/4)' },
+  R11_RANGE:      { sec: '§11',       severity: 'red',    cost: 10000, title: 'Ton außerhalb des zulässigen Stimmumfangs' },
+  R11_DISBAL_RED: { sec: '§11',       severity: 'yellow', cost: 260,   title: 'Dauerhafte Register-Disbalance (> 3 Halbe)' },
+  R17_RHYTHM:     { sec: '§17-§19',   severity: 'red',    cost: 10000, title: 'Rhythmus-, Pausen- oder Schlusstakt-Verstoß der Spezies' },
+  R25_LEAP_RED:   { sec: '§25',       severity: 'red',    cost: 10000, title: 'Großer Sprung (6/8) ohne Gegenbewegung / unzulässige Sprungkette' },
+  R27_MEL_INT:    { sec: '§27',       severity: 'red',    cost: 10000, title: 'Verbotenes melodisches Intervall (Chromatik, überm./verm., 7, >8)' },
+  R28_TRITONE:    { sec: '§28',       severity: 'red',    cost: 10000, title: 'Unaufgelöster melodischer Tritonus in 3–4 Tönen' },
+  R31_REPEAT_RED: { sec: '§31',       severity: 'red',    cost: 10000, title: 'Unmittelbare Tonwiederholung' },
+  R32_MOTIF_RED:  { sec: '§32A/D',    severity: 'yellow', cost: 280,   title: 'Unmittelbare 2-Ton-Wiederholung (SP1/4) oder Sekund-Stagnation (5 Töne)' },
+  R36_CHROM_RED:  { sec: '§36',       severity: 'red',    cost: 10000, title: 'Harter Querstand zweier Akkordtöne / chromatischer Konflikt' },
+  R42_PAR_5_8:    { sec: '§42',       severity: 'red',    cost: 10000, title: 'Offene oder gegenläufige Quint-/Oktav-/Prim-Parallelen (inkl. d5→P5)' },
+  R43_BATTUTA:    { sec: '§43',       severity: 'red',    cost: 10000, title: 'Nachschlagende Quinten/Oktaven (< 1 Takt Abstand)' },
+  R44_HIDDEN_OUT: { sec: '§44',       severity: 'red',    cost: 10000, title: 'Verdeckte Quinten/Oktaven der Außenstimmen auf Takt-Eins' },
+  R47_SIM_2ND:    { sec: '§47A',      severity: 'red',    cost: 10000, title: 'Gerade Bewegung in eine kleine oder unvorbereitete große Sekunde' },
+  R48_START_NOTE: { sec: '§5/§48',    severity: 'red',    cost: 10000, title: 'Stimmeinsatz mit harmoniefremdem Ton oder scharfer Dissonanz' },
+  R50_CROSS_RED:  { sec: '§50',       severity: 'red',    cost: 10000, title: 'Verbotene Stimmkreuzung (nicht-benachbart, 2-stimmig, Randtakt oder >1.5 Takte)' },
+  R52_DOUBLING:   { sec: '§52',       severity: 'red',    cost: 10000, title: 'Verbotene Verdopplung (Leitton, Vorhalt oder harmoniefremder Ton)' },
+  R53_UNISON_RED: { sec: '§53',       severity: 'red',    cost: 10000, title: 'Unzulässiger Einklang auf Takt-Eins oder durch gerade Bewegung' },
+  R54_FOURTH:     { sec: '§54',       severity: 'red',    cost: 10000, title: 'Unzulässige harmonische Quarte über dem Bass' },
+  R55_TRITONE:    { sec: '§55',       severity: 'red',    cost: 10000, title: 'Verbotener oder unaufgelöster harmonischer Tritonus' },
+  R57_CADENCE:    { sec: '§57',       severity: 'red',    cost: 10000, title: 'Pflichtharmonie verletzt (Anfang I, Penultima V/VII6, Schluss I)' },
+  R58_AMBIGUOUS:  { sec: '§58',       severity: 'red',    cost: 10000, title: 'Mehrdeutiger Akkordbeginn (kein Akkordton auf Zählzeit 1)' },
+  R64_SUS_RES:    { sec: '§64',       severity: 'red',    cost: 10000, title: 'Vorhaltsauflösung gestört oder durch gerade Bewegung verdoppelt' },
+  R65_SUS_CLASH:  { sec: '§65',       severity: 'red',    cost: 10000, title: 'Vorhalt klingt unzulässig gleichzeitig mit seinem Auflösungston' },
+  R67_VERT_DISS:  { sec: '§46-47/§67',severity: 'red',    cost: 10000, title: 'Unzulässige oder scharfe vertikale Dissonanz zwischen Stimmen' },
+  R68_DNT_UNISON: { sec: '§68',       severity: 'red',    cost: 10000, title: 'Doppelwechselnote (DNT) mündet direkt in einen Einklang' },
 
-  // YELLOW — Medium Priority / Avoid except in difficult cases
+  // YELLOW — Medium Priority / Genuine Voice-Leading & Harmonic Weaknesses
   Y06_LT_RES:     { sec: '§6/§30',    severity: 'yellow', cost: 420, title: 'Leitton löst sich beim Übergang nach I nicht schrittweise aufwärts auf' },
-  Y11_DISBAL:     { sec: '§11',       severity: 'yellow', cost: 260, title: 'Register-Disbalance zwischen 1 und 1,5 Takten' },
-  Y17_SYNC_BREAK: { sec: '§17',       severity: 'yellow', cost: 240, title: 'Unterbrochene Synkope in Spezies 4 (max. 1 pro 10 Takte erlaubt)' },
-  Y18_SIM_START:  { sec: '§18',       severity: 'yellow', cost: 260, title: 'Gleichzeitiger Einsatz bewegter Stimmen' },
+  Y11_DISBAL:     { sec: '§11',       severity: 'green',  cost: 24,  title: 'Register-Disbalance zwischen 1 und 1,5 Takten' },
+  Y17_SYNC_BREAK: { sec: '§17',       severity: 'green',  cost: 26,  title: 'Unterbrochene Synkope in Spezies 4 (max. 1 pro 10 Takte empfohlen)' },
+  Y18_SIM_START:  { sec: '§18',       severity: 'green',  cost: 24,  title: 'Gleichzeitiger Einsatz bewegter Stimmen' },
   Y18_SP5_ENTRY:  { sec: '§18/§22',   severity: 'yellow', cost: 260, title: 'Unüblicher Einsatz einer floriden Stimme' },
   Y19_SP5_END:    { sec: '§19',       severity: 'yellow', cost: 300, title: 'Florider Schlusstakt mit verkürztem Schlusston' },
   Y21_SP5_RHYTHM: { sec: '§21',       severity: 'yellow', cost: 380, title: 'Rhythmus außerhalb der floriden Regelmuster' },
-  Y21_SP5_WHOLE:  { sec: '§21',       severity: 'yellow', cost: 240, title: 'Ganze Note im floriden Binnentakt' },
+  Y21_SP5_WHOLE:  { sec: '§21',       severity: 'green',  cost: 24,  title: 'Ganze Note im floriden Binnentakt' },
   Y21_SP5_QUAVERS:{ sec: '§21/§25',   severity: 'yellow', cost: 360, title: 'Achtel außerhalb eines schrittweise geführten Paars' },
-  Y23_SP5_REPEAT: { sec: '§23A',      severity: 'yellow', cost: 220, title: 'Gleicher Rhythmus in benachbarten Takten' },
+  Y23_SP5_REPEAT: { sec: '§23A',      severity: 'green',  cost: 26,  title: 'Gleicher Rhythmus in benachbarten Takten' },
   Y63_SP5_RES:    { sec: '§63/§64',   severity: 'yellow', cost: 260, title: 'Kurze oder mit Achteln verzierte Vorhaltsauflösung' },
   Y66_HALF_NEIGHBOR:{ sec: '§66',     severity: 'yellow', cost: 320, title: 'Wechselnote als halbe Note (nur Durchgang als Halbe)' },
   Y66_SP5_DOWNBEAT:{ sec: '§66',      severity: 'yellow', cost: 320, title: 'Durchgangs- oder Wechselnote auf der schweren Zählzeit' },
-  Y67_NCT_CLASH:  { sec: '§67',       severity: 'yellow', cost: 340, title: 'Scharfe Dissonanz oder Häufung harmoniefremder Töne' },
+  Y67_NCT_CLASH:  { sec: '§67',       severity: 'yellow', cost: 340, title: 'Dissonanzballung oder reibender harmoniefremder Ton' },
   Y68_SP5_LENGTH: { sec: '§68/§69',   severity: 'yellow', cost: 260, title: 'Unübliche Notenlängen in Doppelwechselnote oder Cambiata' },
-  Y24_STEPS:      { sec: '§24',       severity: 'yellow', cost: 220, title: 'Übermäßig lange Stufenkette in einer Richtung' },
+  Y24_STEPS:      { sec: '§24',       severity: 'green',  cost: 24,  title: 'Übermäßig lange Stufenkette in einer Richtung' },
   Y25_LEAPS:      { sec: '§25/§27',   severity: 'yellow', cost: 300, title: 'Sprungdichte, fehlende Quint-Kompensation, Sprunghäufung oder gleichgerichtete Sprünge' },
-  Y26_BAR_LEAP:   { sec: '§26',       severity: 'yellow', cost: 200, title: 'Unvorbereiteter Sprung über den Taktstrich' },
+  Y26_BAR_LEAP:   { sec: '§26',       severity: 'yellow', cost: 240, title: 'Unvorbereiteter Sprung über den Taktstrich' },
   Y28_TRITONE_LEN:{ sec: '§28C',      severity: 'yellow', cost: 300, title: 'Melodischer Tritonus mit verlängerter oder wiederholter Zielnote ohne Auflösung' },
   Y31_SP1_REPEAT: { sec: '§31',       severity: 'yellow', cost: 220, title: 'Tonwiederholung in Spezies 1 oder Antizipation' },
   Y32_MELODY:     { sec: '§32',       severity: 'yellow', cost: 280, title: 'Melodische Stagnation, Motivwiederholung, Tonhäufung oder Doppel-Klimax' },
   Y35_MEL_MINOR:  { sec: '§34-§36',   severity: 'yellow', cost: 360, title: 'Melodisch-Moll-Stufenführung (VI#/VII♮) oder naher Querstand' },
   Y39_ALL_SIM:    { sec: '§39',       severity: 'yellow', cost: 280, title: 'Alle Stimmen bewegen sich gleichgerichtet zum nächsten Akkord' },
-  Y40_PAR_3_6:    { sec: '§40',       severity: 'yellow', cost: 240, title: 'Mehr als 3 parallele Terzen, Quarten oder Sexten in Folge' },
+  Y40_PAR_3_6:    { sec: '§40',       severity: 'green',  cost: 26,  title: 'Mehr als 3 parallele Terzen, Quarten oder Sexten in Folge' },
   Y43_UPBEAT_5_8: { sec: '§43',       severity: 'yellow', cost: 380, title: 'Nahe Quinten/Oktaven auf leichter Zählzeit in gerader Bewegung' },
   Y44_UPBEAT_OUT: { sec: '§44-§45',   severity: 'yellow', cost: 280, title: 'Verdeckte Quinten/Oktaven (Außenstimmen auf Upbeat oder Innenstimmen mit Sprüngen)' },
   Y46_DISS_MOTION:{ sec: '§46-§47',   severity: 'yellow', cost: 340, title: 'Aufeinanderfolgende 2/7/9 oder gerade Bewegung in 2/7/9' },
   Y50_OVERLAP:    { sec: '§50-§51',   severity: 'yellow', cost: 300, title: 'Stimmüberlappung oder ungünstige Einführung einer Stimmkreuzung' },
   Y52_TRITONE_DBL:{ sec: '§52',       severity: 'yellow', cost: 280, title: 'Verdopplung eines harmonischen Tritonustons ohne Gegenauflösung' },
-  Y53_UNISON_4V:  { sec: '§53',       severity: 'yellow', cost: 220, title: 'Einklang der Unterstimmen auf Takt-Eins oder schiefe Annäherung' },
-  Y57_MOD_CAD:    { sec: '§57',       severity: 'yellow', cost: 380, title: 'Vorzeitige Kadenzwirkung (V→I) oder modulierende Akkordfolge' },
+  Y53_UNISON_4V:  { sec: '§53',       severity: 'yellow', cost: 220, title: 'Einklang der Innen-/Unterstimmen auf Takt-Eins oder schiefe Annäherung' },
+  Y57_MOD_CAD:    { sec: '§57',       severity: 'yellow', cost: 360, title: 'Vorzeitige Kadenzwirkung (V→I) oder modulierende Akkordfolge' },
   Y58_INCOMPLETE: { sec: '§58',       severity: 'yellow', cost: 320, title: 'Unvollständiger Akkord (fehlende Terz oder Grundton/Quinte)' },
-  Y59_HARM_RHYTHM:{ sec: '§59',       severity: 'yellow', cost: 350, title: 'Gleiche Harmonie über den Taktstrich wiederholt' },
+  Y59_HARM_RHYTHM:{ sec: '§59',       severity: 'yellow', cost: 300, title: 'Gleiche Harmonie über den Taktstrich wiederholt' },
   Y63_SUS_PREP:   { sec: '§54/§63',   severity: 'yellow', cost: 260, title: 'Vorhalt in Quinte/Oktave aus Quinte/Oktave oder Quart-Vorbereitung (2-st.)' },
   Y70_PDD:        { sec: '§70',       severity: 'yellow', cost: 380, title: 'Durchgangsdissonanz auf Takt-Eins (PDD)' },
 
@@ -5129,10 +5129,25 @@ const ARTINFUSER_RULES = Object.freeze({
   G32_MOTIF_SP3:  { sec: '§32Aa',     severity: 'green',  cost: 26,  title: 'Unmittelbare 2-Ton-Motivwiederholung in Spezies 3' },
   G37_SIMILAR:    { sec: '§37-§39',   severity: 'green',  cost: 18,  title: 'Gerade Bewegung der Außenstimmen (Gegen-/Seitenbewegung bevorzugt)' },
   G50_CROSSING:   { sec: '§50',       severity: 'green',  cost: 35,  title: 'Kurze Stimmkreuzung benachbarter Stimmen' },
-  G57_ENTRY:      { sec: '§57A', severity: 'green', cost: 30, title: 'Einsatz mit der Terz ohne Synkope' },
-  G57_END:        { sec: '§57A', severity: 'green', cost: 30, title: 'Schluss einer Außenstimme auf Terz oder Quinte' },
+  G57_ENTRY:      { sec: '§57A',      severity: 'green',  cost: 30,  title: 'Einsatz mit der Terz ohne Synkope' },
+  G57_END:        { sec: '§57A',      severity: 'green',  cost: 30,  title: 'Schluss einer Außenstimme auf Terz oder Quinte' },
   G57_MOD_SEQ:    { sec: '§57',       severity: 'green',  cost: 30,  title: 'Akkordfolge mit Modulationswirkung' },
   G58_FULL_TRIAD: { sec: '§58',       severity: 'green',  cost: 30,  title: 'Dreiklang ohne alle 3 Akkordtöne (Grundton, Terz, Quinte empfohlen)' },
+});
+const SUBRULE_OVERRIDES = Object.freeze({
+  'R25_LEAP_RED.compensation': { severity: 'yellow', cost: 340 },
+  'R28_TRITONE.inner':         { severity: 'yellow', cost: 300 },
+  'R31_REPEAT_RED.voice':      { severity: 'yellow', cost: 300 },
+  'R43_BATTUTA.inner':         { severity: 'yellow', cost: 300 },
+  'R44_HIDDEN_OUT.step':       { severity: 'yellow', cost: 260 },
+  'R68_DNT_UNISON.multi':      { severity: 'yellow', cost: 260 },
+  'Y25_LEAPS.fifth':           { severity: 'green',  cost: 26 },
+  'Y26_BAR_LEAP.small':        { severity: 'green',  cost: 24 },
+  'Y32_MELODY.stagnation':     { severity: 'green',  cost: 28 },
+  'Y32_MELODY.tonic':          { severity: 'green',  cost: 24 },
+  'Y32_MELODY.frequency':      { severity: 'green',  cost: 26 },
+  'Y57_MOD_CAD.cadence':       { severity: 'green',  cost: 28 },
+  'Y59_HARM_RHYTHM.soft':      { severity: 'green',  cost: 28 },
 });
 
 function formatLoc(step, quarter, barSteps) {
@@ -5181,29 +5196,32 @@ function validatePiece(piece, {
     if (scoreFromStep > 0 && step != null && step < scoreFromStep) return;
     const def = ARTINFUSER_RULES[code];
     if (!def) throw new Error(`Unknown rule code: ${code}`);
-    if (def.severity === 'red') {
+    const subDef = subrule ? SUBRULE_OVERRIDES[code + '.' + subrule] : null;
+    const sev = subDef?.severity ?? def.severity;
+    const costVal = subDef?.cost ?? def.cost;
+    if (sev === 'red') {
       redCount++;
-      redCost += def.cost;
+      redCost += costVal;
       const isPending = frontierStep != null && step >= frontierStep && (code === 'R06_NCT' || code === 'R55_TRITONE' || code === 'R57_CADENCE');
       if (isPending) frontierPendingReds++;
       if (splitStep != null && step != null && step < splitStep) {
-        beforeSplitRuleCost += isPending ? 400 : def.cost;
+        beforeSplitRuleCost += isPending ? 400 : costVal;
       }
       if (redCount > maxRedCount) {
         aborted = true;
         return;
       }
-    } else if (def.severity === 'yellow') {
+    } else if (sev === 'yellow') {
       yellowCount++;
-      yellowCost += def.cost;
+      yellowCost += costVal;
       if (splitStep != null && step != null && step < splitStep) {
-        beforeSplitRuleCost += def.cost * 2.4 + 140;
+        beforeSplitRuleCost += costVal * 2.4 + 140;
       }
     } else {
       greenCount++;
-      greenCost += def.cost;
+      greenCost += costVal;
       if (splitStep != null && step != null && step < splitStep) {
-        beforeSplitRuleCost += def.cost * 0.25;
+        beforeSplitRuleCost += costVal * 0.25;
       }
     }
     if (!collectViolations) return;
@@ -5212,8 +5230,8 @@ function validatePiece(piece, {
         code,
         ruleId: subrule ? code + '.' + subrule : undefined,
         fromStep: fromStepArg,
-        severity: def.severity,
-        cost: def.cost,
+        severity: sev,
+        cost: costVal,
         step,
         measure: step != null && step >= 0 ? Math.floor(step / barSteps) + 1 : null,
         voices: voiceIds,
@@ -5224,8 +5242,8 @@ function validatePiece(piece, {
         ...(subrule ? {ruleId:code+'.'+subrule} : {}),
         ...(fromStepArg != null ? {fromStep: fromStepArg} : {}),
         sec: def.sec,
-        severity: def.severity,
-        cost: def.cost,
+        severity: sev,
+        cost: costVal,
         title: def.title,
         step,
         measure: step != null && step >= 0 ? Math.floor(step / barSteps) + 1 : null,
@@ -5739,15 +5757,15 @@ function validatePiece(piece, {
         const crossesBar = Math.floor(prevH.startStep / barSteps) !== Math.floor(h.startStep / barSteps);
         if (sameRoot && crossesBar) {
           if (prevH.chord.inversion === chord.inversion) {
-            addV('Y59_HARM_RHYTHM', h.startStep, `Gleicher Akkord (${chord.label}) über den Taktstrich wiederholt (§59).`);
+            addV('Y59_HARM_RHYTHM', h.startStep, `Gleicher Akkord (${chord.label}) über den Taktstrich wiederholt (§59).`, [], fixedMelody ? 'soft' : 'repeat');
           } else if (hIdx >= 2 && harmonies[hIdx - 2]?.chord?.rootPc === chord.rootPc) {
-            addV('Y59_HARM_RHYTHM', h.startStep, `Gleiche Harmoniestufe dreimal in Folge (${chord.label}, §59).`);
+            addV('Y59_HARM_RHYTHM', h.startStep, `Gleiche Harmoniestufe dreimal in Folge (${chord.label}, §59).`, [], 'soft');
           }
         }
 
         const modulation = modulatingProgression(prevH.chord, chord, keyCtx);
         if (modulation === 'A') {
-          addV('Y57_MOD_CAD', h.startStep, 'Modulierende Folge IV → bVII in Grundstellung in Melodisch Moll (§57A).');
+          addV('Y57_MOD_CAD', h.startStep, 'Modulierende Folge IV → bVII in Grundstellung in Melodisch Moll (§57A).', [], 'mod');
         } else if (modulation === 'B') {
           addV('G57_MOD_SEQ', h.startStep, 'Modulierende Folge bVII → III in Grundstellung in Melodisch Moll (§57B).');
         } else if (modulation === 'C') {
@@ -5772,7 +5790,7 @@ function validatePiece(piece, {
             mod12(topSt.pitch) === keyCtx.root && mod12(botSt.pitch) === keyCtx.root &&
             (!prevBotSt || mod12(prevBotSt.pitch) === prevH.chord.rootPc)
           ) {
-            addV('Y57_MOD_CAD', h.startStep, 'Vorzeitige Schlusswirkung durch V→I mit Oktave der Außenstimmen auf Takt-Eins (§57).', [topId, botId]);
+            addV('Y57_MOD_CAD', h.startStep, 'Vorzeitige Schlusswirkung durch V→I mit Oktave der Außenstimmen auf Takt-Eins (§57).', [topId, botId], 'cadence');
           }
         }
       }
@@ -5911,23 +5929,24 @@ function validatePiece(piece, {
         addV('R27_MEL_INT', b.startStep, `${vName}: leiterfremder Ton (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §27B).`, [vId]);
       }
 
-      // §31 Immediate note repeat
+      // §31 Immediate note repeat: RED in 2v or 3x hammering (all voices together stays RED separately); YELLOW in >=3v single voice!
       if (a.pitch === b.pitch) {
         if (ncts[i]?.type === 'anticipation') {
           // Already logged as Y31_SP1_REPEAT
         } else if (role === 'sp1') {
-          // §31 exc 1: SP1 allowed max 1 repeat within 10 consecutive notes
           let recentRepeats = 0;
           for (let k = Math.max(0, i - 9); k < i; k++) {
             if (notes[k].pitch === notes[k + 1].pitch) recentRepeats++;
           }
           if (recentRepeats >= 1) {
-            addV('R31_REPEAT_RED', b.startStep, `${vName} (SP1): mehr als eine Tonwiederholung innerhalb von 10 Noten (§31).`, [vId]);
+            addV('R31_REPEAT_RED', b.startStep, `${vName} (SP1): mehr als eine Tonwiederholung innerhalb von 10 Noten (§31).`, [vId], numVoices >= 3 ? 'voice' : 'all');
           } else {
             addV('Y31_SP1_REPEAT', b.startStep, `${vName} (SP1): Tonwiederholung sollte möglichst vermieden werden (§31).`, [vId]);
           }
         } else {
-          addV('R31_REPEAT_RED', b.startStep, `${vName} (${role.toUpperCase()}): unmittelbare Tonwiederholung ${pitchName(b.pitch, keyCtx)} verboten (§31).`, [vId]);
+          const tripleRepeat = i > 0 && notes[i - 1].pitch === a.pitch;
+          const hardRepeat = numVoices === 2 || tripleRepeat;
+          addV('R31_REPEAT_RED', b.startStep, `${vName} (${role.toUpperCase()}): unmittelbare Tonwiederholung ${pitchName(b.pitch, keyCtx)} (§31).`, [vId], hardRepeat ? 'all' : 'voice');
         }
       }
 
@@ -5977,8 +5996,10 @@ function validatePiece(piece, {
             const currDir = Math.sign(b.pitch - a.pitch);
             const preparedOpposite = prevDir !== 0 && prevDir === -currDir;
             if (!preparedOpposite) {
+              const isBassVoice = vId === activeVoiceIds[activeVoiceIds.length - 1];
+              const barLeapSub = (iv.genericInterval >= 5 && !isBassVoice) ? 'large' : 'small';
               addV('Y26_BAR_LEAP', b.startStep,
-                `${vName}: unvorbereiteter Sprung über den Taktstrich (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId], null, a.startStep);
+                `${vName}: unvorbereiteter Sprung über den Taktstrich (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId], barLeapSub, a.startStep);
             }
           }
         }
@@ -6235,43 +6256,52 @@ function validatePiece(piece, {
         (hasQuarterNeighborAfter && (i + 3 >= intervals.length || Math.sign(intervals[i + 3].semiSigned) === -leapDir))
       );
 
-      // §25 6th and 8ve leaps MUST be prepared AND left by opposite motion immediately (except SP4)
+      // §25 6th and 8ve leaps: immediate opposite motion in upper voices stays RED; Bass 6th/8ve & 10/14-note window compensation become YELLOW!
+      const isBassVoice = vId === activeVoiceIds[activeVoiceIds.length - 1];
       if (iv.genericInterval >= 6 && role !== 'sp4') {
         const isFinalLeap = i === intervals.length - 1;
         if (!isFinalLeap && !oppAfterImmediate) {
-          addV('R25_LEAP_RED', notes[i + 1].startStep, `${vName}: Sext-/Oktavsprung (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}) nicht sofort in Gegenrichtung verlassen (§25).`, [vId], 'resolution');
+          addV('R25_LEAP_RED', notes[i + 1].startStep, `${vName}: Sext-/Oktavsprung (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}) nicht sofort in Gegenrichtung verlassen (§25).`, [vId], isBassVoice ? 'compensation' : 'resolution');
         } else if (isFinalLeap && !oppBefore) {
-          addV('R25_LEAP_RED', notes[i + 1].startStep, `${vName}: unvorbereiteter Sext-/Oktavsprung in den Schlusston (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}, §25).`, [vId], 'preparation');
+          addV('R25_LEAP_RED', notes[i + 1].startStep, `${vName}: unvorbereiteter Sext-/Oktavsprung in den Schlusston (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}, §25).`, [vId], isBassVoice ? 'compensation' : 'preparation');
         }
         if (i > 0 && !oppBefore && !isFinalLeap) {
-          addV('R25_LEAP_RED', notes[i + 1].startStep, `${vName}: Sext-/Oktavsprung (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}) nicht aus der Gegenrichtung vorbereitet (§25).`, [vId], 'preparation');
+          addV('R25_LEAP_RED', notes[i + 1].startStep, `${vName}: Sext-/Oktavsprung (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}) nicht aus der Gegenrichtung vorbereitet (§25).`, [vId], isBassVoice ? 'compensation' : 'preparation');
         }
       } else if (iv.genericInterval === 5 && role !== 'sp4') {
-        // §25 pp. 19-20: 5th leap preparation & leaving (with Exc. 1 & Exc. 2)
         const isFinalLeap = i === intervals.length - 1;
-        const isBassFinalCadence = isFinalLeap && vId === activeVoiceIds[activeVoiceIds.length - 1];
+        const hFrom = harmonyAtStep[notes[i].startStep]?.chord;
+        const hTo = harmonyAtStep[notes[i + 1].startStep]?.chord;
+        const functionalBassFifth = isBassVoice && hFrom && hTo && hFrom !== hTo
+          && hFrom.inversion === 0 && hTo.inversion === 0
+          && mod12(notes[i].pitch) === hFrom.rootPc && mod12(notes[i + 1].pitch) === hTo.rootPc;
+        const isBassFinalCadence = isFinalLeap && isBassVoice;
         const oppAfterOneNote = (i + 2 < intervals.length) && Math.sign(intervals[i + 2].semiSigned) === -leapDir;
         const ok5thMotion = oppAfterImmediate
           || (oppBefore && (oppAfterOneNote || isFinalLeap))
           || (i === 0 && oppAfterOneNote)
-          || isBassFinalCadence;
+          || isBassFinalCadence
+          || functionalBassFifth;
         if (!ok5thMotion) {
           addV('Y25_LEAPS', notes[i + 1].startStep, `${vName}: Quintsprung (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}) ohne unmittelbare Gegenbewegung (§25).`, [vId], 'fifth');
         }
       }
 
-      // §25.2-4 Leap compensation within window (5th: 8 notes [Yellow], 6th: 10 notes [Red], 8ve: 14 notes [Red]; SP4 Exc p.22 allows precompensation!)
+      // §25.2-4 Leap compensation within window (5th -> GREEN, exempt functional Bass 5ths; 6th/8ve window -> YELLOW)
       if (iv.genericInterval >= 5) {
         const biggerAdjacentLeap =
           (i > 0 && intervals[i - 1].semiAbs > iv.semiAbs) ||
           (i + 1 < intervals.length && intervals[i + 1].semiAbs > iv.semiAbs);
         if (!biggerAdjacentLeap) {
-          const isBassFinalCadence5th = iv.genericInterval === 5
-            && i === intervals.length - 1
-            && vId === activeVoiceIds[activeVoiceIds.length - 1];
-          if (!isBassFinalCadence5th && !isLeapSequenceCompensated(notes, intervals, i, i + 1, iv.genericInterval, keyCtx, role === 'sp4', quarter)) {
+          const hFrom = harmonyAtStep[notes[i].startStep]?.chord;
+          const hTo = harmonyAtStep[notes[i + 1].startStep]?.chord;
+          const functionalBassFifth = iv.genericInterval === 5 && isBassVoice && hFrom && hTo && hFrom !== hTo
+            && hFrom.inversion === 0 && hTo.inversion === 0
+            && mod12(notes[i].pitch) === hFrom.rootPc && mod12(notes[i + 1].pitch) === hTo.rootPc;
+          const isBassFinalCadence5th = iv.genericInterval === 5 && i === intervals.length - 1 && isBassVoice;
+          if (!isBassFinalCadence5th && !functionalBassFifth && !isLeapSequenceCompensated(notes, intervals, i, i + 1, iv.genericInterval, keyCtx, role === 'sp4', quarter)) {
             if (iv.genericInterval >= 6) {
-              addV('R25_LEAP_RED', notes[i + 1].startStep, `${vName}: ${iv.genericInterval === 6 ? 'Sext' : 'Oktav'}sprung (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}) nicht schrittweise ausgeglichen (§25.${iv.genericInterval === 6 ? '3' : '4'}).`, [vId], 'resolution');
+              addV('R25_LEAP_RED', notes[i + 1].startStep, `${vName}: ${iv.genericInterval === 6 ? 'Sext' : 'Oktav'}sprung (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}) nicht schrittweise ausgeglichen (§25.${iv.genericInterval === 6 ? '3' : '4'}).`, [vId], 'compensation');
             } else {
               addV('Y25_LEAPS', notes[i + 1].startStep, `${vName}: Quintsprung (${pitchName(notes[i].pitch, keyCtx)}→${pitchName(notes[i + 1].pitch, keyCtx)}) nicht ausgeglichen (§25.2).`, [vId], 'fifth');
             }
@@ -6340,7 +6370,8 @@ function validatePiece(piece, {
           const oppBefore = i > 0 && Math.sign(pFirst - notes[i - 1].pitch) === -monoDir;
           const oppAfter = (i + winLen < notes.length) && Math.sign(notes[i + winLen].pitch - pLast) === -monoDir;
           if (!(oppBefore && oppAfter && bothResolvedByTable)) {
-            addV('R28_TRITONE', lastSp.startStep, `${vName}: unaufgelöster melodischer Tritonusrahmen (${pitchName(pFirst, keyCtx)}…${pitchName(pLast, keyCtx)}, §28A).`, [vId]);
+            const isOuterVoice28 = numVoices === 2 || vId === activeVoiceIds[0] || vId === activeVoiceIds[activeVoiceIds.length - 1];
+            addV('R28_TRITONE', lastSp.startStep, `${vName}: unaufgelöster melodischer Tritonusrahmen (${pitchName(pFirst, keyCtx)}…${pitchName(pLast, keyCtx)}, §28A).`, [vId], isOuterVoice28 ? 'outer' : 'inner');
           }
         } else if ((lastIsLonger || lastRepeatedInBar) && !bothResolvedByTable) {
           // §28C [YELLOW]: Even with same-direction step, both tritone notes must resolve if last is longer or repeated in measure
@@ -6570,7 +6601,7 @@ function validatePiece(piece, {
         }
       }
       if (allArticulateSamePitch) {
-        addV('R31_REPEAT_RED', s, 'Gleichzeitige Tonwiederholung in allen Stimmen ist verboten (§31).', activeVoiceIds);
+        addV('R31_REPEAT_RED', s, 'Gleichzeitige Tonwiederholung in allen Stimmen ist verboten (§31).', activeVoiceIds, 'all');
       }
     }
   }
@@ -6892,13 +6923,13 @@ function validatePiece(piece, {
           }
         }
 
-        // §53 Unison checks
+        // §53 Unison checks (downbeat unison: RED in 2v or outer voices; YELLOW in >=3v adjacent inner voices!)
         if (uSt.pitch === lSt.pitch && (uSt.isOnset || lSt.isOnset || isBeat1)) {
           const isFirstOrLastBar = measureIdx === 0 || measureIdx === measures - 1;
           if (isBeat1 && !isFirstOrLastBar) {
-            const isTwoLowestIn4v = numVoices >= 4 && idxU === activeVoiceIds.length - 2 && idxL === activeVoiceIds.length - 1;
-            if (isTwoLowestIn4v) {
-              addV('Y53_UNISON_4V', s, 'Einklang der beiden tiefsten Stimmen auf Takt-Eins (§53 Fn. 32).', [uId, lId]);
+            const isOuterUnison = idxU === 0 && idxL === activeVoiceIds.length - 1;
+            if (numVoices >= 3 && !isOuterUnison && isAdjacentPair) {
+              addV('Y53_UNISON_4V', s, `Einklang benachbarter Stimmen auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §53).`, [uId, lId]);
             } else {
               addV('R53_UNISON_RED', s, `Einklang auf Takt-Eins außerhalb des ersten/letzten Taktes verboten (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §53A).`, [uId, lId], 'downbeat');
             }
@@ -6926,11 +6957,11 @@ function validatePiece(piece, {
               }
             }
           }
-          // §68 [RED] DNT should not be followed by unison
+          // §68 DNT should not be followed by unison (RED in 2v; YELLOW in >=3v)
           const prevUNct = uSt.noteIndex > 0 ? nctMap.get(uId)[uSt.noteIndex - 1] : null;
           const prevLNct = lSt.noteIndex > 0 ? nctMap.get(lId)[lSt.noteIndex - 1] : null;
           if ((uSt.isOnset && prevUNct?.type === 'dnt') || (lSt.isOnset && prevLNct?.type === 'dnt')) {
-            addV('R68_DNT_UNISON', s, 'Doppelwechselnote (DNT) mündet direkt in einen Einklang (§68).', [uId, lId]);
+            addV('R68_DNT_UNISON', s, 'Doppelwechselnote (DNT) mündet direkt in einen Einklang (§68).', [uId, lId], numVoices === 2 ? 'duet' : 'multi');
           }
         }
 
@@ -6997,7 +7028,7 @@ function validatePiece(piece, {
           const dL = prevL ? lSt.pitch - prevL.pitch : 0;
           const contrary = prevU && prevL && uSt.isOnset && lSt.isOnset && dU !== 0 && dL !== 0 && Math.sign(dU) === -Math.sign(dL);
           if (!contrary || (semiMod === 6 && involvesActualBass)) {
-            addV('R67_VERT_DISS', s, `Zwei harmoniefremde Töne bilden ${semiMod === 6 ? 'einen Tritonus' : 'eine Quarte über dem Bass'} (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §67).`, [uId, lId]);
+            addV('R67_VERT_DISS', s, `Zwei harmoniefremde Töne bilden ${semiMod === 6 ? 'einen Tritonus' : 'eine Quarte über dem Bass'} (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §67).`, [uId, lId], 'chord');
           }
         }
 
@@ -7005,7 +7036,7 @@ function validatePiece(piece, {
         if (semiMod === 1 || semiMod === 2 || semiMod === 10 || semiMod === 11) {
           const isAllowedPenultV7 = h?.chord?.isSeventh && measureIdx === measures - 2 && numVoices >= 4 && (semiMod === 10 || semiMod === 2);
           if (bothChordTones && !isAllowedPenultV7) {
-            addV('R67_VERT_DISS', s, `Vertikale Dissonanz zweier Akkordtöne (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §67).`, [uId, lId]);
+            addV('R67_VERT_DISS', s, `Vertikale Dissonanz zweier Akkordtöne (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §67).`, [uId, lId], 'chord');
           } else {
             // §48 Voice starting on harsh m2, M7, or m9
             const rawDist = hiPitch - loPitch;
@@ -7052,7 +7083,7 @@ function validatePiece(piece, {
                   !(dU !== 0 && dL !== 0 && Math.sign(dU) === -Math.sign(dL))
                 ) {
                   // §67 Simultaneous NCTs (including oblique when one NCT is held!) require contrary motion!
-                  addV('R67_VERT_DISS', s, `Zwei harmoniefremde Töne dissonieren ohne Gegenbewegung (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §67).`, [uId, lId]);
+                  addV('R67_VERT_DISS', s, `Zwei harmoniefremde Töne dissonieren ohne Gegenbewegung (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §67).`, [uId, lId], 'chord');
                 }
               }
             }
@@ -7061,7 +7092,7 @@ function validatePiece(piece, {
       }
     }
 
-    // §67 Musical Counterpoint: Beat-3 / cluster NCT overload, unanchored/harsh Bass NCT, and harsh m9/m2 NCT clashes
+    // §67 Musical Counterpoint: Severe NCT clashes (RED) & moderate NCT overload (YELLOW)
     if (sounding.length >= 3) {
       const nonSusNcts = [];
       const ctItems = [];
@@ -7075,11 +7106,13 @@ function validatePiece(piece, {
       }
       const editableNcts = nonSusNcts.filter(x => voices[x.vId].role !== 'melody');
       const anyNctOnset = nonSusNcts.some(x => x.st.isOnset);
-      if (editableNcts.length > 0 && (anyNctOnset || isBeat3)) {
+      if (nonSusNcts.length > 0 && (anyNctOnset || isBeat3)) {
         let flaggedNctStep = false;
-        if (nonSusNcts.length >= 2) {
+        // Part A1 [RED]: 2+ simultaneous non-suspension NCTs creating a severe clash (m2=1, m9=13, M7=11, Bass-TT=6)
+        if (nonSusNcts.length >= 2 && editableNcts.length > 0) {
           let dissPairs = 0;
-          let hasHarsh = false;
+          let hasSevere = false;
+          let hasModerateHarsh = false;
           for (let i = 0; i < nonSusNcts.length; i++) {
             const a = nonSusNcts[i];
             for (let j = 0; j < sounding.length; j++) {
@@ -7093,19 +7126,26 @@ function validatePiece(piece, {
               const isBass = lo === actualBass.pitch;
               if (sm === 1 || sm === 2 || sm === 6 || sm === 10 || sm === 11 || (sm === 5 && isBass)) {
                 dissPairs++;
-                if (raw <= 2 || raw === 13 || sm === 11 || (sm === 6 && isBass)) hasHarsh = true;
+                if (raw === 1 || raw === 13 || sm === 11 || (sm === 6 && isBass)) hasSevere = true;
+                else if (raw === 2) hasModerateHarsh = true;
               }
             }
           }
-          if (hasHarsh || dissPairs >= 3 || (isBeat3 && dissPairs >= 2)) {
+          if (hasSevere) {
+            addV('R67_VERT_DISS', s,
+              'Gleichzeitige harmoniefremde Töne erzeugen eine harte Dissonanz (m2/M7/m9/Bass-Tritonus, §67).',
+              nonSusNcts.map(x => x.vId), 'cluster');
+            flaggedNctStep = true;
+          } else if (hasModerateHarsh || dissPairs >= 3 || (isBeat3 && dissPairs >= 2)) {
             addV('Y67_NCT_CLASH', s,
               isBeat3
                 ? 'Zwei oder mehr harmoniefremde Töne gleichzeitig auf dem betonten dritten Schlag (§67).'
-                : 'Gleichzeitige harmoniefremde Töne erzeugen eine harte Dissonanzballung (§67).',
+                : 'Gleichzeitige harmoniefremde Töne erzeugen eine Dissonanzballung (§67).',
               nonSusNcts.map(x => x.vId), 'cluster');
             flaggedNctStep = true;
           }
         }
+        // Part A2 [RED / YELLOW]: Unanchored or harsh Bass NCT
         if (!flaggedNctStep && editableNcts.some(x => x.vId === actualBass.vId) && (actualBass.st.isOnset || isBeat3)) {
           let consWithCt = 0;
           let dissWithAny = 0;
@@ -7124,22 +7164,48 @@ function validatePiece(piece, {
             }
           }
           const unanchored = ctItems.length >= 2 && consWithCt === 0;
-          const longDissBass = actualBass.st.span.durationSteps >= half && dissWithAny >= 2;
-          if (unanchored || harshBass || longDissBass) {
+          const isHalfBass = actualBass.st.span.durationSteps >= half;
+          if (unanchored || (isHalfBass && harshBass)) {
+            addV('R67_VERT_DISS', s,
+              `Harmoniefremder Basston (${pitchName(actualBass.pitch, keyCtx)}) dissoniert scharf (M7/m9/m2 als Halbe) oder ohne konsonanten Halt gegen die Oberstimmen (§67).`,
+              [actualBass.vId], 'bass_nct');
+            flaggedNctStep = true;
+          } else if (harshBass || (isHalfBass && dissWithAny >= 2)) {
             addV('Y67_NCT_CLASH', s,
-              `Harmoniefremder Basston (${pitchName(actualBass.pitch, keyCtx)}) dissoniert scharf oder ohne konsonanten Halt gegen die Oberstimmen (§67).`,
+              `Harmoniefremder Basston (${pitchName(actualBass.pitch, keyCtx)}) dissoniert scharf gegen die Oberstimmen (§67).`,
               [actualBass.vId], 'bass');
             flaggedNctStep = true;
           }
         }
+        // Part A3 [RED / YELLOW]: Unprepared tight minor 2nd (1st) or minor 9th (13st) against a chord tone
         if (!flaggedNctStep) {
-          for (let i = 0; i < editableNcts.length && !flaggedNctStep; i++) {
-            const nctItem = editableNcts[i];
+          for (let i = 0; i < nonSusNcts.length && !flaggedNctStep; i++) {
+            const nctItem = nonSusNcts[i];
+            const nctEditable = voices[nctItem.vId].role !== 'melody';
             for (let j = 0; j < ctItems.length; j++) {
               const ctItem = ctItems[j];
+              const ctEditable = voices[ctItem.vId].role !== 'melody';
+              if (!nctEditable && !ctEditable) continue;
               if (!nctItem.st.isOnset && !ctItem.st.isOnset && !isBeat3) continue;
               const raw = Math.abs(nctItem.pitch - ctItem.pitch);
-              if (raw === 13 || raw === 1) {
+              if (raw !== 1 && raw !== 13) continue;
+              const overlap = Math.min(nctItem.st.span.endStep, ctItem.st.span.endStep) - s;
+              const loP = Math.min(nctItem.pitch, ctItem.pitch);
+              const involvesBass = loP === actualBass.pitch;
+              const prevN = s > 0 ? voices[nctItem.vId].atStep[s - 1] : null;
+              const prevC = s > 0 ? voices[ctItem.vId].atStep[s - 1] : null;
+              const nLeapt = nctItem.st.isOnset && prevN && Math.abs(nctItem.pitch - prevN.pitch) >= 3;
+              const cLeapt = ctItem.st.isOnset && prevC && Math.abs(ctItem.pitch - prevC.pitch) >= 3;
+              const severeM2M9 = (nctEditable && overlap >= half)
+                || (raw === 1 && (nLeapt || cLeapt) && (nctEditable || cLeapt))
+                || (raw === 13 && involvesBass && (nctEditable || (ctItem.vId === actualBass.vId && ctItem.st.isOnset)));
+              if (severeM2M9) {
+                addV('R67_VERT_DISS', s,
+                  `Scharfe unvorbereitete ${raw === 1 ? 'kleine Sekunde' : 'kleine None'} (${VOICE_NAMES_DE[nctItem.vId]}: ${pitchName(nctItem.pitch, keyCtx)} gegen ${VOICE_NAMES_DE[ctItem.vId]}: ${pitchName(ctItem.pitch, keyCtx)}, §67).`,
+                  [nctItem.vId, ctItem.vId], 'harsh_m2');
+                flaggedNctStep = true;
+                break;
+              } else if (nctEditable) {
                 addV('Y67_NCT_CLASH', s,
                   `Harmoniefremder Ton (${VOICE_NAMES_DE[nctItem.vId]}: ${pitchName(nctItem.pitch, keyCtx)}) reibt sich in ${raw === 1 ? 'kleiner Sekunde' : 'kleiner None'} an Akkordton ${pitchName(ctItem.pitch, keyCtx)} (§67).`,
                   [nctItem.vId, ctItem.vId], 'harsh');
@@ -7312,7 +7378,8 @@ function validatePiece(piece, {
             const allowedFinal8ve = currIsP8 && measureIdx === measures - 1 && onBeat1 && Math.abs(dU) <= 2;
             if (!allowedFinal8ve) {
               if (onBeat1) {
-                addV('R44_HIDDEN_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf Takt-Eins (§44).`, [uId, lId], null, prev.step);
+                const upperStep = Math.abs(dU) <= 2;
+                addV('R44_HIDDEN_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf Takt-Eins${upperStep ? ' (mit Oberstimmenschritt)' : ''} (§44).`, [uId, lId], upperStep ? 'step' : 'leap', prev.step);
               } else {
                 addV('Y44_UPBEAT_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf leichter Zählzeit (§44).`, [uId, lId], null, prev.step);
               }
@@ -7374,7 +7441,7 @@ function validatePiece(piece, {
         if (prevIs2 && currIs2) {
           const involvesCrossing = (prev.lPitch > prev.uPitch) || (curr.lPitch > curr.uPitch);
           if (curr.semiAbs === 1 || involvesCrossing) {
-            addV('R67_VERT_DISS', curr.step, `Zwei aufeinanderfolgende Sekunden (${involvesCrossing ? 'bei Stimmkreuzung §51Ab' : 'mit kleiner Sekunde §46A'}) verboten.`, [uId, lId]);
+            addV('R67_VERT_DISS', curr.step, `Zwei aufeinanderfolgende Sekunden (${involvesCrossing ? 'bei Stimmkreuzung §51Ab' : 'mit kleiner Sekunde §46A'}) verboten.`, [uId, lId], 'chord');
           } else {
             addV('Y46_DISS_MOTION', curr.step, `Zwei aufeinanderfolgende Sekunden (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §46A).`, [uId, lId]);
           }
@@ -7425,10 +7492,12 @@ function validatePiece(piece, {
             const netContrary = netDU !== 0 && netDL !== 0 && Math.sign(netDU) === -Math.sign(netDL);
 
             if (onBeat1) {
-              // §43 Bottom of p. 34: allowed on beat 1 ONLY in final cadence with contrary motion!
+              // §43 Bottom of p. 34: allowed on beat 1 ONLY in final cadence with contrary motion;
+              // RED for outer voices in similar motion with gap <= 2 quarters (or 2v); YELLOW for inner / contrary / >= 3 quarters!
               const allowedFinalCadence = measureIdx === measures - 1 && netContrary;
               if (!allowedFinalCadence) {
-                addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} (Abstand ${gapSteps / quarter} Viertel < 1 Takt) auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId], null, earlier.step);
+                const isHardBattuta = (isOuterPair || numVoices === 2) && !netContrary && gapSteps <= half;
+                addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} (Abstand ${gapSteps / quarter} Viertel < 1 Takt) auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId], isHardBattuta ? 'outer' : 'inner', earlier.step);
                 break;
               }
             } else {
@@ -7459,7 +7528,8 @@ function validatePiece(piece, {
                   // §43 Fn. 23 [YELLOW-BG]: In difficult cases allowed in 4 voices on upbeat
                   addV('Y43_UPBEAT_5_8', curr.step, `Nahe ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher leichter Zählzeit (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43 Fn. 23).`, [uId, lId], null, earlier.step);
                 } else {
-                  addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher Zählzeit (Abstand ${gapSteps / quarter} Viertel < 1 Takt, ${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId], null, earlier.step);
+                  const isHardUpbeat = (isOuterPair || numVoices === 2) && !netContrary;
+                  addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher Zählzeit (Abstand ${gapSteps / quarter} Viertel < 1 Takt, ${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId], isHardUpbeat ? 'outer' : 'inner', earlier.step);
                 }
                 break;
               }
@@ -7984,6 +8054,7 @@ function isLeapSequenceCompensated(notes, intervals, startIdx, landIdx, genericS
 }
 
 __exports.ARTINFUSER_RULES = ARTINFUSER_RULES;
+__exports.SUBRULE_OVERRIDES = SUBRULE_OVERRIDES;
 __exports.validatePiece = validatePiece;
 },
 "src/solver/entryPlan.js": function(__exports, __require) {
@@ -8591,13 +8662,13 @@ function generateSp2Figures({
       softLeapPen += 45;
     }
 
-    // §25 5th leap leaving check inside SP2
+    // §25 5th leap leaving check inside SP2 (Y25_LEAPS.fifth is now GREEN!)
     let sp2FifthPen = softLeapPen;
     if (iv1.genericInterval === 5 && Math.sign(iv2.semiSigned) !== -Math.sign(iv1.semiSigned)) {
-      sp2FifthPen += 580; // Y25_LEAPS
+      sp2FifthPen += isLowestVoice ? 12 : 45;
     }
     if (isPenult && iv2.genericInterval === 5 && Math.sign(iv1.semiSigned) !== -Math.sign(iv2.semiSigned)) {
-      sp2FifthPen += 580;
+      sp2FifthPen += isLowestVoice ? 12 : 45;
     }
 
     let cost = pitchRegisterCost(vId, p2, false, vocalRanges) + (unsteppedBass5th ? (mod12(pNext) === chord.rootPc ? 28 : 52) : 0) + sp2FifthPen;
@@ -9209,14 +9280,14 @@ function generateFallbackFigures({ vId, role, m, measures, chord, pStart, pNext,
   }];
 }
 
-function barlineLeapPenalty(prevPrev, prev, next, chord, nextChord) {
+function barlineLeapPenalty(prevPrev, prev, next, chord, nextChord, isLowestVoice = false) {
   const dist = Math.abs(next - prev);
   if (dist <= 2) return 0;
   const bigLeapExtra = dist >= 7 ? 75 : (dist >= 5 ? 28 : 0);
   if (harmonicLeapException(chord, nextChord)) return 4 + bigLeapExtra;
   if (prevPrev == null) return (dist >= 6 ? 32 : 4) + bigLeapExtra; // G26_OPEN_LEAP (5th+ green; 3rd/4th allowed)
   if (Math.sign(prev - prevPrev) === -Math.sign(next - prev)) return 6 + bigLeapExtra; // prepared opposite (§26 exc 1)
-  return 590 + bigLeapExtra; // Y26_BAR_LEAP (strictly outweighs 2 greens!)
+  return (!isLowestVoice && dist >= 7) ? (320 + bigLeapExtra) : (36 + bigLeapExtra); // Y26_BAR_LEAP.large vs .small (GREEN)
 }
 
 function leadingToneResolutionPenalty(lastInBar, nextBeat1, chord, nextChord, keyCtx) {
@@ -11120,7 +11191,7 @@ function expandVoicesForMeasure({
             const prevDir = Math.sign(prevEnd - prevPrev);
             const currDir = Math.sign(p - prevEnd);
             if (!(prevDir !== 0 && prevDir === -currDir)) {
-              c += 590; // Y26_BAR_LEAP
+              c += (vId !== botVoiceId && dist >= 7) ? 320 : 36; // Y26_BAR_LEAP.large vs .small (GREEN)
             }
           }
         }
@@ -11213,7 +11284,9 @@ function expandVoicesForMeasure({
           const dist = Math.abs(p - prevEnd);
           if (dist >= 3 && state.chord.rootPc !== chord.rootPc) {
             const prevDir = prevPrevSp4 != null ? Math.sign(prevEnd - prevPrevSp4) : 0;
-            if (!(prevDir !== 0 && prevDir === -Math.sign(p - prevEnd))) c += 590;
+            if (!(prevDir !== 0 && prevDir === -Math.sign(p - prevEnd))) {
+              c += (vId !== botVoiceId && dist >= 7) ? 320 : 36; // Y26_BAR_LEAP.large vs .small (GREEN)
+            }
           }
           if (keyCtx.isMinor) {
             c += melodicMinorStructuralPenalty(prevPrevSp4, prevEnd, p, true, true, keyCtx);
@@ -11391,7 +11464,9 @@ function expandVoicesForMeasure({
             }
             if (Math.abs(p1 - prevEnd) >= 3 && state.chord.rootPc !== chord.rootPc) {
               const prevDir = prevPrevSp4 != null ? Math.sign(prevEnd - prevPrevSp4) : 0;
-              if (!(prevDir !== 0 && prevDir === -Math.sign(p1 - prevEnd))) c1 += 590;
+              if (!(prevDir !== 0 && prevDir === -Math.sign(p1 - prevEnd))) {
+                c1 += (vId !== botVoiceId && Math.abs(p1 - prevEnd) >= 7) ? 320 : 36;
+              }
             }
             if (keyCtx.isMinor) {
               c1 += melodicMinorStructuralPenalty(prevPrevSp4, prevEnd, p1, true, true, keyCtx);
@@ -11809,9 +11884,9 @@ function evaluateMeasureCombination({
         }
       }
 
-      // §43 [RED] Downbeat-to-downbeat 5ths/8ves across adjacent measures (`m-1` beat 1 -> `m` beat 1):
-      // Gap between end of beat-1 interval and start of next beat-1 is ALWAYS <= 3 quarters (< 4 quarters = 1 measure)!
-      // Allowed ONLY in final cadence (`isLast`) with net contrary motion (or identical stationary pitches)!
+      // §43 Downbeat-to-downbeat 5ths/8ves across adjacent measures (`m-1` beat 1 -> `m` beat 1):
+      // Outer pair in similar motion is RED (`R43_BATTUTA.outer`); inner pair or contrary motion is YELLOW (`R43_BATTUTA.inner`).
+      // (Direct bar-to-bar parallels when neither voice moved in `m-1` are separately hard-rejected under §42 below.)
       const prevB1U = state.beat1Pitches[uId];
       const prevB1L = state.beat1Pitches[lId];
       const currB1U = chosen[uId].b1;
@@ -11826,7 +11901,14 @@ function evaluateMeasureCombination({
           const netDU = currB1U - prevB1U;
           const netDL = currB1L - prevB1L;
           const netContra = netDU !== 0 && netDL !== 0 && Math.sign(netDU) === -Math.sign(netDL);
-          if (!(isLast && netContra) && rejectOrPenalize(10000)) return null;
+          const isOuterB1 = uId === topVoiceId && lId === botVoiceId;
+          if (!(isLast && netContra)) {
+            if (isOuterB1 && !netContra) {
+              if (rejectOrPenalize(10000)) return null;
+            } else {
+              cost += 540; // R43_BATTUTA.inner [YELLOW]
+            }
+          }
         }
       }
 
@@ -11914,7 +11996,13 @@ function evaluateMeasureCombination({
         if (bothNewOnsets && dU !== 0 && dL !== 0 && Math.sign(dU) === Math.sign(dL) && (currP5 || currP8) && currDiff > 0) {
           if (isOuter && state.chord !== chord) {
             const allowedFinal8ve = isLast && currP8 && Math.abs(dU) <= 2;
-            if (!allowedFinal8ve && rejectOrPenalize(10000)) return null;
+            if (!allowedFinal8ve) {
+              if (Math.abs(dU) > 2) {
+                if (rejectOrPenalize(10000)) return null; // R44_HIDDEN_OUT.leap [RED]
+              } else {
+                cost += 540; // R44_HIDDEN_OUT.step [YELLOW]
+              }
+            }
           } else if (!isOuter && Math.abs(dU) > 2 && Math.abs(dL) > 2) {
             const hasCommonPrev = state.chord.pcsSet.has(mod12(currU)) || state.chord.pcsSet.has(mod12(currL));
             if (!hasCommonPrev) cost += 590; // Y44_UPBEAT_OUT (§45)
@@ -11961,7 +12049,7 @@ function evaluateMeasureCombination({
             const run = (prevRec && prevRec.iv === ig) ? prevRec.count + 1 : 2;
             nextPar36Run[pk] = { iv: ig, count: run };
             const maxAllow = ig === 4 ? 2 : 3;
-            if (run > maxAllow) cost += 580; // Y40_PAR_3_6
+            if (run > maxAllow) cost += 45; // Y40_PAR_3_6 (GREEN)
           }
         }
       } else {
@@ -12144,9 +12232,9 @@ function evaluateMeasureCombination({
     } else {
       nextDisbalSteps = 0;
     }
-    if (peakDisbal > 6 && rejectOrPenalize(10000)) return null;
-    if (peakDisbal >= 4) cost += 590;
-    else if (disbalB1 || disbalB3) cost += 120;
+    if (peakDisbal > 6) cost += 580; // R11_DISBAL_RED (YELLOW)
+    else if (peakDisbal >= 4) cost += 48; // Y11_DISBAL (GREEN)
+    else if (disbalB1 || disbalB3) cost += 24;
   }
 
   const beat1Pitches = { 0: null, 4: null, 1: null, 2: null, 3: null };
@@ -12328,7 +12416,7 @@ function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, 
       const elapsed = (fullSeq.length - 1) - landIdx;
       const okComp = visited.size >= 2 && bestRet >= 3 && hasStepBack;
       if (aborted || ((isLast || elapsed >= 8) && !okComp)) {
-        c += 585; // Y25_LEAPS uncompensated 5th / two unidirectional 3rds
+        c += 38; // Y25_LEAPS.fifth / G25_TWO_THIRDS (GREEN)
         break;
       }
     }
@@ -12370,7 +12458,7 @@ function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, 
   // Discourage Bass/SP1/SP4 stagnation (7 consecutive notes within <= 4 semitones)
   if (hist.length >= 6) {
     const all7 = [...hist.slice(-6), currP];
-    if (Math.max(...all7) - Math.min(...all7) <= 4) c += 580; // Y32Db stagnation!
+    if (Math.max(...all7) - Math.min(...all7) <= 4) c += 40; // Y32_MELODY.stagnation (GREEN)
   }
 
   // §32Ca / §32Cb: Avoid >= 3 tonic notes in 6 adjacent non-final notes (or >= 4 in 12) in outer voices!
@@ -12378,11 +12466,11 @@ function structuralLeapCost(vId, prevP, currP, isRepeat, state, isLast = false, 
     const nonFin = [...hist, currP];
     if (nonFin.length >= 6) {
       const t6 = nonFin.slice(-6).filter(x => mod12(x) === keyCtx.root).length;
-      if (t6 >= 3) c += 585;
+      if (t6 >= 3) c += 40; // Y32_MELODY.tonic (GREEN)
     }
     if (nonFin.length >= 12) {
       const t12 = nonFin.slice(-12).filter(x => mod12(x) === keyCtx.root).length;
-      if (t12 >= 4) c += 585;
+      if (t12 >= 4) c += 40; // Y32_MELODY.tonic (GREEN)
     }
   }
 
@@ -12663,8 +12751,9 @@ function bestFloridBridgeCostInPrevMeasure({
           if (!isAdj || numVoices === 2 || prevM === 0 || (crossesBass && b === 0)) { ok = false; break; }
         }
         if (b === 0 && prevM > 0 && p === fP) {
-          const isLow2In4v = numVoices >= 4 && Math.min(vIdx, fIdx) === numVoices - 2 && Math.max(vIdx, fIdx) === numVoices - 1;
-          if (!isLow2In4v) { ok = false; break; }
+          const isOuterUni = (vId === activeVoiceIds[0] && fId === botVoiceId) || (fId === activeVoiceIds[0] && vId === botVoiceId);
+          const isAdjInnerUni = numVoices >= 3 && isAdj && !isOuterUni;
+          if (!isAdjInnerUni) { ok = false; break; }
         }
         const bridgeLtPc = prevChord.usesFictaLeadingTone ? keyCtx.fictaRaised7Pc : (keyCtx.hasLeadingTone ? keyCtx.leadingTonePc : null);
         if (bridgeLtPc != null && (b === 0 || b === qPerBar - 1) && mod12(p) === bridgeLtPc && mod12(fP) === bridgeLtPc) {
@@ -12723,6 +12812,20 @@ function bestFloridBridgeCostInPrevMeasure({
               }
             }
           }
+        } else if (!pIsCT && fIsCT) {
+          // §67 [RED] Harsh minor-2nd/minor-9th NCT clash against a fixed chord tone (overlap >= half note, leap into m2, or Bass m9)
+          const idxSpV = fig.spans.findIndex(sp => s >= sp.startStep && s < sp.startStep + sp.durationSteps);
+          const spV = idxSpV >= 0 ? fig.spans[idxSpV] : null;
+          const absDist = Math.abs(p - fP);
+          if (absDist === 1 || absDist === 13) {
+            const prevPV = idxSpV > 0 ? fig.spans[idxSpV - 1].pitch : null;
+            const leapIntoM2 = absDist === 1 && prevPV !== null && Math.abs(p - prevPV) > 2;
+            const isBassM9 = absDist === 13 && ((fId === botVoiceId && p > fP) || (vId === botVoiceId && fP > p));
+            const halfOverlap = spV && spV.durationSteps >= 2
+              && ((b + 1 < qPerBar && fig.pitchesByBeat[b + 1] === p && fixedSlices[fId][b + 1] === fP)
+                || (b > 0 && fig.pitchesByBeat[b - 1] === p && fixedSlices[fId][b - 1] === fP));
+            if (leapIntoM2 || isBassM9 || halfOverlap) { ok = false; break; }
+          }
         }
       }
 
@@ -12735,6 +12838,24 @@ function bestFloridBridgeCostInPrevMeasure({
         const surroundedSteps = sp && (sp.startStep % qPerBar !== 0) && prevP !== null && nextP !== null
           && Math.abs(sp.pitch - prevP) >= 1 && Math.abs(sp.pitch - prevP) <= 2
           && Math.abs(nextP - sp.pitch) >= 1 && Math.abs(nextP - sp.pitch) <= 2;
+
+        // §67 [RED] Bass non-chord tone: unanchored (0 consonant upper chord tones when >=2 sound) or half-note m2/m9/M7
+        if (!pIsCT) {
+          let ctCnt = 0;
+          let consWithCt = 0;
+          let harshBassHalf = false;
+          for (const fId of fixedIds) {
+            const fP = fixedSlices[fId][b];
+            if (fP === null) continue;
+            const semiB = mod12(Math.abs(fP - p));
+            if (prevChord.pcsSet.has(mod12(fP))) {
+              ctCnt++;
+              if (semiB === 0 || semiB === 3 || semiB === 4 || semiB === 7 || semiB === 8 || semiB === 9) consWithCt++;
+            }
+            if (sp && sp.durationSteps >= 2 && (semiB === 1 || semiB === 11)) harshBassHalf = true;
+          }
+          if ((ctCnt >= 2 && consWithCt === 0) || harshBassHalf) { ok = false; break; }
+        }
 
         for (const fId of fixedIds) {
           const fP = fixedSlices[fId][b];
@@ -12802,7 +12923,10 @@ function bestFloridBridgeCostInPrevMeasure({
           }
           if (k === qPerBar && isOuterPair && prevChord !== nextChord && dV !== 0 && dF !== 0 && Math.sign(dV) === Math.sign(dF) && (cp5 || cp8) && curV !== curF) {
             const upperStep = (vId === topVoiceId ? Math.abs(dV) : Math.abs(dF)) <= 2;
-            if (!(isNextLast && cp8 && upperStep)) { ok = false; break; }
+            if (!(isNextLast && cp8 && upperStep)) {
+              if (!upperStep) { ok = false; break; } // R44_HIDDEN_OUT.leap [RED]
+              figPen += 540; // R44_HIDDEN_OUT.step [YELLOW]
+            }
           }
 
           // §50/§51 Soft barline overlap & crossing-by-leaps penalty so Stage 1 prefers non-overlapping bridges
@@ -12824,21 +12948,29 @@ function bestFloridBridgeCostInPrevMeasure({
             }
           }
 
-          // §43 Separated 5ths/8ves: check ALL recent P5/P8 intervals ending within < 1 measure!
+          // §43 Separated 5ths/8ves: outer similar motion with gap < 3q is RED; inner/contrary/gap>=3q is YELLOW
           if (k === qPerBar && cp5) {
             for (const e of recentP5) {
-              if ((qPerBar - e.endK) < qPerBar && (curV !== e.v || curF !== e.f)) {
+              const gapQ = qPerBar - e.endK;
+              if (gapQ < qPerBar && (curV !== e.v || curF !== e.f)) {
                 const netContra = Math.sign(curV - e.v) === -Math.sign(curF - e.f) && curV !== e.v;
-                if (!(isNextLast && netContra)) { ok = false; break; }
+                if (!(isNextLast && netContra)) {
+                  if (isOuterPair && !netContra && gapQ < 3) { ok = false; break; }
+                  figPen += 540;
+                }
               }
             }
             if (!ok) break;
           }
           if (k === qPerBar && cp8) {
             for (const e of recentP8) {
-              if ((qPerBar - e.endK) < qPerBar && (curV !== e.v || curF !== e.f)) {
+              const gapQ = qPerBar - e.endK;
+              if (gapQ < qPerBar && (curV !== e.v || curF !== e.f)) {
                 const netContra = Math.sign(curV - e.v) === -Math.sign(curF - e.f) && curV !== e.v;
-                if (!(isNextLast && netContra)) { ok = false; break; }
+                if (!(isNextLast && netContra)) {
+                  if (isOuterPair && !netContra && gapQ < 3) { ok = false; break; }
+                  figPen += 540;
+                }
               }
             }
             if (!ok) break;
@@ -14132,8 +14264,8 @@ function expandEvent(context, state, event, tier, arrivals) {
           if (up < low && (isStrict || activeIds.length === 2 || event.step < barSteps || event.final || !adjacent)) return true;
           const gap = up >= low ? up - low : low - up;
           if (gap === 0 && event.offset === 0 && event.step >= barSteps && !event.final) {
-            const lowTwo = activeIds.length >= 4 && ((id === lowestVoice && oId === secondLowest) || (oId === lowestVoice && id === secondLowest));
-            if (!lowTwo) return true;
+            const isOuterUni = (id === activeIds[0] && oId === lowestVoice) || (oId === activeIds[0] && id === lowestVoice);
+            if (!(activeIds.length >= 3 && adjacent && !isOuterUni)) return true;
           }
           if (activeLt != null && curCt && oCt && mod12(pitch) === activeLt && mod12(oP) === activeLt) return true;
           const oldId = old[id];
@@ -14253,41 +14385,55 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
       }
       const priorMotion = last.previous ? last.pitch - last.previous.pitch : 0;
       const twoAgoMotion = last.previous?.previous ? last.previous.pitch - last.previous.previous.pitch : 0;
-      // §25 [RED] 6th/8ve leaps must be prepared AND immediately left by opposite motion, then compensated (except SP4)
+      // §25 6th/8ve leaps: immediate opposite motion in upper voices stays RED; Bass 6th/8ve & 10/14-note window are YELLOW!
+      const isBassOpt = id === context.bassId;
       if (role !== 'sp4') {
         if (Math.abs(priorMotion) >= 8 && motion !== 0 && Math.sign(motion) !== -Math.sign(priorMotion)) {
-          if (strict) continue;
-          cost += 2000;
+          if (!isBassOpt && strict) continue;
+          cost += isBassOpt ? 340 : 2000;
         }
         if (distance >= 8 && priorMotion !== 0 && Math.sign(motion) !== -Math.sign(priorMotion)) {
-          if (strict) continue;
-          cost += 2000;
+          if (!isBassOpt && strict) continue;
+          cost += isBassOpt ? 340 : 2000;
         }
         if (Math.abs(twoAgoMotion) >= 8) {
-          if (Math.sign(motion) === Math.sign(twoAgoMotion)) cost += 480;
-          else if (distance <= 2) cost -= 90;
+          if (Math.sign(motion) === Math.sign(twoAgoMotion)) cost += 260;
+          else if (distance <= 2) cost -= 60;
         }
-        if (distance >= 12 && event.measure >= context.measures - 4) {
-          if (strict) continue;
-          cost += 1200;
-        } else if (distance >= 8 && event.measure >= context.measures - 3) {
-          cost += 350;
+        if (!isBassOpt && distance >= 12 && event.measure >= context.measures - 4) {
+          cost += 420;
+        } else if (!isBassOpt && distance >= 8 && event.measure >= context.measures - 3) {
+          cost += 240;
         }
       }
       if (!isCT && distance > 2 && chord.pcsSet.has(mod12(last.pitch))) {
         if (strict) continue;
         cost += 1600;
       }
-      if (distance === 0) cost += last.previous?.pitch === pitch ? 1600 : (role === 'sp1' ? 520 : 100);
+      const isInnerVoice = context.activeIds.length >= 3 && id !== context.activeIds[0] && !isBassOpt;
+      if (distance === 0) {
+        if (last.previous?.pitch === pitch) {
+          if (strict) continue;
+          cost += 2000; // 3x hammering = RED
+        } else if (role === 'sp1') {
+          cost += 320;
+        } else if (context.activeIds.length >= 3) {
+          cost += isInnerVoice ? 130 : 220; // R31_REPEAT_RED.voice = YELLOW in >=3v
+        } else {
+          if (strict) continue;
+          cost += 2000;
+        }
+      }
       else if (distance <= 2) cost -= 8;
-      else if (distance >= 12) cost += 450;
-      else if (distance >= 8) cost += 340;
+      else if (distance >= 12) cost += isBassOpt ? 220 : 380;
+      else if (distance >= 8) cost += isBassOpt ? 160 : 280;
       else cost += 8 + distance * (distance >= 7 ? 8 : 3);
       if (event.offset === 0 && distance >= 3 && role !== 'cantus' && role !== 'melody') {
         const sameRoot = prevHarmony && prevHarmony.chord.rootDeg === harmony.chord.rootDeg;
         const oppPrior = priorMotion !== 0 && Math.sign(priorMotion) !== Math.sign(motion);
         if (!sameRoot && !oppPrior) {
-          cost += (id === context.bassId && harmony.chord.inversion === 0) ? 400 : 550;
+          // Y26_BAR_LEAP.small (3rd/4th or Bass) is GREEN; >=5th in upper voice is YELLOW
+          cost += (!isBassOpt && distance >= 7) ? 280 : 36;
         }
       }
       if (distance >= 3 && Math.abs(priorMotion) >= 3) {
@@ -14478,8 +14624,15 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
   const lowestVoice = activeIds[numActive - 1];
   const secondLowestVoice = activeIds[numActive - 2];
   const isStrict = tier === 'strict';
+  const endStepById = Array(5).fill(step + duration);
+  if (event.fixed?.span) endStepById[melodyId] = event.fixed.span.endStep;
+  for (let idx = 0; idx < companionIds.length; idx++) {
+    const ln = lines[idx];
+    if (ln) endStepById[companionIds[idx]] = ln.endStep;
+  }
   let dissPairCount = 0;
   let hasHarshNctPair = false;
+  let hasSevereClusterPair = false;
   let hasM9OrM2EditableNct = false;
   let bassNctConsWithCt = 0;
   let bassNctDissWithAny = 0;
@@ -14570,6 +14723,7 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
             cost += 420;
             dissPairCount++;
             hasHarshNctPair = true;
+            if (gap === 1 || gap === 13 || semi === 11 || (semi === 6 && hasBass)) hasSevereClusterPair = true;
           } else if (semi === 2 || semi === 10 || (semi === 5 && hasBass)) {
             cost += 240;
             dissPairCount++;
@@ -14583,8 +14737,24 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
         if (!eitherSus) {
           dissPairCount++;
           if (gap <= 2 || gap === 13 || semi === 11 || (semi === 6 && hasBass)) hasHarshNctPair = true;
+          if (gap === 1 || gap === 13 || semi === 11 || (semi === 6 && hasBass)) hasSevereClusterPair = true;
           const nctId = !upperCt ? upper : lower;
-          if (nctId !== melodyId && (gap === 1 || gap === 13)) hasM9OrM2EditableNct = true;
+          const ctId = !upperCt ? lower : upper;
+          const nctEditable = nctId !== melodyId;
+          // §67 [RED] R67_VERT_DISS.harsh_m2: half-note m2/m9, leap into m2, or Bass m9 against CT
+          if (nIds >= 3 && (gap === 1 || gap === 13)) {
+            const overlap = Math.min(endStepById[upper], endStepById[lower]) - step;
+            const nLeapt = onsets[nctId] && old[nctId] != null && Math.abs(pitches[nctId] - old[nctId]) >= 3;
+            const cLeapt = onsets[ctId] && old[ctId] != null && Math.abs(pitches[ctId] - old[ctId]) >= 3;
+            const severeM2M9 = (nctEditable && overlap >= HALF)
+              || (gap === 1 && (nLeapt || cLeapt) && (nctEditable || cLeapt))
+              || (gap === 13 && hasBass && (nctEditable || (ctId === bass && onsets[ctId])));
+            if (severeM2M9) {
+              if (!isBestEffort) return null;
+              cost += 4000;
+            }
+          }
+          if (nctEditable && (gap === 1 || gap === 13)) hasM9OrM2EditableNct = true;
           if (gap === 1) cost += 75;
           else if (gap === 13) cost += 70;
           else if (semi === 1 || semi === 11) cost += (hasBass || isStrongMid) ? 55 : 32;
@@ -14597,12 +14767,13 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
         else if (semi === 2 || semi === 10) cost += 12;
       }
       if (gap === 0 && offset === 0 && step >= barSteps && !final) {
-        const lowTwo = numActive >= 4 && lower === lowestVoice && upper === secondLowestVoice;
-        if (!lowTwo) {
+        const isOuterUni = upper === outerVoice && lower === lowestVoice;
+        const innerAdjOk = numActive >= 3 && adjacent && !isOuterUni;
+        if (!innerAdjOk) {
           if (!isBestEffort) return null;
           cost += 4000;
         }
-        cost += 580;
+        cost += 220;
       }
       if (offset === 0 && state.barOpening?.[upper] != null && state.barOpening?.[lower] != null && (semi === 0 || semi === 7)) {
         const fromUpper = up - state.barOpening[upper];
@@ -14643,8 +14814,14 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
         cost += 4000;
       }
       if (similar && upper === outerVoice && lower === lowestVoice && (semi === 0 || semi === 7)) {
-        if (offset === 0 && !(final && semi === 0 && Math.abs(uMove) <= 2)) cost += 550;
-        else if (offset > 0) cost += 580;
+        if (offset === 0 && !(final && semi === 0 && Math.abs(uMove) <= 2)) {
+          if (Math.abs(uMove) > 2) {
+            if (!isBestEffort) return null; // R44_HIDDEN_OUT.leap [RED]
+            cost += 4000;
+          } else {
+            cost += 180; // R44_HIDDEN_OUT.step [YELLOW]
+          }
+        } else if (offset > 0) cost += 240;
       }
       if (similar && (upper !== outerVoice || lower !== lowestVoice) && (semi === 0 || semi === 7)
         && ((Math.abs(uMove) >= 3 && Math.abs(lMove) >= 3) || (Math.abs(uMove) >= 3 && offset === 0))) {
@@ -14659,6 +14836,10 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
     }
   }
   if (nonSusNctCount >= 2 && editableNonSusNctCount >= 1) {
+    if (nIds >= 3 && hasSevereClusterPair) {
+      if (!isBestEffort) return null; // R67_VERT_DISS.cluster [RED]
+      cost += 4000;
+    }
     const isBeat3 = qPerBar === 4 && offset === HALF;
     if (hasHarshNctPair || dissPairCount >= 3 || (isBeat3 && dissPairCount >= 2)) cost += 75;
     else cost += 25 + (dissPairCount >= 2 ? 55 : 0);
@@ -14666,7 +14847,10 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
   if (bassIsEditableNct && nIds >= 3) {
     const bassLine = lines[companionIds.indexOf(bass)];
     const bassHalfNote = bassLine && (bassLine.endStep - bassLine.startStep) >= HALF;
-    if ((ctCount >= 2 && bassNctConsWithCt === 0) || bassNctHarsh || (bassHalfNote && bassNctDissWithAny >= 2)) {
+    if ((ctCount >= 2 && bassNctConsWithCt === 0) || (bassHalfNote && bassNctHarsh)) {
+      if (!isBestEffort) return null; // R67_VERT_DISS.bass_nct [RED]
+      cost += 4000;
+    } else if (bassNctHarsh || (bassHalfNote && bassNctDissWithAny >= 2)) {
       cost += 75; // Y67_NCT_CLASH.bass
     }
   }
@@ -14675,10 +14859,10 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
   }
   const disbalance = hasRegisterDisbalance(activeIds, pitches, ranges) ? state.disbalance + duration : 0;
   if (disbalance > 6 * QUARTER) {
-    if (!isBestEffort) return null;
-    cost += 2500;
+    cost += 120; // R11_DISBAL_RED is now YELLOW (never hard-reject!)
+  } else if (disbalance >= barSteps) {
+    cost += 18 * duration;
   }
-  if (disbalance >= barSteps) cost += 45 * duration;
   if (event.fixed?.isOnset && event.fixed.span.durationSteps <= QUARTER && !final) {
     let movingHits = 0;
     for (let k = 0; k < nIds; k++) {
@@ -15924,18 +16108,39 @@ function generateReplacements(piece, voiceId, measure, rhythm, limit, preferClea
       const placement = voicePlacementCost(piece, voiceId, pitch, step, step + durationSteps, preferClearVoicing, isHeldSus, resolvesSus);
       if (Number.isFinite(placement)) allowed.push({ pitch, placement });
     }
+    const isInnerSp5 = piece.activeVoiceIds.length >= 3
+      && voiceId !== piece.activeVoiceIds[0] && voiceId !== piece.activeVoiceIds.at(-1);
     const nextBeam = [];
     for (const state of beam) {
       const prev = state.notes.at(-1) ?? before;
       const prevPrev = state.notes.length >= 2 ? state.notes.at(-2) : (state.notes.length === 1 ? before : prefix.at(-2));
       for (const { pitch, placement } of allowed) {
-        if (!held && prev?.pitch === pitch) continue;
-        if (last && after && !bindsNext && after.pitch === pitch) continue;
+        const isRepeat = !held && prev?.pitch === pitch;
+        if (isRepeat) {
+          if (!isInnerSp5 || prevPrev?.pitch === pitch) continue; // R31_REPEAT_RED.voice YELLOW in >=3v inner voices (no 3x!)
+        }
+        if (last && after && !bindsNext && after.pitch === pitch && (!isInnerSp5 || prev?.pitch === pitch)) continue;
+        // R67_VERT_DISS.harsh_m2: forbid leaping into a tight minor 2nd (1st) against an NCT!
+        if (!held && prev && Math.abs(pitch - prev.pitch) >= 3 && piece.activeVoiceIds.length >= 3) {
+          const nctMapSp5 = getPieceNctMap(piece);
+          const selfIsCTHere = isChordTonePitch(pitch, harmony);
+          let badM2Leap = false;
+          for (const oId of piece.activeVoiceIds) {
+            if (oId === voiceId) continue;
+            const ost = voices[oId].atStep[step];
+            if (!ost || Math.abs(pitch - ost.pitch) !== 1) continue;
+            const oNct = nctMapSp5.get(oId)?.[ost.noteIndex];
+            const oIsCT = isChordToneAtStep(oNct, step);
+            const oSus = oNct?.type === 'suspension' && oNct.isDissonantSuspension && step >= oNct.susStep;
+            if (!oSus && (selfIsCTHere !== oIsCT)) { badM2Leap = true; break; }
+          }
+          if (badM2Leap) continue;
+        }
         const prevStepOffset = prev ? (prev.startStep % barSteps) : -1;
         const prevStrongQuarter = prev != null && prev.durationSteps === QUARTER && (qPerBar === 4 ? (prevStepOffset === 0 || prevStepOffset === HALF) : prevStepOffset === 0);
         const currStrongQuarter = durationSteps === QUARTER && (qPerBar === 4 ? ((step % barSteps) === 0 || (step % barSteps) === HALF) : (step % barSteps) === 0);
-        const motion = !held && prev ? motionCost(prev.pitch, pitch, prev.durationSteps, durationSteps, keyCtx, prevPrev?.pitch ?? null, prevStrongQuarter) : 0;
-        const approach = last && after && !bindsNext ? motionCost(pitch, after.pitch, durationSteps, after.durationSteps, keyCtx, prev?.pitch ?? null, currStrongQuarter) : 0;
+        const motion = !held && prev ? (isRepeat ? 32 : motionCost(prev.pitch, pitch, prev.durationSteps, durationSteps, keyCtx, prevPrev?.pitch ?? null, prevStrongQuarter)) : 0;
+        const approach = last && after && !bindsNext ? (after.pitch === pitch ? 32 : motionCost(pitch, after.pitch, durationSteps, after.durationSteps, keyCtx, prev?.pitch ?? null, currStrongQuarter)) : 0;
         const outsideChord = !isChordTonePitch(pitch, harmony);
         let chordCost = outsideChord ? (step === harmony?.startStep && !held ? 8 : 2) : 0;
         // Y66_HALF_NEIGHBOR: discourage half-note neighbor tones in SP5 as well
@@ -16029,6 +16234,7 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
     let selfBassHarsh = false;
     let selfNctDissCount = 0;
     let selfNctHasHarsh = false;
+    let selfNctHasSevere = false;
     let hasThirdAtBeat3 = pitchIsCT && harmony?.chord && mod12(pitch) === harmony.chord.thirdPc;
 
     for (let otherIndex = 0; otherIndex < activeVoiceIds.length; otherIndex++) {
@@ -16036,10 +16242,9 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
       const otherId = activeVoiceIds[otherIndex];
       const other = voices[otherId].atStep[step];
       if (!other) continue;
-      const bottomPair = activeVoiceIds.length >= 4
-        && Math.min(index, otherIndex) === activeVoiceIds.length - 2
-        && Math.max(index, otherIndex) === activeVoiceIds.length - 1;
-      if (pitch === other.pitch && isBeat1 && !outerBar && !bottomPair) return Infinity;
+      const isOuterPair = Math.min(index, otherIndex) === 0 && Math.max(index, otherIndex) === activeVoiceIds.length - 1;
+      const innerAdjUniOk = activeVoiceIds.length >= 3 && Math.abs(index - otherIndex) === 1 && !isOuterPair;
+      if (pitch === other.pitch && isBeat1 && !outerBar && !innerAdjUniOk) return Infinity;
       const crossed = index < otherIndex ? pitch < other.pitch : pitch > other.pitch;
       if (crossed && (outerBar || activeVoiceIds.length === 2 || Math.abs(index - otherIndex) !== 1)) return Infinity;
       if (preferClearVoicing && pitch === other.pitch && isBeat1 && !outerBar) cost += 24;
@@ -16090,15 +16295,26 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
         if (semiMod === 6 && involvesBass) return Infinity;
       }
 
+      // §67 [RED] R67_VERT_DISS.harsh_m2: half-note m2/m9 or Bass m9 against chord tone
+      if (activeVoiceIds.length >= 3 && pitchIsNonSusNct && oIsCT && (rawDist === 1 || rawDist === 13)) {
+        const overlap = Math.min(end, other.span.endStep) - step;
+        if (overlap >= HALF || (rawDist === 13 && involvesBass)) return Infinity;
+      }
+      if (activeVoiceIds.length >= 3 && pitchIsCT && oIsNonSusNct && rawDist === 13 && selfIsBass && step === start) {
+        return Infinity;
+      }
+
       if (isCheckStep || other.isOnset) {
         if (pitchIsNonSusNct && oIsNonSusNct && isDiss) {
           selfNctDissCount++;
           if (rawDist <= 2 || rawDist === 13 || semiMod === 11 || (semiMod === 6 && involvesBass)) selfNctHasHarsh = true;
+          if (rawDist === 1 || rawDist === 13 || semiMod === 11 || (semiMod === 6 && involvesBass)) selfNctHasSevere = true;
           cost += (rawDist <= 2 || semiMod === 1 || semiMod === 11 || semiMod === 6) ? 65 : 35;
         } else if (pitchIsNonSusNct && oIsCT) {
           if (isDiss) {
             selfNctDissCount++;
             if (rawDist <= 2 || rawDist === 13 || semiMod === 11 || (semiMod === 6 && involvesBass)) selfNctHasHarsh = true;
+            if (rawDist === 1 || rawDist === 13 || semiMod === 11 || (semiMod === 6 && involvesBass)) selfNctHasSevere = true;
             if (rawDist === 1 || rawDist === 13) cost += 75;
             else if (semiMod === 11) cost += involvesBass ? 50 : 30;
             else if (rawDist === 2) cost += 26;
@@ -16119,11 +16335,13 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
 
     if (isCheckStep) {
       if (pitchIsNonSusNct && otherNonSusNctCount >= 1) {
+        if (activeVoiceIds.length >= 3 && selfNctHasSevere) return Infinity; // R67_VERT_DISS.cluster [RED]
         if (isBeat3) cost += 95;
         else if (selfNctHasHarsh || selfNctDissCount >= 2) cost += 75;
       }
       if (pitchIsNonSusNct && selfIsBass && activeVoiceIds.length >= 3) {
-        if ((otherCtCount >= 2 && selfBassConsWithCt === 0) || selfBassHarsh || (dur >= HALF && selfBassDissCount >= 2)) {
+        if ((otherCtCount >= 2 && selfBassConsWithCt === 0) || (dur >= HALF && selfBassHarsh)) return Infinity; // R67_VERT_DISS.bass_nct [RED]
+        if (selfBassHarsh || (dur >= HALF && selfBassDissCount >= 2)) {
           cost += 95;
         }
       }
@@ -17473,25 +17691,25 @@ function checkFigureAgainstFixedVoices({
           }
         }
 
-        // §44 Hidden 5th/8ve between outer voices crossing barline into beat 1
+        // §44 Hidden 5th/8ve between outer voices crossing barline into beat 1 (RED only when upper leaps; step is YELLOW!)
         if (k === qPerBar && isOuterPair && chord !== nextChord && dV !== 0 && dF !== 0 && Math.sign(dV) === Math.sign(dF) && (curP5 || curP8) && curV !== curF) {
           const upperStep = (vId === topVoiceId ? Math.abs(dV) : Math.abs(dF)) <= 2;
-          if (!(isNextLast && curP8 && upperStep)) return false;
+          if (!upperStep) return false;
         }
-        // §43 Separated 5ths/8ves: check ALL recent P5/P8 intervals ending within < 1 measure!
-        if (k === qPerBar && curP5) {
+        // §43 Separated 5ths/8ves: hard-reject only outer/2v similar-motion Beat-1 with gap <= 2 quarters!
+        if (k === qPerBar && (isOuterPair || numVoices === 2) && curP5) {
           for (const e of recentP5) {
-            if ((qPerBar - e.endK) < qPerBar && (curV !== e.v || curF !== e.f)) {
+            if ((qPerBar - e.endK) <= 2 && (curV !== e.v || curF !== e.f)) {
               const netContra = Math.sign(curV - e.v) === -Math.sign(curF - e.f) && curV !== e.v;
-              if (!(isNextLast && netContra)) return false;
+              if (!netContra) return false;
             }
           }
         }
-        if (k === qPerBar && curP8) {
+        if (k === qPerBar && (isOuterPair || numVoices === 2) && curP8) {
           for (const e of recentP8) {
-            if ((qPerBar - e.endK) < qPerBar && (curV !== e.v || curF !== e.f)) {
+            if ((qPerBar - e.endK) <= 2 && (curV !== e.v || curF !== e.f)) {
               const netContra = Math.sign(curV - e.v) === -Math.sign(curF - e.f) && curV !== e.v;
-              if (!(isNextLast && netContra)) return false;
+              if (!netContra) return false;
             }
           }
         }
@@ -17597,11 +17815,11 @@ function checkAndScoreCrossBarHistory(
     if (iv1.genericInterval >= 6 && iv2.genericInterval >= 6) {
       cost += 580; // §28D
     }
-    // §25 Check 5th leap across barline without immediate opposite motion
+    // §25 Check 5th leap across barline without immediate opposite motion (Y25_LEAPS.fifth is GREEN)
     if (iv1.genericInterval === 5 && Math.sign(iv2.semiSigned) !== -Math.sign(iv1.semiSigned)) {
       const oppBef = i > 0 && Math.sign(p0 - fullCheck[i - 1]) === -Math.sign(iv1.semiSigned);
       const oppAfter1 = (i + 3 < fullCheck.length) && Math.sign(fullCheck[i + 3] - p2) === -Math.sign(iv1.semiSigned);
-      if (!(oppBef && oppAfter1)) cost += 585;
+      if (!(oppBef && oppAfter1)) cost += 38;
     }
     // Reward cross-barline opposite stepwise compensation after a leap!
     if (iv1.genericInterval >= 4 && iv2.genericInterval === 2 && Math.sign(iv2.semiSigned) === -Math.sign(iv1.semiSigned)) {
@@ -17727,7 +17945,7 @@ function checkAndScoreCrossBarHistory(
             if (!isBestEffort) return { ok: false }; // Never allow RED uncompensated 6th/8ve leap!
             cost += 10000;
           } else {
-            cost += 585; // Y25_LEAPS for uncompensated 5th
+            cost += 38; // Y25_LEAPS.fifth (GREEN)
           }
         }
       }
@@ -17877,7 +18095,7 @@ function checkAndScoreCrossBarHistory(
     const counts = new Map();
     for (const p of tail9) counts.set(p, (counts.get(p) || 0) + 1);
     for (const c of counts.values()) {
-      if (c >= 5) { cost += 585; break; }
+      if (c >= 5) { cost += 40; break; } // Y32_MELODY.frequency (GREEN)
       if (c === 4) cost += 55;
     }
   }
@@ -17888,12 +18106,12 @@ function checkAndScoreCrossBarHistory(
     for (let i = Math.max(0, prevHist.length - 5); i + 6 <= nonFin.length; i++) {
       let tc = 0;
       for (let k = i; k < i + 6; k++) if (mod12(nonFin[k]) === keyCtx.root) tc++;
-      if (tc >= 3) { cost += 585; break; }
+      if (tc >= 3) { cost += 40; break; } // Y32_MELODY.tonic (GREEN)
     }
     for (let i = Math.max(0, prevHist.length - 11); i + 12 <= nonFin.length; i++) {
       let tc = 0;
       for (let k = i; k < i + 12; k++) if (mod12(nonFin[k]) === keyCtx.root) tc++;
-      if (tc >= 4) { cost += 585; break; }
+      if (tc >= 4) { cost += 40; break; } // Y32_MELODY.tonic (GREEN)
     }
   }
 
@@ -18090,16 +18308,16 @@ function checkAndScoreMeasureCoupling({
       if (k < qPerBar) {
         if (hasLow && hasHigh) {
           disbalRun++;
-          if (disbalRun > 6 && rejectOrPen(10000)) return null;
-          if (disbalRun === qPerBar) cost += 590;
-          else if (disbalRun === 1) cost += 120;
+          if (disbalRun > 6) cost += 580; // R11_DISBAL_RED is YELLOW
+          else if (disbalRun === qPerBar) cost += 48; // Y11_DISBAL is GREEN
+          else if (disbalRun === 1) cost += 24;
         } else {
           disbalRun = 0;
         }
       } else if (hasLow && hasHigh) {
         const finalAdd = isNextLast ? qPerBar : 1;
-        if (disbalRun + finalAdd > 6 && rejectOrPen(10000)) return null;
-        cost += (disbalRun + finalAdd >= qPerBar) ? 450 : 120;
+        if (disbalRun + finalAdd > 6) cost += 580;
+        else cost += (disbalRun + finalAdd >= qPerBar) ? 48 : 24;
       }
     }
 
@@ -18142,7 +18360,7 @@ function checkAndScoreMeasureCoupling({
       }
     }
 
-    // Strong Beat-3 harmonic clarity & §67 Musical Counterpoint (Y67_NCT_CLASH alignment)
+    // Strong Beat-3 harmonic clarity & §67 Musical Counterpoint (Part A RED + Y67 YELLOW alignment)
     if (k < qPerBar && sounding.length >= 3) {
       const nonSusNcts = [];
       let ctCount = 0;
@@ -18152,7 +18370,8 @@ function checkAndScoreMeasureCoupling({
       }
       if (nonSusNcts.length >= 2) {
         let dissPairs = 0;
-        let hasHarsh = false;
+        let hasSevere = false;
+        let hasModHarsh = false;
         for (const a of nonSusNcts) {
           for (const b of sounding) {
             if (b === a) continue;
@@ -18162,11 +18381,13 @@ function checkAndScoreMeasureCoupling({
             const isB = Math.min(pitchAt[k][a], pitchAt[k][b]) === bassPitch;
             if (sm === 1 || sm === 2 || sm === 6 || sm === 10 || sm === 11 || (sm === 5 && isB)) {
               dissPairs++;
-              if (raw <= 2 || raw === 13 || sm === 11 || (sm === 6 && isB)) hasHarsh = true;
+              if (raw === 1 || raw === 13 || sm === 11 || (sm === 6 && isB)) hasSevere = true;
+              else if (raw === 2) hasModHarsh = true;
             }
           }
         }
-        if (hasHarsh || dissPairs >= 3 || (k === 2 && qPerBar === 4 && dissPairs >= 2)) cost += 585;
+        if (hasSevere && rejectOrPen(10000)) return null; // R67_VERT_DISS.cluster [RED]
+        if (hasModHarsh || dissPairs >= 3 || (k === 2 && qPerBar === 4 && dissPairs >= 2)) cost += 585;
       }
       if (nonSusNcts.includes(lowestV)) {
         let consWithCt = 0;
@@ -18185,19 +18406,31 @@ function checkAndScoreMeasureCoupling({
           }
         }
         const bassHalfNote = voiceRoles[lowestV] === 'sp2' && qPerBar === 4;
-        if ((ctCount >= 2 && consWithCt === 0) || harshBass || (bassHalfNote && dissWithAny >= 2)) {
+        if (((ctCount >= 2 && consWithCt === 0) || (bassHalfNote && harshBass)) && rejectOrPen(10000)) return null; // R67_VERT_DISS.bass_nct [RED]
+        if (harshBass || (bassHalfNote && dissWithAny >= 2)) {
           cost += 585; // Y67_NCT_CLASH.bass
         }
       }
       if (nonSusNcts.length > 0 && ctCount > 0) {
         let hasM9OrM2 = false;
         for (const a of nonSusNcts) {
+          const aDurHalf = voiceRoles[a] === 'sp2' && qPerBar === 4;
+          const aPrev = k > 0 ? pitchAt[k - 1][a] : state.prevStepPitches?.[a] ?? null;
+          const aLeapt = onsetAt[k][a] && aPrev != null && Math.abs(pitchAt[k][a] - aPrev) >= 3;
           for (const b of sounding) {
             if (b === a || !chordToneAt[k][b]) continue;
             const raw = Math.abs(pitchAt[k][a] - pitchAt[k][b]);
-            if (raw === 13 || raw === 1) { hasM9OrM2 = true; break; }
+            if (raw !== 13 && raw !== 1) continue;
+            const bDurHalf = (voiceRoles[b] === 'cantus' || voiceRoles[b] === 'sp1' || voiceRoles[b] === 'sp4' || (voiceRoles[b] === 'sp2' && qPerBar === 4));
+            const bPrev = k > 0 ? pitchAt[k - 1][b] : state.prevStepPitches?.[b] ?? null;
+            const bLeapt = onsetAt[k][b] && bPrev != null && Math.abs(pitchAt[k][b] - bPrev) >= 3;
+            const loAB = Math.min(pitchAt[k][a], pitchAt[k][b]);
+            const severeM2M9 = (aDurHalf && bDurHalf && (k % 2 === 0))
+              || (raw === 1 && (aLeapt || bLeapt))
+              || (raw === 13 && loAB === bassPitch);
+            if (severeM2M9 && rejectOrPen(10000)) return null; // R67_VERT_DISS.harsh_m2 [RED]
+            hasM9OrM2 = true;
           }
-          if (hasM9OrM2) break;
         }
         if (hasM9OrM2) cost += 585; // Y67_NCT_CLASH.harsh
       }
@@ -18261,11 +18494,12 @@ function checkAndScoreMeasureCoupling({
 
         if (pU === pL) {
           if (isBeat1 && !(isFirstBar && k === 0) && !(isNextLast && k === qPerBar)) {
-            const isLow2In4v = allowSoftFallback && numVoices >= 4 && i === activeVoiceIds.length - 2 && j === activeVoiceIds.length - 1;
-            if (!isLow2In4v) {
+            const isOuterUni = i === 0 && j === activeVoiceIds.length - 1;
+            const innerAdjUniOk = numVoices >= 3 && isAdj && !isOuterUni;
+            if (!innerAdjUniOk) {
               if (rejectOrPen(10000)) return null;
             } else {
-              cost += 590; // Y53_UNISON_4V
+              cost += 540; // Y53_UNISON_4V
             }
           }
           // §53B Oblique motion into unison from a minor 2nd (RED) or major 2nd (YELLOW) on ANY beat k > 0 (including Beat 1 k === qPerBar!)
@@ -18517,7 +18751,13 @@ function checkAndScoreMeasureCoupling({
                 const diffChord = k === qPerBar && chord !== nextChord;
                 if (diffChord) {
                   const allowedFinal8ve = k === qPerBar && isNextLast && currP8 && Math.abs(dU) <= 2;
-                  if (!allowedFinal8ve && rejectOrPen(10000)) return null;
+                  if (!allowedFinal8ve) {
+                    if (Math.abs(dU) > 2) {
+                      if (rejectOrPen(10000)) return null; // R44_HIDDEN_OUT.leap [RED]
+                    } else {
+                      cost += 540; // R44_HIDDEN_OUT.step [YELLOW]
+                    }
+                  }
                 }
               } else if (Math.abs(dU) > 2 && Math.abs(dL) > 2) {
                 const hasCommonPrev = chord.pcsSet.has(mod12(currU)) || chord.pcsSet.has(mod12(currL));
@@ -18537,7 +18777,12 @@ function checkAndScoreMeasureCoupling({
                 if ((s - e.end) < qPerBar && (currU !== e.u || currL !== e.l)) {
                   const netContrary = Math.sign(currU - e.u) === -Math.sign(currL - e.l) && currU !== e.u;
                   if (k === qPerBar) {
-                    if (!(isNextLast && netContrary) && rejectOrPen(10000)) return false;
+                    const isHardBat = (isOuter || numVoices === 2) && !netContrary && (s - e.end) <= 2;
+                    if (!(isNextLast && netContrary)) {
+                      if (isHardBat && rejectOrPen(10000)) return false;
+                      cost += 540; // R43_BATTUTA.inner [YELLOW]
+                      break;
+                    }
                   } else {
                     const excA = netContrary && !(onsetAt[k][uId] && onsetAt[k][lId]);
                     const excC = (s % qPerBar) !== (e.start % qPerBar);
@@ -19590,7 +19835,7 @@ async function recompose({piece,locks,profile,effort='standard',shouldCancel,onP
     if (candidate.rank[7] <= baseline.rank[7]) {
       if (!best || compare(candidate,best)<0) best=candidate;
     } else if (baseline.reference.redCount === 0
-      && candidate.reference.greenCost <= baseline.reference.greenCost) {
+      && candidate.reference.greenCost <= Math.max(baseline.reference.greenCost, 60)) {
       if (!alternateBest || compare(candidate,alternateBest)<0) alternateBest=candidate;
     }
   }
@@ -22834,6 +23079,17 @@ function describeIssue(piece, issue, origin, lang) {
   if (code === 'Y66_HALF_NEIGHBOR') return tr(
     'Wechselnote als halbe Note: im strengen Kontrapunkt sind halbe Noten als Dissonanz nur im Durchgang zulässig',
     'Half-note neighbor tone: strict vocal counterpoint allows half-note dissonances only as passing tones');
+  if (code === 'R67_VERT_DISS') {
+    if (issue.ruleId === 'R67_VERT_DISS.harsh_m2') return tr(
+      'Ein harmoniefremder Ton bildet eine harte unvorbereitete kleine Sekunde (als Halbe oder durch Sprung erreicht) bzw. kleine Bass-None gegen einen Akkordton',
+      'A non-chord tone creates a harsh unprepared minor second (half note or approached by leap) or minor ninth above the bass against a chord tone');
+    if (issue.ruleId === 'R67_VERT_DISS.bass_nct') return tr(
+      'Der harmoniefremde Basston dissoniert scharf (M7/m9/m2 als Halbe) oder ohne jeden konsonanten Halt gegen alle Oberstimmen',
+      'The non-chord tone in the bass clashes harshly (half-note M7/m9/m2) or lacks consonant support against all upper voices');
+    if (issue.ruleId === 'R67_VERT_DISS.cluster') return tr(
+      'Mehrere gleichzeitige harmoniefremde Töne erzeugen eine harte Dissonanz (kleine Sekunde, große Septime, kleine None oder Bass-Tritonus)',
+      'Simultaneous non-chord tones create a harsh clash (minor second, major seventh, minor ninth, or bass tritone)');
+  }
   if (code === 'Y67_NCT_CLASH') {
     if (issue.ruleId === 'Y67_NCT_CLASH.bass') return tr(
       'Der harmoniefremde Basston dissoniert scharf oder ohne konsonanten Halt gegen die Oberstimmen',
@@ -25031,7 +25287,7 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
 __exports.initRuleMenu = initRuleMenu;
 },
 "src/validator/ruleProfile.js": function(__exports, __require) {
-const { ARTINFUSER_RULES } = __require("src/validator/validator.js");
+const { ARTINFUSER_RULES, SUBRULE_OVERRIDES } = __require("src/validator/validator.js");
 // A subrule may share the legacy diagnostic code without sharing the user's weight.
 const variants = {
   R42_PAR_5_8: [
@@ -25065,8 +25321,47 @@ const variants = {
   ],
   R25_LEAP_RED: [
     ['span','25','Dissonanter oder zu weiter Rahmen zweier Sprünge','Dissonant or excessive span of two leaps'],
-    ['preparation','25','Vorbereitung der Sexte oder Oktave','Preparation of a sixth or octave'],
-    ['resolution','25','Ausgleich der Sexte oder Oktave','Compensation of a sixth or octave'],
+    ['preparation','25','Vorbereitung der Sexte oder Oktave (Oberstimmen)','Preparation of a sixth or octave (upper voices)'],
+    ['resolution','25','Unmittelbare Gegenrichtung nach Sexte oder Oktave (Oberstimmen)','Immediate opposite motion after a sixth or octave (upper voices)'],
+    ['compensation','25','Schrittweiser Ausgleich oder Bass-Sext-/Oktavsprung','Stepwise compensation window or bass sixth/octave leap'],
+  ],
+  R28_TRITONE: [
+    ['outer','28','Unaufgelöster melodischer Tritonusrahmen (Außenstimmen / 2-st.)','Unresolved melodic tritone outline (outer voices / 2v)'],
+    ['inner','28','Unaufgelöster melodischer Tritonusrahmen (Innenstimmen)','Unresolved melodic tritone outline (inner voices)'],
+  ],
+  R31_REPEAT_RED: [
+    ['all','31','Gleichzeitige Tonwiederholung aller Stimmen oder 3× derselbe Ton','Simultaneous pitch repeat in all voices or 3× hammering'],
+    ['voice','31','Einzelne Tonwiederholung im mehrstimmigen Satz','Single pitch repeat in 3+ voice texture'],
+  ],
+  R43_BATTUTA: [
+    ['outer','43','Nachschlagende Quinten/Oktaven der Außenstimmen (≤ 2 Viertel)','Close after-beat fifths/octaves in outer voices (≤ 2 quarters)'],
+    ['inner','43','Nachschlagende Quinten/Oktaven in Innenstimmen oder Gegenbewegung','After-beat fifths/octaves in inner voices or contrary motion'],
+  ],
+  R44_HIDDEN_OUT: [
+    ['leap','44','Verdeckte Quinte/Oktave der Außenstimmen mit Sprung im Sopran','Hidden fifth/octave between outer voices with upper-voice leap'],
+    ['step','44','Verdeckte Quinte/Oktave der Außenstimmen mit Schritt im Sopran','Hidden fifth/octave between outer voices with upper-voice step'],
+  ],
+  R67_VERT_DISS: [
+    ['chord','67','Unzulässige vertikale Dissonanz zweier Akkordtöne / NCTs ohne Gegenbewegung','Prohibited vertical dissonance between chord tones or non-contrary NCTs'],
+    ['harsh_m2','67','Scharfe unvorbereitete kleine Sekunde (Halbe / Sprung) oder Bass-None','Harsh unprepared minor second (half note / leap) or bass minor ninth'],
+    ['bass_nct','67','Scharfer halber Bass-NCT (M7/m9/m2) oder unverankerter Bass-NCT','Harsh half-note bass NCT (M7/m9/m2) or unanchored bass NCT'],
+    ['cluster','67','Gleichzeitige harmoniefremde Töne mit harter Reibung (m2/M7/m9/Bass-TT)','Simultaneous non-chord tones creating harsh clash (m2/M7/m9/bass TT)'],
+  ],
+  R68_DNT_UNISON: [
+    ['duet','68','Doppelwechselnote mündet im 2-stimmigen Satz in Einklang','Double neighbor resolves to unison in 2 voices'],
+    ['multi','68','Doppelwechselnote mündet im mehrstimmigen Satz in Einklang','Double neighbor resolves to unison in 3+ voices'],
+  ],
+  Y26_BAR_LEAP: [
+    ['large','26','Unvorbereiteter großer Sprung (≥ Quinte) über den Taktstrich','Unprepared large leap (≥ 5th) across the barline'],
+    ['small','26','Unvorbereiteter kleiner Sprung (Terz/Quarte oder Bass) über den Taktstrich','Unprepared small leap (3rd/4th or bass) across the barline'],
+  ],
+  Y57_MOD_CAD: [
+    ['mod','57A','Modulierende Folge IV → bVII in Melodisch Moll','Modulating IV → bVII progression in melodic minor'],
+    ['cadence','57','Vorzeitige Binnenkadenz V → I mit Oktave der Außenstimmen','Interior V → I cadence with outer-voice octave'],
+  ],
+  Y59_HARM_RHYTHM: [
+    ['repeat','59','Gleicher Akkord über den Taktstrich wiederholt (CF)','Same chord repeated across barline (CF)'],
+    ['soft','59','Gleiche Harmonie bei Vorgabemelodie oder Umkehrungswechsel','Repeated harmony with fixed melody or inversion change'],
   ],
   Y25_LEAPS: [
     ['density','25','Zu viele Sprünge in zehn oder fünfzehn Tönen','Leap density in ten or fifteen notes'],
@@ -25099,8 +25394,11 @@ const variants = {
   ],
 };
 const PROFILE_RULES = Object.freeze(Object.entries(ARTINFUSER_RULES).flatMap(([code,def])=>
-  variants[code]?.map(([key,sec,title,en])=>({...def,code,id:code+'.'+key,sec:'§'+sec,title,en}))
-    ?? [{...def,code,id:code}]));
+  variants[code]?.map(([key,sec,title,en])=>{
+    const id = code + '.' + key;
+    const sub = SUBRULE_OVERRIDES[id];
+    return {...def, ...(sub ? {severity: sub.severity, cost: sub.cost} : {}), code, id, sec:'§'+sec, title, en};
+  }) ?? [{...def,code,id:code}]));
 const index = new Map(PROFILE_RULES.map(rule=>[rule.id,rule]));
 function profileRule(issue) {
   return index.get(issue.ruleId || issue.code) || PROFILE_RULES.find(r=>r.code===issue.code);
@@ -25110,7 +25408,20 @@ function normalizeProfile(raw) {
   const profile = {};
   // Preserve settings exported before the upper-voice climax correction.
   const settings = {...raw};
-  for (const [legacy,updated] of [['Y32_MELODY.climax','G32_CLIMAX.top'],['G32_CLIMAX','G32_CLIMAX.other'],['Y26_BASS_ENTRY','G26_OPEN_LEAP']]) {
+  for (const [legacy,updated] of [
+    ['Y32_MELODY.climax','G32_CLIMAX.top'],
+    ['G32_CLIMAX','G32_CLIMAX.other'],
+    ['Y26_BASS_ENTRY','G26_OPEN_LEAP'],
+    ['R31_REPEAT_RED','R31_REPEAT_RED.all'],
+    ['R43_BATTUTA','R43_BATTUTA.outer'],
+    ['R44_HIDDEN_OUT','R44_HIDDEN_OUT.leap'],
+    ['R28_TRITONE','R28_TRITONE.outer'],
+    ['R67_VERT_DISS','R67_VERT_DISS.chord'],
+    ['R68_DNT_UNISON','R68_DNT_UNISON.duet'],
+    ['Y26_BAR_LEAP','Y26_BAR_LEAP.large'],
+    ['Y57_MOD_CAD','Y57_MOD_CAD.mod'],
+    ['Y59_HARM_RHYTHM','Y59_HARM_RHYTHM.repeat'],
+  ]) {
     if (Object.hasOwn(settings,legacy)) {
       if (!Object.hasOwn(settings,updated)) settings[updated]=settings[legacy];
       delete settings[legacy];

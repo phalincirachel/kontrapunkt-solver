@@ -98,8 +98,8 @@ const disbalance = durationSteps => buildPiece({ ...fourthAfterRelease, voices: 
   0: { role: 'melody', notes: [{ pitch: 81, startStep: 0, durationSteps }] },
   3: { role: 'sp1', notes: [0, 8, 16].map(startStep => ({ pitch: 41, startStep, durationSteps: 8 })) },
 } });
-assert.ok(!reds(validatePiece(disbalance(12))).some(issue => issue.code === 'R11_DISBAL_RED'));
-assert.ok(reds(validatePiece(disbalance(13))).some(issue => issue.code === 'R11_DISBAL_RED'));
+assert.ok(!validatePiece(disbalance(12)).violations.some(issue => issue.code === 'R11_DISBAL_RED'));
+assert.ok(validatePiece(disbalance(13)).violations.some(issue => issue.code === 'R11_DISBAL_RED' && issue.severity === 'yellow'));
 
 const separatedOctaves = buildPiece({ measures: 3, stepsPerQuarter: 2, keyCtx: context,
   harmonies: [chord, chord, context.chords.find(item => item.label === 'V')]

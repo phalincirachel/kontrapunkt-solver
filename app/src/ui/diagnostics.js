@@ -220,6 +220,17 @@ function describeIssue(piece, issue, origin, lang) {
   if (code === 'Y66_HALF_NEIGHBOR') return tr(
     'Wechselnote als halbe Note: im strengen Kontrapunkt sind halbe Noten als Dissonanz nur im Durchgang zulässig',
     'Half-note neighbor tone: strict vocal counterpoint allows half-note dissonances only as passing tones');
+  if (code === 'R67_VERT_DISS') {
+    if (issue.ruleId === 'R67_VERT_DISS.harsh_m2') return tr(
+      'Ein harmoniefremder Ton bildet eine harte unvorbereitete kleine Sekunde (als Halbe oder durch Sprung erreicht) bzw. kleine Bass-None gegen einen Akkordton',
+      'A non-chord tone creates a harsh unprepared minor second (half note or approached by leap) or minor ninth above the bass against a chord tone');
+    if (issue.ruleId === 'R67_VERT_DISS.bass_nct') return tr(
+      'Der harmoniefremde Basston dissoniert scharf (M7/m9/m2 als Halbe) oder ohne jeden konsonanten Halt gegen alle Oberstimmen',
+      'The non-chord tone in the bass clashes harshly (half-note M7/m9/m2) or lacks consonant support against all upper voices');
+    if (issue.ruleId === 'R67_VERT_DISS.cluster') return tr(
+      'Mehrere gleichzeitige harmoniefremde Töne erzeugen eine harte Dissonanz (kleine Sekunde, große Septime, kleine None oder Bass-Tritonus)',
+      'Simultaneous non-chord tones create a harsh clash (minor second, major seventh, minor ninth, or bass tritone)');
+  }
   if (code === 'Y67_NCT_CLASH') {
     if (issue.ruleId === 'Y67_NCT_CLASH.bass') return tr(
       'Der harmoniefremde Basston dissoniert scharf oder ohne konsonanten Halt gegen die Oberstimmen',

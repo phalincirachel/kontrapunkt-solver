@@ -967,4 +967,130 @@ for (const [mode, first, second, expected] of [
   assert.deepEqual(issues.map(({ code, severity }) => [code, severity]), expected ? [expected] : [], labels.join(' '));
 }
 
+// ============================================================================
+// Musical Rule Re-Tiering Tests (Part A REDs, Part B RED->YELLOW, Part C YELLOW->GREEN)
+// ============================================================================
+{
+  const fMaj = buildKeyContext(5, 'major');
+  const chordI6 = findChord(fMaj, 'I6'); // F-A-C with A in bass
+  const chordI = findChord(fMaj, 'I');
+  const chordV = findChord(fMaj, 'V');
+  const chordIV = findChord(fMaj, 'IV');
+
+  // 1. R67_VERT_DISS.harsh_m2 [RED]: half-note minor-2nd NCT crush against chord tone (e.g. A: Bb3 vs T: A3)
+  const harshM2Piece = buildPiece({
+    measures: 2, keyCtx: fMaj,
+    harmonies: [
+      { startStep: 0, endStep: 4, chord: chordI6 },
+      { startStep: 4, endStep: 8, chord: chordI },
+    ],
+    voices: {
+      0: { role: 'melody', notes: [{ pitch: 77, startStep: 0, durationSteps: 2 }, { pitch: 72, startStep: 2, durationSteps: 2 }, { pitch: 77, startStep: 4, durationSteps: 4 }] },
+      1: { role: 'sp2',    notes: [{ pitch: 60, startStep: 0, durationSteps: 2 }, { pitch: 58, startStep: 2, durationSteps: 2 }, { pitch: 57, startStep: 4, durationSteps: 4 }] }, // C4 -> Bb3 (half NCT) -> A3
+      2: { role: 'sp2',    notes: [{ pitch: 53, startStep: 0, durationSteps: 2 }, { pitch: 57, startStep: 2, durationSteps: 2 }, { pitch: 53, startStep: 4, durationSteps: 4 }] }, // F3 -> A3 (leapt into m2 with Bb3!)
+      3: { role: 'sp2',    notes: [{ pitch: 45, startStep: 0, durationSteps: 2 }, { pitch: 48, startStep: 2, durationSteps: 2 }, { pitch: 41, startStep: 4, durationSteps: 4 }] },
+    },
+  });
+  const rHarshM2 = validatePiece(harshM2Piece);
+  assert.ok(rHarshM2.violations.some(v => v.code === 'R67_VERT_DISS' && v.severity === 'red' && v.step === 2), 'Half-note m2 NCT crush must be RED (R67_VERT_DISS.harsh_m2)');
+
+  // 2. R67_VERT_DISS.cluster [RED]: simultaneous non-sus NCTs clashing in m2/M7/m9
+  // On V (C-E-G): Alto Bb3 (passing) + Tenor A3 (passing) simultaneously on beat 3 -> m2 cluster!
+  const clusterV = buildPiece({
+    measures: 2, keyCtx: fMaj,
+    harmonies: [
+      { startStep: 0, endStep: 4, chord: chordV },
+      { startStep: 4, endStep: 8, chord: chordI },
+    ],
+    voices: {
+      0: { role: 'melody', notes: [{ pitch: 72, startStep: 0, durationSteps: 4 }, { pitch: 72, startStep: 4, durationSteps: 4 }] }, // C5
+      1: { role: 'sp2',    notes: [{ pitch: 60, startStep: 0, durationSteps: 2 }, { pitch: 58, startStep: 2, durationSteps: 2 }, { pitch: 57, startStep: 4, durationSteps: 4 }] }, // C4 -> Bb3 (NCT) -> A3
+      2: { role: 'sp2',    notes: [{ pitch: 55, startStep: 0, durationSteps: 2 }, { pitch: 57, startStep: 2, durationSteps: 2 }, { pitch: 57, startStep: 4, durationSteps: 4 }] }, // G3 -> A3 (NCT) -> A3
+      3: { role: 'sp2',    notes: [{ pitch: 48, startStep: 0, durationSteps: 4 }, { pitch: 41, startStep: 4, durationSteps: 4 }] }, // C3 -> F2
+    },
+  });
+  const rCluster = validatePiece(clusterV);
+  assert.ok(rCluster.violations.some(v => v.code === 'R67_VERT_DISS' && v.ruleId === 'R67_VERT_DISS.cluster' && v.severity === 'red' && v.step === 2), 'Simultaneous NCTs forming m2 must be RED (R67_VERT_DISS.cluster)');
+
+  // 3. R67_VERT_DISS.bass_nct [RED]: legal Bass passing NCT dissonant against ALL sounding upper chord tones (0 consonant anchors)
+  const bassUnanchored = buildPiece({
+    measures: 2, keyCtx: fMaj,
+    harmonies: [
+      { startStep: 0, endStep: 4, chord: chordI },  // F-A-C
+      { startStep: 4, endStep: 8, chord: chordI6 }, // F-A-C with A in bass
+    ],
+    voices: {
+      0: { role: 'cantus', notes: [{ pitch: 65, startStep: 0, durationSteps: 4 }, { pitch: 65, startStep: 4, durationSteps: 4 }] }, // F4
+      1: { role: 'sp1',    notes: [{ pitch: 60, startStep: 0, durationSteps: 4 }, { pitch: 60, startStep: 4, durationSteps: 4 }] }, // C4
+      3: { role: 'sp2',    notes: [{ pitch: 53, startStep: 0, durationSteps: 2 }, { pitch: 55, startStep: 2, durationSteps: 2 }, { pitch: 57, startStep: 4, durationSteps: 4 }] }, // F3 -> G3 (passing NCT: m7 vs F4, P4 vs C4!) -> A3
+    },
+  });
+  const rBassNct = validatePiece(bassUnanchored);
+  assert.ok(rBassNct.violations.some(v => v.code === 'R67_VERT_DISS' && v.ruleId === 'R67_VERT_DISS.bass_nct' && v.severity === 'red' && v.step === 2), 'Unanchored Bass NCT dissonant against all upper chord tones must be RED (R67_VERT_DISS.bass_nct)');
+
+  // 4. R44_HIDDEN_OUT.step [YELLOW] vs R44_HIDDEN_OUT.leap [RED]
+  const makeHiddenOut = (s0, s1) => buildPiece({
+    measures: 2, keyCtx: fMaj,
+    harmonies: [
+      { startStep: 0, endStep: 4, chord: chordI },
+      { startStep: 4, endStep: 8, chord: chordV },
+    ],
+    voices: {
+      0: { role: 'sp1', notes: [{ pitch: s0, startStep: 0, durationSteps: 4 }, { pitch: s1, startStep: 4, durationSteps: 4 }] },
+      3: { role: 'cantus', notes: [{ pitch: 41, startStep: 0, durationSteps: 4 }, { pitch: 48, startStep: 4, durationSteps: 4 }] }, // F2 -> C3 (up 5th)
+    },
+  });
+  const rHiddenStep = validatePiece(makeHiddenOut(69, 72)); // A4 -> C5 (leap 3rd -> RED)
+  const rHiddenStepOk = validatePiece(makeHiddenOut(65, 67)); // F4 -> G4 (step up into P5 G4/C3 -> YELLOW!)
+  assert.ok(rHiddenStep.violations.some(v => v.code === 'R44_HIDDEN_OUT' && v.ruleId === 'R44_HIDDEN_OUT.leap' && v.severity === 'red'), 'Outer hidden 8ve with leap in upper voice must be RED');
+  assert.ok(rHiddenStepOk.violations.some(v => v.code === 'R44_HIDDEN_OUT' && v.ruleId === 'R44_HIDDEN_OUT.step' && v.severity === 'yellow'), 'Outer hidden 5th with stepwise upper voice must be YELLOW');
+
+  // 5. R31_REPEAT_RED.voice [YELLOW in >=3v] vs R31_REPEAT_RED.all [RED]
+  const repeat3v = buildPiece({
+    measures: 2, keyCtx: fMaj,
+    harmonies: [
+      { startStep: 0, endStep: 4, chord: chordI },
+      { startStep: 4, endStep: 8, chord: chordIV },
+    ],
+    voices: {
+      0: { role: 'cantus', notes: [{ pitch: 69, startStep: 0, durationSteps: 4 }, { pitch: 70, startStep: 4, durationSteps: 4 }] }, // A4 -> Bb4
+      1: { role: 'sp2',    notes: [{ pitch: 65, startStep: 0, durationSteps: 2 }, { pitch: 65, startStep: 2, durationSteps: 2 }, { pitch: 62, startStep: 4, durationSteps: 4 }] }, // F4 -> F4 (single repeat in 3v -> YELLOW)
+      3: { role: 'sp1',    notes: [{ pitch: 41, startStep: 0, durationSteps: 4 }, { pitch: 46, startStep: 4, durationSteps: 4 }] }, // F2 -> Bb2
+    },
+  });
+  const rRep3v = validatePiece(repeat3v);
+  assert.ok(rRep3v.violations.some(v => v.code === 'R31_REPEAT_RED' && v.ruleId === 'R31_REPEAT_RED.voice' && v.severity === 'yellow' && v.step === 2), 'Single voice note repeat in >=3v must be YELLOW (R31_REPEAT_RED.voice)');
+
+  // 6. R64_SUS_RES.disturbed [RED]: SP4 suspension resolution clashed by another voice's NCT
+  const cMaj = buildKeyContext(0, 'major');
+  const susDisturbed = buildPiece({
+    measures: 3, keyCtx: cMaj,
+    harmonies: [
+      { startStep: 0, endStep: 4, chord: findChord(cMaj, 'I') },
+      { startStep: 4, endStep: 8, chord: findChord(cMaj, 'V') },
+      { startStep: 8, endStep: 12, chord: findChord(cMaj, 'I') },
+    ],
+    voices: {
+      0: { role: 'sp4', notes: [
+        { pitch: 72, startStep: 2, durationSteps: 4 }, // C5 prep -> 4-3 sus over G3!
+        { pitch: 71, startStep: 6, durationSteps: 2 }, // B4 resolution at step 6
+        { pitch: 72, startStep: 8, durationSteps: 4 }, // C5
+      ] },
+      1: { role: 'sp2', notes: [
+        { pitch: 64, startStep: 0, durationSteps: 4 },
+        { pitch: 62, startStep: 4, durationSteps: 2 }, // D4
+        { pitch: 60, startStep: 6, durationSteps: 2 }, // C4 NCT at step 6 clashing M7/m2 with B4 resolution!
+        { pitch: 64, startStep: 8, durationSteps: 4 },
+      ] },
+      3: { role: 'cantus', notes: [
+        { pitch: 48, startStep: 0, durationSteps: 4 },
+        { pitch: 55, startStep: 4, durationSteps: 4 },
+        { pitch: 48, startStep: 8, durationSteps: 4 },
+      ] },
+    },
+  });
+  const rSusDist = validatePiece(susDisturbed);
+  assert.ok(rSusDist.violations.some(v => v.code === 'R64_SUS_RES' && v.ruleId === 'R64_SUS_RES.disturbed' && v.severity === 'red' && v.step === 6), 'Suspension resolution clashed by another voice NCT must be RED (R64_SUS_RES.disturbed)');
+}
+
 console.log('PASS: test-validator.mjs (all positive & negative Artinfuser rule tests passed)');

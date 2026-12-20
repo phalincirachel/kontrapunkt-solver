@@ -789,8 +789,8 @@ function expandEvent(context, state, event, tier, arrivals) {
           if (up < low && (isStrict || activeIds.length === 2 || event.step < barSteps || event.final || !adjacent)) return true;
           const gap = up >= low ? up - low : low - up;
           if (gap === 0 && event.offset === 0 && event.step >= barSteps && !event.final) {
-            const lowTwo = activeIds.length >= 4 && ((id === lowestVoice && oId === secondLowest) || (oId === lowestVoice && id === secondLowest));
-            if (!lowTwo) return true;
+            const isOuterUni = (id === activeIds[0] && oId === lowestVoice) || (oId === activeIds[0] && id === lowestVoice);
+            if (!(activeIds.length >= 3 && adjacent && !isOuterUni)) return true;
           }
           if (activeLt != null && curCt && oCt && mod12(pitch) === activeLt && mod12(oP) === activeLt) return true;
           const oldId = old[id];
@@ -910,41 +910,55 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
       }
       const priorMotion = last.previous ? last.pitch - last.previous.pitch : 0;
       const twoAgoMotion = last.previous?.previous ? last.previous.pitch - last.previous.previous.pitch : 0;
-      // §25 [RED] 6th/8ve leaps must be prepared AND immediately left by opposite motion, then compensated (except SP4)
+      // §25 6th/8ve leaps: immediate opposite motion in upper voices stays RED; Bass 6th/8ve & 10/14-note window are YELLOW!
+      const isBassOpt = id === context.bassId;
       if (role !== 'sp4') {
         if (Math.abs(priorMotion) >= 8 && motion !== 0 && Math.sign(motion) !== -Math.sign(priorMotion)) {
-          if (strict) continue;
-          cost += 2000;
+          if (!isBassOpt && strict) continue;
+          cost += isBassOpt ? 340 : 2000;
         }
         if (distance >= 8 && priorMotion !== 0 && Math.sign(motion) !== -Math.sign(priorMotion)) {
-          if (strict) continue;
-          cost += 2000;
+          if (!isBassOpt && strict) continue;
+          cost += isBassOpt ? 340 : 2000;
         }
         if (Math.abs(twoAgoMotion) >= 8) {
-          if (Math.sign(motion) === Math.sign(twoAgoMotion)) cost += 480;
-          else if (distance <= 2) cost -= 90;
+          if (Math.sign(motion) === Math.sign(twoAgoMotion)) cost += 260;
+          else if (distance <= 2) cost -= 60;
         }
-        if (distance >= 12 && event.measure >= context.measures - 4) {
-          if (strict) continue;
-          cost += 1200;
-        } else if (distance >= 8 && event.measure >= context.measures - 3) {
-          cost += 350;
+        if (!isBassOpt && distance >= 12 && event.measure >= context.measures - 4) {
+          cost += 420;
+        } else if (!isBassOpt && distance >= 8 && event.measure >= context.measures - 3) {
+          cost += 240;
         }
       }
       if (!isCT && distance > 2 && chord.pcsSet.has(mod12(last.pitch))) {
         if (strict) continue;
         cost += 1600;
       }
-      if (distance === 0) cost += last.previous?.pitch === pitch ? 1600 : (role === 'sp1' ? 520 : 100);
+      const isInnerVoice = context.activeIds.length >= 3 && id !== context.activeIds[0] && !isBassOpt;
+      if (distance === 0) {
+        if (last.previous?.pitch === pitch) {
+          if (strict) continue;
+          cost += 2000; // 3x hammering = RED
+        } else if (role === 'sp1') {
+          cost += 320;
+        } else if (context.activeIds.length >= 3) {
+          cost += isInnerVoice ? 130 : 220; // R31_REPEAT_RED.voice = YELLOW in >=3v
+        } else {
+          if (strict) continue;
+          cost += 2000;
+        }
+      }
       else if (distance <= 2) cost -= 8;
-      else if (distance >= 12) cost += 450;
-      else if (distance >= 8) cost += 340;
+      else if (distance >= 12) cost += isBassOpt ? 220 : 380;
+      else if (distance >= 8) cost += isBassOpt ? 160 : 280;
       else cost += 8 + distance * (distance >= 7 ? 8 : 3);
       if (event.offset === 0 && distance >= 3 && role !== 'cantus' && role !== 'melody') {
         const sameRoot = prevHarmony && prevHarmony.chord.rootDeg === harmony.chord.rootDeg;
         const oppPrior = priorMotion !== 0 && Math.sign(priorMotion) !== Math.sign(motion);
         if (!sameRoot && !oppPrior) {
-          cost += (id === context.bassId && harmony.chord.inversion === 0) ? 400 : 550;
+          // Y26_BAR_LEAP.small (3rd/4th or Bass) is GREEN; >=5th in upper voice is YELLOW
+          cost += (!isBassOpt && distance >= 7) ? 280 : 36;
         }
       }
       if (distance >= 3 && Math.abs(priorMotion) >= 3) {
@@ -1135,8 +1149,15 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
   const lowestVoice = activeIds[numActive - 1];
   const secondLowestVoice = activeIds[numActive - 2];
   const isStrict = tier === 'strict';
+  const endStepById = Array(5).fill(step + duration);
+  if (event.fixed?.span) endStepById[melodyId] = event.fixed.span.endStep;
+  for (let idx = 0; idx < companionIds.length; idx++) {
+    const ln = lines[idx];
+    if (ln) endStepById[companionIds[idx]] = ln.endStep;
+  }
   let dissPairCount = 0;
   let hasHarshNctPair = false;
+  let hasSevereClusterPair = false;
   let hasM9OrM2EditableNct = false;
   let bassNctConsWithCt = 0;
   let bassNctDissWithAny = 0;
@@ -1227,6 +1248,7 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
             cost += 420;
             dissPairCount++;
             hasHarshNctPair = true;
+            if (gap === 1 || gap === 13 || semi === 11 || (semi === 6 && hasBass)) hasSevereClusterPair = true;
           } else if (semi === 2 || semi === 10 || (semi === 5 && hasBass)) {
             cost += 240;
             dissPairCount++;
@@ -1240,8 +1262,24 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
         if (!eitherSus) {
           dissPairCount++;
           if (gap <= 2 || gap === 13 || semi === 11 || (semi === 6 && hasBass)) hasHarshNctPair = true;
+          if (gap === 1 || gap === 13 || semi === 11 || (semi === 6 && hasBass)) hasSevereClusterPair = true;
           const nctId = !upperCt ? upper : lower;
-          if (nctId !== melodyId && (gap === 1 || gap === 13)) hasM9OrM2EditableNct = true;
+          const ctId = !upperCt ? lower : upper;
+          const nctEditable = nctId !== melodyId;
+          // §67 [RED] R67_VERT_DISS.harsh_m2: half-note m2/m9, leap into m2, or Bass m9 against CT
+          if (nIds >= 3 && (gap === 1 || gap === 13)) {
+            const overlap = Math.min(endStepById[upper], endStepById[lower]) - step;
+            const nLeapt = onsets[nctId] && old[nctId] != null && Math.abs(pitches[nctId] - old[nctId]) >= 3;
+            const cLeapt = onsets[ctId] && old[ctId] != null && Math.abs(pitches[ctId] - old[ctId]) >= 3;
+            const severeM2M9 = (nctEditable && overlap >= HALF)
+              || (gap === 1 && (nLeapt || cLeapt) && (nctEditable || cLeapt))
+              || (gap === 13 && hasBass && (nctEditable || (ctId === bass && onsets[ctId])));
+            if (severeM2M9) {
+              if (!isBestEffort) return null;
+              cost += 4000;
+            }
+          }
+          if (nctEditable && (gap === 1 || gap === 13)) hasM9OrM2EditableNct = true;
           if (gap === 1) cost += 75;
           else if (gap === 13) cost += 70;
           else if (semi === 1 || semi === 11) cost += (hasBass || isStrongMid) ? 55 : 32;
@@ -1254,12 +1292,13 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
         else if (semi === 2 || semi === 10) cost += 12;
       }
       if (gap === 0 && offset === 0 && step >= barSteps && !final) {
-        const lowTwo = numActive >= 4 && lower === lowestVoice && upper === secondLowestVoice;
-        if (!lowTwo) {
+        const isOuterUni = upper === outerVoice && lower === lowestVoice;
+        const innerAdjOk = numActive >= 3 && adjacent && !isOuterUni;
+        if (!innerAdjOk) {
           if (!isBestEffort) return null;
           cost += 4000;
         }
-        cost += 580;
+        cost += 220;
       }
       if (offset === 0 && state.barOpening?.[upper] != null && state.barOpening?.[lower] != null && (semi === 0 || semi === 7)) {
         const fromUpper = up - state.barOpening[upper];
@@ -1300,8 +1339,14 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
         cost += 4000;
       }
       if (similar && upper === outerVoice && lower === lowestVoice && (semi === 0 || semi === 7)) {
-        if (offset === 0 && !(final && semi === 0 && Math.abs(uMove) <= 2)) cost += 550;
-        else if (offset > 0) cost += 580;
+        if (offset === 0 && !(final && semi === 0 && Math.abs(uMove) <= 2)) {
+          if (Math.abs(uMove) > 2) {
+            if (!isBestEffort) return null; // R44_HIDDEN_OUT.leap [RED]
+            cost += 4000;
+          } else {
+            cost += 180; // R44_HIDDEN_OUT.step [YELLOW]
+          }
+        } else if (offset > 0) cost += 240;
       }
       if (similar && (upper !== outerVoice || lower !== lowestVoice) && (semi === 0 || semi === 7)
         && ((Math.abs(uMove) >= 3 && Math.abs(lMove) >= 3) || (Math.abs(uMove) >= 3 && offset === 0))) {
@@ -1316,6 +1361,10 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
     }
   }
   if (nonSusNctCount >= 2 && editableNonSusNctCount >= 1) {
+    if (nIds >= 3 && hasSevereClusterPair) {
+      if (!isBestEffort) return null; // R67_VERT_DISS.cluster [RED]
+      cost += 4000;
+    }
     const isBeat3 = qPerBar === 4 && offset === HALF;
     if (hasHarshNctPair || dissPairCount >= 3 || (isBeat3 && dissPairCount >= 2)) cost += 75;
     else cost += 25 + (dissPairCount >= 2 ? 55 : 0);
@@ -1323,7 +1372,10 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
   if (bassIsEditableNct && nIds >= 3) {
     const bassLine = lines[companionIds.indexOf(bass)];
     const bassHalfNote = bassLine && (bassLine.endStep - bassLine.startStep) >= HALF;
-    if ((ctCount >= 2 && bassNctConsWithCt === 0) || bassNctHarsh || (bassHalfNote && bassNctDissWithAny >= 2)) {
+    if ((ctCount >= 2 && bassNctConsWithCt === 0) || (bassHalfNote && bassNctHarsh)) {
+      if (!isBestEffort) return null; // R67_VERT_DISS.bass_nct [RED]
+      cost += 4000;
+    } else if (bassNctHarsh || (bassHalfNote && bassNctDissWithAny >= 2)) {
       cost += 75; // Y67_NCT_CLASH.bass
     }
   }
@@ -1332,10 +1384,10 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
   }
   const disbalance = hasRegisterDisbalance(activeIds, pitches, ranges) ? state.disbalance + duration : 0;
   if (disbalance > 6 * QUARTER) {
-    if (!isBestEffort) return null;
-    cost += 2500;
+    cost += 120; // R11_DISBAL_RED is now YELLOW (never hard-reject!)
+  } else if (disbalance >= barSteps) {
+    cost += 18 * duration;
   }
-  if (disbalance >= barSteps) cost += 45 * duration;
   if (event.fixed?.isOnset && event.fixed.span.durationSteps <= QUARTER && !final) {
     let movingHits = 0;
     for (let k = 0; k < nIds; k++) {

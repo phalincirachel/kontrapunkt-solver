@@ -162,7 +162,7 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
     if (candidate.rank[7] <= baseline.rank[7]) {
       if (!best || compare(candidate,best)<0) best=candidate;
     } else if (baseline.reference.redCount === 0
-      && candidate.reference.greenCost <= baseline.reference.greenCost) {
+      && candidate.reference.greenCost <= Math.max(baseline.reference.greenCost, 60)) {
       if (!alternateBest || compare(candidate,alternateBest)<0) alternateBest=candidate;
     }
   }

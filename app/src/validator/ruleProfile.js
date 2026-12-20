@@ -1,4 +1,4 @@
-import { ARTINFUSER_RULES } from './validator.js';
+import { ARTINFUSER_RULES, SUBRULE_OVERRIDES } from './validator.js';
 
 // A subrule may share the legacy diagnostic code without sharing the user's weight.
 const variants = {
@@ -33,8 +33,47 @@ const variants = {
   ],
   R25_LEAP_RED: [
     ['span','25','Dissonanter oder zu weiter Rahmen zweier Sprünge','Dissonant or excessive span of two leaps'],
-    ['preparation','25','Vorbereitung der Sexte oder Oktave','Preparation of a sixth or octave'],
-    ['resolution','25','Ausgleich der Sexte oder Oktave','Compensation of a sixth or octave'],
+    ['preparation','25','Vorbereitung der Sexte oder Oktave (Oberstimmen)','Preparation of a sixth or octave (upper voices)'],
+    ['resolution','25','Unmittelbare Gegenrichtung nach Sexte oder Oktave (Oberstimmen)','Immediate opposite motion after a sixth or octave (upper voices)'],
+    ['compensation','25','Schrittweiser Ausgleich oder Bass-Sext-/Oktavsprung','Stepwise compensation window or bass sixth/octave leap'],
+  ],
+  R28_TRITONE: [
+    ['outer','28','Unaufgelöster melodischer Tritonusrahmen (Außenstimmen / 2-st.)','Unresolved melodic tritone outline (outer voices / 2v)'],
+    ['inner','28','Unaufgelöster melodischer Tritonusrahmen (Innenstimmen)','Unresolved melodic tritone outline (inner voices)'],
+  ],
+  R31_REPEAT_RED: [
+    ['all','31','Gleichzeitige Tonwiederholung aller Stimmen oder 3× derselbe Ton','Simultaneous pitch repeat in all voices or 3× hammering'],
+    ['voice','31','Einzelne Tonwiederholung im mehrstimmigen Satz','Single pitch repeat in 3+ voice texture'],
+  ],
+  R43_BATTUTA: [
+    ['outer','43','Nachschlagende Quinten/Oktaven der Außenstimmen (≤ 2 Viertel)','Close after-beat fifths/octaves in outer voices (≤ 2 quarters)'],
+    ['inner','43','Nachschlagende Quinten/Oktaven in Innenstimmen oder Gegenbewegung','After-beat fifths/octaves in inner voices or contrary motion'],
+  ],
+  R44_HIDDEN_OUT: [
+    ['leap','44','Verdeckte Quinte/Oktave der Außenstimmen mit Sprung im Sopran','Hidden fifth/octave between outer voices with upper-voice leap'],
+    ['step','44','Verdeckte Quinte/Oktave der Außenstimmen mit Schritt im Sopran','Hidden fifth/octave between outer voices with upper-voice step'],
+  ],
+  R67_VERT_DISS: [
+    ['chord','67','Unzulässige vertikale Dissonanz zweier Akkordtöne / NCTs ohne Gegenbewegung','Prohibited vertical dissonance between chord tones or non-contrary NCTs'],
+    ['harsh_m2','67','Scharfe unvorbereitete kleine Sekunde (Halbe / Sprung) oder Bass-None','Harsh unprepared minor second (half note / leap) or bass minor ninth'],
+    ['bass_nct','67','Scharfer halber Bass-NCT (M7/m9/m2) oder unverankerter Bass-NCT','Harsh half-note bass NCT (M7/m9/m2) or unanchored bass NCT'],
+    ['cluster','67','Gleichzeitige harmoniefremde Töne mit harter Reibung (m2/M7/m9/Bass-TT)','Simultaneous non-chord tones creating harsh clash (m2/M7/m9/bass TT)'],
+  ],
+  R68_DNT_UNISON: [
+    ['duet','68','Doppelwechselnote mündet im 2-stimmigen Satz in Einklang','Double neighbor resolves to unison in 2 voices'],
+    ['multi','68','Doppelwechselnote mündet im mehrstimmigen Satz in Einklang','Double neighbor resolves to unison in 3+ voices'],
+  ],
+  Y26_BAR_LEAP: [
+    ['large','26','Unvorbereiteter großer Sprung (≥ Quinte) über den Taktstrich','Unprepared large leap (≥ 5th) across the barline'],
+    ['small','26','Unvorbereiteter kleiner Sprung (Terz/Quarte oder Bass) über den Taktstrich','Unprepared small leap (3rd/4th or bass) across the barline'],
+  ],
+  Y57_MOD_CAD: [
+    ['mod','57A','Modulierende Folge IV → bVII in Melodisch Moll','Modulating IV → bVII progression in melodic minor'],
+    ['cadence','57','Vorzeitige Binnenkadenz V → I mit Oktave der Außenstimmen','Interior V → I cadence with outer-voice octave'],
+  ],
+  Y59_HARM_RHYTHM: [
+    ['repeat','59','Gleicher Akkord über den Taktstrich wiederholt (CF)','Same chord repeated across barline (CF)'],
+    ['soft','59','Gleiche Harmonie bei Vorgabemelodie oder Umkehrungswechsel','Repeated harmony with fixed melody or inversion change'],
   ],
   Y25_LEAPS: [
     ['density','25','Zu viele Sprünge in zehn oder fünfzehn Tönen','Leap density in ten or fifteen notes'],
@@ -68,8 +107,11 @@ const variants = {
 };
 
 export const PROFILE_RULES = Object.freeze(Object.entries(ARTINFUSER_RULES).flatMap(([code,def])=>
-  variants[code]?.map(([key,sec,title,en])=>({...def,code,id:code+'.'+key,sec:'§'+sec,title,en}))
-    ?? [{...def,code,id:code}]));
+  variants[code]?.map(([key,sec,title,en])=>{
+    const id = code + '.' + key;
+    const sub = SUBRULE_OVERRIDES[id];
+    return {...def, ...(sub ? {severity: sub.severity, cost: sub.cost} : {}), code, id, sec:'§'+sec, title, en};
+  }) ?? [{...def,code,id:code}]));
 const index = new Map(PROFILE_RULES.map(rule=>[rule.id,rule]));
 export function profileRule(issue) {
   return index.get(issue.ruleId || issue.code) || PROFILE_RULES.find(r=>r.code===issue.code);
@@ -79,7 +121,20 @@ export function normalizeProfile(raw) {
   const profile = {};
   // Preserve settings exported before the upper-voice climax correction.
   const settings = {...raw};
-  for (const [legacy,updated] of [['Y32_MELODY.climax','G32_CLIMAX.top'],['G32_CLIMAX','G32_CLIMAX.other'],['Y26_BASS_ENTRY','G26_OPEN_LEAP']]) {
+  for (const [legacy,updated] of [
+    ['Y32_MELODY.climax','G32_CLIMAX.top'],
+    ['G32_CLIMAX','G32_CLIMAX.other'],
+    ['Y26_BASS_ENTRY','G26_OPEN_LEAP'],
+    ['R31_REPEAT_RED','R31_REPEAT_RED.all'],
+    ['R43_BATTUTA','R43_BATTUTA.outer'],
+    ['R44_HIDDEN_OUT','R44_HIDDEN_OUT.leap'],
+    ['R28_TRITONE','R28_TRITONE.outer'],
+    ['R67_VERT_DISS','R67_VERT_DISS.chord'],
+    ['R68_DNT_UNISON','R68_DNT_UNISON.duet'],
+    ['Y26_BAR_LEAP','Y26_BAR_LEAP.large'],
+    ['Y57_MOD_CAD','Y57_MOD_CAD.mod'],
+    ['Y59_HARM_RHYTHM','Y59_HARM_RHYTHM.repeat'],
+  ]) {
     if (Object.hasOwn(settings,legacy)) {
       if (!Object.hasOwn(settings,updated)) settings[updated]=settings[legacy];
       delete settings[legacy];

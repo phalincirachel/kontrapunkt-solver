@@ -1249,25 +1249,25 @@ function checkFigureAgainstFixedVoices({
           }
         }
 
-        // §44 Hidden 5th/8ve between outer voices crossing barline into beat 1
+        // §44 Hidden 5th/8ve between outer voices crossing barline into beat 1 (RED only when upper leaps; step is YELLOW!)
         if (k === qPerBar && isOuterPair && chord !== nextChord && dV !== 0 && dF !== 0 && Math.sign(dV) === Math.sign(dF) && (curP5 || curP8) && curV !== curF) {
           const upperStep = (vId === topVoiceId ? Math.abs(dV) : Math.abs(dF)) <= 2;
-          if (!(isNextLast && curP8 && upperStep)) return false;
+          if (!upperStep) return false;
         }
-        // §43 Separated 5ths/8ves: check ALL recent P5/P8 intervals ending within < 1 measure!
-        if (k === qPerBar && curP5) {
+        // §43 Separated 5ths/8ves: hard-reject only outer/2v similar-motion Beat-1 with gap <= 2 quarters!
+        if (k === qPerBar && (isOuterPair || numVoices === 2) && curP5) {
           for (const e of recentP5) {
-            if ((qPerBar - e.endK) < qPerBar && (curV !== e.v || curF !== e.f)) {
+            if ((qPerBar - e.endK) <= 2 && (curV !== e.v || curF !== e.f)) {
               const netContra = Math.sign(curV - e.v) === -Math.sign(curF - e.f) && curV !== e.v;
-              if (!(isNextLast && netContra)) return false;
+              if (!netContra) return false;
             }
           }
         }
-        if (k === qPerBar && curP8) {
+        if (k === qPerBar && (isOuterPair || numVoices === 2) && curP8) {
           for (const e of recentP8) {
-            if ((qPerBar - e.endK) < qPerBar && (curV !== e.v || curF !== e.f)) {
+            if ((qPerBar - e.endK) <= 2 && (curV !== e.v || curF !== e.f)) {
               const netContra = Math.sign(curV - e.v) === -Math.sign(curF - e.f) && curV !== e.v;
-              if (!(isNextLast && netContra)) return false;
+              if (!netContra) return false;
             }
           }
         }
@@ -1373,11 +1373,11 @@ function checkAndScoreCrossBarHistory(
     if (iv1.genericInterval >= 6 && iv2.genericInterval >= 6) {
       cost += 580; // §28D
     }
-    // §25 Check 5th leap across barline without immediate opposite motion
+    // §25 Check 5th leap across barline without immediate opposite motion (Y25_LEAPS.fifth is GREEN)
     if (iv1.genericInterval === 5 && Math.sign(iv2.semiSigned) !== -Math.sign(iv1.semiSigned)) {
       const oppBef = i > 0 && Math.sign(p0 - fullCheck[i - 1]) === -Math.sign(iv1.semiSigned);
       const oppAfter1 = (i + 3 < fullCheck.length) && Math.sign(fullCheck[i + 3] - p2) === -Math.sign(iv1.semiSigned);
-      if (!(oppBef && oppAfter1)) cost += 585;
+      if (!(oppBef && oppAfter1)) cost += 38;
     }
     // Reward cross-barline opposite stepwise compensation after a leap!
     if (iv1.genericInterval >= 4 && iv2.genericInterval === 2 && Math.sign(iv2.semiSigned) === -Math.sign(iv1.semiSigned)) {
@@ -1503,7 +1503,7 @@ function checkAndScoreCrossBarHistory(
             if (!isBestEffort) return { ok: false }; // Never allow RED uncompensated 6th/8ve leap!
             cost += 10000;
           } else {
-            cost += 585; // Y25_LEAPS for uncompensated 5th
+            cost += 38; // Y25_LEAPS.fifth (GREEN)
           }
         }
       }
@@ -1653,7 +1653,7 @@ function checkAndScoreCrossBarHistory(
     const counts = new Map();
     for (const p of tail9) counts.set(p, (counts.get(p) || 0) + 1);
     for (const c of counts.values()) {
-      if (c >= 5) { cost += 585; break; }
+      if (c >= 5) { cost += 40; break; } // Y32_MELODY.frequency (GREEN)
       if (c === 4) cost += 55;
     }
   }
@@ -1664,12 +1664,12 @@ function checkAndScoreCrossBarHistory(
     for (let i = Math.max(0, prevHist.length - 5); i + 6 <= nonFin.length; i++) {
       let tc = 0;
       for (let k = i; k < i + 6; k++) if (mod12(nonFin[k]) === keyCtx.root) tc++;
-      if (tc >= 3) { cost += 585; break; }
+      if (tc >= 3) { cost += 40; break; } // Y32_MELODY.tonic (GREEN)
     }
     for (let i = Math.max(0, prevHist.length - 11); i + 12 <= nonFin.length; i++) {
       let tc = 0;
       for (let k = i; k < i + 12; k++) if (mod12(nonFin[k]) === keyCtx.root) tc++;
-      if (tc >= 4) { cost += 585; break; }
+      if (tc >= 4) { cost += 40; break; } // Y32_MELODY.tonic (GREEN)
     }
   }
 
@@ -1866,16 +1866,16 @@ function checkAndScoreMeasureCoupling({
       if (k < qPerBar) {
         if (hasLow && hasHigh) {
           disbalRun++;
-          if (disbalRun > 6 && rejectOrPen(10000)) return null;
-          if (disbalRun === qPerBar) cost += 590;
-          else if (disbalRun === 1) cost += 120;
+          if (disbalRun > 6) cost += 580; // R11_DISBAL_RED is YELLOW
+          else if (disbalRun === qPerBar) cost += 48; // Y11_DISBAL is GREEN
+          else if (disbalRun === 1) cost += 24;
         } else {
           disbalRun = 0;
         }
       } else if (hasLow && hasHigh) {
         const finalAdd = isNextLast ? qPerBar : 1;
-        if (disbalRun + finalAdd > 6 && rejectOrPen(10000)) return null;
-        cost += (disbalRun + finalAdd >= qPerBar) ? 450 : 120;
+        if (disbalRun + finalAdd > 6) cost += 580;
+        else cost += (disbalRun + finalAdd >= qPerBar) ? 48 : 24;
       }
     }
 
@@ -1918,7 +1918,7 @@ function checkAndScoreMeasureCoupling({
       }
     }
 
-    // Strong Beat-3 harmonic clarity & §67 Musical Counterpoint (Y67_NCT_CLASH alignment)
+    // Strong Beat-3 harmonic clarity & §67 Musical Counterpoint (Part A RED + Y67 YELLOW alignment)
     if (k < qPerBar && sounding.length >= 3) {
       const nonSusNcts = [];
       let ctCount = 0;
@@ -1928,7 +1928,8 @@ function checkAndScoreMeasureCoupling({
       }
       if (nonSusNcts.length >= 2) {
         let dissPairs = 0;
-        let hasHarsh = false;
+        let hasSevere = false;
+        let hasModHarsh = false;
         for (const a of nonSusNcts) {
           for (const b of sounding) {
             if (b === a) continue;
@@ -1938,11 +1939,13 @@ function checkAndScoreMeasureCoupling({
             const isB = Math.min(pitchAt[k][a], pitchAt[k][b]) === bassPitch;
             if (sm === 1 || sm === 2 || sm === 6 || sm === 10 || sm === 11 || (sm === 5 && isB)) {
               dissPairs++;
-              if (raw <= 2 || raw === 13 || sm === 11 || (sm === 6 && isB)) hasHarsh = true;
+              if (raw === 1 || raw === 13 || sm === 11 || (sm === 6 && isB)) hasSevere = true;
+              else if (raw === 2) hasModHarsh = true;
             }
           }
         }
-        if (hasHarsh || dissPairs >= 3 || (k === 2 && qPerBar === 4 && dissPairs >= 2)) cost += 585;
+        if (hasSevere && rejectOrPen(10000)) return null; // R67_VERT_DISS.cluster [RED]
+        if (hasModHarsh || dissPairs >= 3 || (k === 2 && qPerBar === 4 && dissPairs >= 2)) cost += 585;
       }
       if (nonSusNcts.includes(lowestV)) {
         let consWithCt = 0;
@@ -1961,19 +1964,31 @@ function checkAndScoreMeasureCoupling({
           }
         }
         const bassHalfNote = voiceRoles[lowestV] === 'sp2' && qPerBar === 4;
-        if ((ctCount >= 2 && consWithCt === 0) || harshBass || (bassHalfNote && dissWithAny >= 2)) {
+        if (((ctCount >= 2 && consWithCt === 0) || (bassHalfNote && harshBass)) && rejectOrPen(10000)) return null; // R67_VERT_DISS.bass_nct [RED]
+        if (harshBass || (bassHalfNote && dissWithAny >= 2)) {
           cost += 585; // Y67_NCT_CLASH.bass
         }
       }
       if (nonSusNcts.length > 0 && ctCount > 0) {
         let hasM9OrM2 = false;
         for (const a of nonSusNcts) {
+          const aDurHalf = voiceRoles[a] === 'sp2' && qPerBar === 4;
+          const aPrev = k > 0 ? pitchAt[k - 1][a] : state.prevStepPitches?.[a] ?? null;
+          const aLeapt = onsetAt[k][a] && aPrev != null && Math.abs(pitchAt[k][a] - aPrev) >= 3;
           for (const b of sounding) {
             if (b === a || !chordToneAt[k][b]) continue;
             const raw = Math.abs(pitchAt[k][a] - pitchAt[k][b]);
-            if (raw === 13 || raw === 1) { hasM9OrM2 = true; break; }
+            if (raw !== 13 && raw !== 1) continue;
+            const bDurHalf = (voiceRoles[b] === 'cantus' || voiceRoles[b] === 'sp1' || voiceRoles[b] === 'sp4' || (voiceRoles[b] === 'sp2' && qPerBar === 4));
+            const bPrev = k > 0 ? pitchAt[k - 1][b] : state.prevStepPitches?.[b] ?? null;
+            const bLeapt = onsetAt[k][b] && bPrev != null && Math.abs(pitchAt[k][b] - bPrev) >= 3;
+            const loAB = Math.min(pitchAt[k][a], pitchAt[k][b]);
+            const severeM2M9 = (aDurHalf && bDurHalf && (k % 2 === 0))
+              || (raw === 1 && (aLeapt || bLeapt))
+              || (raw === 13 && loAB === bassPitch);
+            if (severeM2M9 && rejectOrPen(10000)) return null; // R67_VERT_DISS.harsh_m2 [RED]
+            hasM9OrM2 = true;
           }
-          if (hasM9OrM2) break;
         }
         if (hasM9OrM2) cost += 585; // Y67_NCT_CLASH.harsh
       }
@@ -2037,11 +2052,12 @@ function checkAndScoreMeasureCoupling({
 
         if (pU === pL) {
           if (isBeat1 && !(isFirstBar && k === 0) && !(isNextLast && k === qPerBar)) {
-            const isLow2In4v = allowSoftFallback && numVoices >= 4 && i === activeVoiceIds.length - 2 && j === activeVoiceIds.length - 1;
-            if (!isLow2In4v) {
+            const isOuterUni = i === 0 && j === activeVoiceIds.length - 1;
+            const innerAdjUniOk = numVoices >= 3 && isAdj && !isOuterUni;
+            if (!innerAdjUniOk) {
               if (rejectOrPen(10000)) return null;
             } else {
-              cost += 590; // Y53_UNISON_4V
+              cost += 540; // Y53_UNISON_4V
             }
           }
           // §53B Oblique motion into unison from a minor 2nd (RED) or major 2nd (YELLOW) on ANY beat k > 0 (including Beat 1 k === qPerBar!)
@@ -2293,7 +2309,13 @@ function checkAndScoreMeasureCoupling({
                 const diffChord = k === qPerBar && chord !== nextChord;
                 if (diffChord) {
                   const allowedFinal8ve = k === qPerBar && isNextLast && currP8 && Math.abs(dU) <= 2;
-                  if (!allowedFinal8ve && rejectOrPen(10000)) return null;
+                  if (!allowedFinal8ve) {
+                    if (Math.abs(dU) > 2) {
+                      if (rejectOrPen(10000)) return null; // R44_HIDDEN_OUT.leap [RED]
+                    } else {
+                      cost += 540; // R44_HIDDEN_OUT.step [YELLOW]
+                    }
+                  }
                 }
               } else if (Math.abs(dU) > 2 && Math.abs(dL) > 2) {
                 const hasCommonPrev = chord.pcsSet.has(mod12(currU)) || chord.pcsSet.has(mod12(currL));
@@ -2313,7 +2335,12 @@ function checkAndScoreMeasureCoupling({
                 if ((s - e.end) < qPerBar && (currU !== e.u || currL !== e.l)) {
                   const netContrary = Math.sign(currU - e.u) === -Math.sign(currL - e.l) && currU !== e.u;
                   if (k === qPerBar) {
-                    if (!(isNextLast && netContrary) && rejectOrPen(10000)) return false;
+                    const isHardBat = (isOuter || numVoices === 2) && !netContrary && (s - e.end) <= 2;
+                    if (!(isNextLast && netContrary)) {
+                      if (isHardBat && rejectOrPen(10000)) return false;
+                      cost += 540; // R43_BATTUTA.inner [YELLOW]
+                      break;
+                    }
                   } else {
                     const excA = netContrary && !(onsetAt[k][uId] && onsetAt[k][lId]);
                     const excC = (s % qPerBar) !== (e.start % qPerBar);

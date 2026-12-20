@@ -26,8 +26,9 @@ function describe(piece,reference,profile) {
 // Never accept a lateral move or exchange a yellow for a harsher overlap.
 function improves(a,b) {
   const x=a.validation,y=b.validation;
+  const allowHalfBars=a.piece.harmonicRhythm==='half-bars';
   if (x.redCount>y.redCount || x.redCost>y.redCost ||
-      (x.styleExceptions?.length??0)>(y.styleExceptions?.length??0) ||
+      (!allowHalfBars && (x.styleExceptions?.length??0)>(y.styleExceptions?.length??0)) ||
       x.yellowCount>y.yellowCount || x.yellowCost>y.yellowCost ||
       a.clashes>b.clashes || a.texture.length>b.texture.length) return false;
   if (x.redCount<y.redCount || x.redCost<y.redCost) return true;

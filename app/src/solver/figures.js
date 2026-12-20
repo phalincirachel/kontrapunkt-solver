@@ -377,6 +377,10 @@ function generateSp2Figures({
     }
 
     let cost = pitchRegisterCost(vId, p2, false, vocalRanges) + (unsteppedBass5th ? (mod12(pNext) === chord.rootPc ? 28 : 52) : 0) + sp2FifthPen;
+    if (!p2IsChord && pStart === pNext) {
+      // Y66_HALF_NEIGHBOR: strict counterpoint avoids half-note neighbor tones in SP2 (kept soft so strict/expanded stay feasible)
+      cost += 585;
+    }
     const d1 = Math.abs(p2 - pStart);
     const d2 = Math.abs(pNext - p2);
     // Singing SP2 contour: favor stepwise passing runs, discourage 6th/8ve leaps and static neighbor loops

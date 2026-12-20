@@ -78,7 +78,33 @@ export function computeMusicalityPenalty(piece, validation) {
     }
 
     if (ch.quality === 'dim' && !isPenult && ch.rootDeg !== 1) pen += 68;
-    if (ch.rootDeg === 2 && ch.inversion === 1 && !keyCtx.isMinor && !isPhrygian) pen += 34;
+    if (ch.rootDeg === 2 && !keyCtx.isMinor && !isPhrygian) {
+      if (hasFixedMelody) {
+        pen += ch.inversion === 1 ? 250 : 210;
+      } else if (ch.inversion === 1) {
+        pen += 34;
+      }
+    }
+    if (hasFixedMelody && !isLast) {
+      if (ch.rootDeg === 0 || ch.rootDeg === 3 || ch.rootDeg === 4) {
+        pen += ch.inversion === 0 ? -30 : -4;
+      } else if (ch.rootDeg === 5 || (ch.rootDeg === 1 && ch.inversion === 1)) {
+        pen -= 8;
+      }
+      if (i === 0) {
+        const melId = activeVoiceIds.find(id => voices[id].role === 'melody');
+        const melStart = melId != null ? voices[melId].atStep[0] : null;
+        const tonicChord = keyCtx.chords.find(c => c.rootDeg === 0 && c.inversion === 0 && !c.isMusicaFicta);
+        const tonicFits = tonicChord && (!melStart || tonicChord.pcsSet.has(mod12(melStart.pitch)));
+        if (tonicFits && (ch.rootDeg !== 0 || ch.inversion !== 0)) pen += 420;
+      }
+      // Penalize gratuitous mid-bar splits over a sustained melody note
+      if (harmonies[i].startStep % barSteps !== 0 && !isPenult) {
+        const melId = activeVoiceIds.find(id => voices[id].role === 'melody');
+        const melAtSplit = melId != null ? voices[melId].atStep[harmonies[i].startStep] : null;
+        if (melAtSplit && !melAtSplit.isOnset) pen += 180;
+      }
+    }
     if (ch.rootDeg === 6 && !isPenult) {
       pen += (isModalB7 && ch.quality === 'major') ? -6 : 32;
     }
@@ -115,19 +141,57 @@ export function computeMusicalityPenalty(piece, validation) {
         else if (degMove === 5) pen -= 8;  // down a 3rd
         else if (isModalB7 && prev.rootDeg === 0 && ch.rootDeg === 6) pen -= 6; // modal I -> bVII
         else if (prev.rootDeg === 4 && ch.rootDeg === 3) pen += (keyCtx.isAncient ? 10 : 38); // V -> IV
+        if (prev.quality === 'dim' && ch.rootDeg !== 0 && ch.rootDeg !== 5) {
+          pen += hasFixedMelody ? 140 : 45; // vii°6 wants to resolve to I (or vi), not wander to ii/IV!
+        }
 
-        // Ping-pong oscillation `H_{i-2} === H_i`
+        // Ping-pong oscillation `H_{i-2} === H_i` (idiomatic for I-V-I / I-IV-I in fixed-melody harmonizations!)
         if (i >= 2 && !isLast && harmonies[i - 2].chord?.rootDeg === ch.rootDeg && prev.rootDeg !== ch.rootDeg) {
-          pen += 75;
+          const isPrimaryOsc = hasFixedMelody
+            && (ch.rootDeg === 0 || prev.rootDeg === 0)
+            && (ch.rootDeg === 0 || ch.rootDeg === 3 || ch.rootDeg === 4 || ch.rootDeg === 5)
+            && (prev.rootDeg === 0 || prev.rootDeg === 3 || prev.rootDeg === 4 || prev.rootDeg === 5);
+          if (!isPrimaryOsc) pen += 75;
         }
       }
     }
   }
-  // Bass 1st-inversion corridor (ideal ~18-48% for rooted yet lyrical Bass lines)
+  // Bass 1st-inversion corridor (ideal ~18-48% for CF; grounded <=35% for chorale/fixed melodies)
   if (measures >= 6 && interiorHarmonyCount >= 4) {
     const inv1Ratio = interiorFirstInvCount / interiorHarmonyCount;
-    if (inv1Ratio === 0) pen += 28;
-    else if (inv1Ratio > 0.48) pen += Math.round((inv1Ratio - 0.48) * 140);
+    if (hasFixedMelody) {
+      if (inv1Ratio > 0.35) pen += Math.round((inv1Ratio - 0.35) * 260);
+    } else {
+      if (inv1Ratio === 0) pen += 28;
+      else if (inv1Ratio > 0.48) pen += Math.round((inv1Ratio - 0.48) * 140);
+    }
+  }
+  // Fixed-melody chord completeness across all harmonies (root/3rd/5th clarity, including first & last bars)
+  if (hasFixedMelody && activeVoiceIds.length >= 3 && harmonies.length >= 2) {
+    for (let hIdx = 0; hIdx < harmonies.length; hIdx++) {
+      const h = harmonies[hIdx];
+      if (!h?.chord) continue;
+      let ctMask = 0;
+      let soundingCount = 0;
+      for (const vId of activeVoiceIds) {
+        const st = voices[vId].atStep[h.startStep];
+        if (!st) continue;
+        soundingCount++;
+        const info = validation?.nctMap?.get(vId)?.[st.noteIndex];
+        if (isChordToneAtStep(info, h.startStep)) ctMask |= 1 << mod12(st.pitch);
+        else if (info?.type === 'suspension' && info.resPitch != null) ctMask |= 1 << mod12(info.resPitch);
+      }
+      if (soundingCount >= 3) {
+        const hasRoot = (ctMask & (1 << h.chord.rootPc)) !== 0;
+        const hasThird = (ctMask & (1 << h.chord.thirdPc)) !== 0;
+        const hasFifth = (ctMask & (1 << h.chord.fifthPc)) !== 0;
+        const isEdge = hIdx === 0 || hIdx === harmonies.length - 1;
+        const allowOpenFinal = hIdx === harmonies.length - 1 && keyCtx.isAncient;
+        if (!hasRoot) pen += h.chord.inversion === 1 ? 360 : 240;
+        if (!hasThird && !allowOpenFinal) pen += isEdge ? 320 : 180;
+        if (!hasFifth && !h.chord.isSeventh && soundingCount >= 4) pen += 140;
+      }
+    }
   }
 
   // 2. Melodic singing quality per non-CF voice
@@ -163,18 +227,35 @@ export function computeMusicalityPenalty(piece, validation) {
       const info = ncts[i];
       if (info?.type === 'cambiata' && info.role === 'n1') cambiataCount++;
       if (info?.type === 'dnt' && info.role === 'n1') {
-        dntCount++;
-        // §68 GRAY: DNT sounds better with stepwise approach into n1 and stepwise departure after n4
-        if (i > 0) {
-          const inD = notes[i].pitch - notes[i - 1].pitch;
-          if (Math.abs(inD) >= 1 && Math.abs(inD) <= 2) {
-            pen -= 6;
-            if (i + 1 < notes.length && Math.sign(inD) === Math.sign(notes[i + 1].pitch - notes[i].pitch)) pen -= 4;
+        let harshDnt = false;
+        for (const dIdx of [i, i + 1]) {
+          const dn = notes[dIdx];
+          if (!dn) continue;
+          for (const oId of activeVoiceIds) {
+            if (oId === vId) continue;
+            const ost = voices[oId].atStep[dn.startStep];
+            if (!ost) continue;
+            const oInfo = validation?.nctMap?.get(oId)?.[ost.noteIndex];
+            if (!isChordToneAtStep(oInfo, dn.startStep)) continue;
+            const rawD = Math.abs(dn.pitch - ost.pitch);
+            if (rawD === 1 || rawD === 13 || mod12(rawD) === 11) { harshDnt = true; break; }
           }
+          if (harshDnt) break;
         }
-        if (i + 4 < notes.length) {
-          const outD = notes[i + 4].pitch - notes[i + 3].pitch;
-          if (Math.abs(outD) >= 1 && Math.abs(outD) <= 2) pen -= 6;
+        if (!harshDnt) {
+          dntCount++;
+          // §68 GRAY: DNT sounds better with stepwise approach into n1 and stepwise departure after n4
+          if (i > 0) {
+            const inD = notes[i].pitch - notes[i - 1].pitch;
+            if (Math.abs(inD) >= 1 && Math.abs(inD) <= 2) {
+              pen -= 6;
+              if (i + 1 < notes.length && Math.sign(inD) === Math.sign(notes[i + 1].pitch - notes[i].pitch)) pen -= 4;
+            }
+          }
+          if (i + 4 < notes.length) {
+            const outD = notes[i + 4].pitch - notes[i + 3].pitch;
+            if (Math.abs(outD) >= 1 && Math.abs(outD) <= 2) pen -= 6;
+          }
         }
       }
 
@@ -570,19 +651,24 @@ export function computeMusicalityPenalty(piece, validation) {
       }
     }
 
-    // 3b. Strong Beat-3 harmonic clarity (avoid 2+ simultaneous NCTs on Beat 3!)
+    // 3b. Strong Beat-3 harmonic clarity (avoid 2+ simultaneous NCTs on Beat 3, incl. fixed melody!)
     if (beat === 2 && !isLastBar) {
       let beat3Ncts = 0;
+      let beat3EditableNcts = 0;
       for (const vId of activeVoiceIds) {
         const st = voices[vId].atStep[s];
-        if (!st || voices[vId].role === 'cantus' || voices[vId].role === 'melody') continue;
+        if (!st || voices[vId].role === 'cantus') continue;
+        if (!hasFixedMelody && voices[vId].role === 'melody') continue;
         const info = validation?.nctMap?.get(vId)?.[st.noteIndex];
-        if (info && !isChordToneAtStep(info, s)) beat3Ncts++;
+        if (info && !isChordToneAtStep(info, s)) {
+          beat3Ncts++;
+          if (voices[vId].role !== 'melody') beat3EditableNcts++;
+        }
       }
-      if (beat3Ncts >= 2) pen += 210;
+      if (beat3Ncts >= 2 && beat3EditableNcts >= 1) pen += hasFixedMelody ? 280 : 210;
     }
 
-    // 3c. Pairwise dissonance beauty: harsh minor 2nds (1 semitone), clashing simultaneous NCTs, beat-3 bass dissonances, upbeat unisons
+    // 3c. Pairwise dissonance beauty: harsh minor 2nds/9ths, M7, clashing simultaneous NCTs, bass dissonances, hollow Beat-3 triads
     const sounding = [];
     for (const vId of activeVoiceIds) {
       const st = voices[vId].atStep[s];
@@ -590,7 +676,30 @@ export function computeMusicalityPenalty(piece, validation) {
     }
     if (sounding.length >= 2) {
       let lowest = sounding[0];
-      for (const x of sounding) if (x.st.pitch < lowest.st.pitch) lowest = x;
+      let nonSusNctCount = 0;
+      let activeSusCount = 0;
+      let dissPairCount = 0;
+      for (const x of sounding) {
+        if (x.st.pitch < lowest.st.pitch) lowest = x;
+        if (x.info && !isChordToneAtStep(x.info, s)) {
+          if (x.info.type === 'suspension' && x.info.isDissonantSuspension && s >= x.info.susStep) activeSusCount++;
+          else nonSusNctCount++;
+        }
+      }
+      if (hasFixedMelody && nonSusNctCount >= 3 && sounding.some(x => x.st.isOnset)) {
+        pen += 420;
+      }
+      // Double dissonant suspension obscures chord identity (e.g. rootless 9th chord)
+      if (activeSusCount >= 2 && sounding.some(x => x.st.isOnset || x.info?.susStep === s)) {
+        pen += hasFixedMelody ? 180 : 75;
+      }
+      // Hollow mid-bar Beat-3 triad missing its 3rd (all voices are chord tones -> open 5th hole)
+      if (beat === 2 && m > 0 && !isLastBar && sounding.length >= 3 && nonSusNctCount === 0 && activeSusCount === 0) {
+        const ch3 = piece.harmonyAtStep?.[s]?.chord;
+        if (ch3 && !sounding.some(x => mod12(x.st.pitch) === ch3.thirdPc)) {
+          pen += hasFixedMelody ? 220 : 70;
+        }
+      }
 
       for (let i = 0; i < sounding.length; i++) {
         for (let j = i + 1; j < sounding.length; j++) {
@@ -623,9 +732,28 @@ export function computeMusicalityPenalty(piece, validation) {
           if (aIsNct && bIsNct && activeVoiceIds.length >= 3 && (a.st.isOnset || b.st.isOnset || a.info.susStep===s || b.info.susStep===s)) {
             pen += overlapCost(a,b,s,quarter,semiMod,involvesBass);
           }
+          const isPairDiss = semiMod === 1 || semiMod === 2 || semiMod === 6 || semiMod === 10 || semiMod === 11 || (semiMod === 5 && involvesBass);
+          if (isPairDiss && (aIsNct || bIsNct) && !suspension) dissPairCount++;
           if (aIsNct && bIsNct && !suspension) {
             if (semiMod === 1 || semiMod === 2 || semiMod === 6 || semiMod === 10 || semiMod === 11) {
-              pen += rawDist <= 2 ? 280 : 165;
+              if (hasFixedMelody) {
+                pen += (semiMod === 1 || semiMod === 11 || semiMod === 6) ? 420 : (rawDist <= 2 ? 320 : 240);
+              } else {
+                pen += rawDist <= 2 ? 280 : 165;
+              }
+            } else if (hasFixedMelody && semiMod === 5 && involvesBass) {
+              pen += 220;
+            }
+          } else if ((aIsNct !== bIsNct) && !suspension && isPairDiss) {
+            // Harsh non-suspension NCT vs chord-tone clashes (m9, M7, close M2, long Bass NCT)
+            const nctSide = aIsNct ? a : b;
+            if (voices[nctSide.vId].role !== 'melody') {
+              if (rawDist === 13) pen += hasFixedMelody ? 180 : 85;
+              else if (semiMod === 11) pen += hasFixedMelody ? (involvesBass ? 160 : 110) : (involvesBass ? 65 : 35);
+              else if (rawDist === 2) pen += hasFixedMelody ? 85 : 30;
+              if (nctSide.vId === lowest.vId && nctSide.st.span.durationSteps >= 2 * quarter) {
+                pen += hasFixedMelody ? 120 : 45;
+              }
             }
           }
           // Strong Beat-3 dissonance against Bass (4th/2nd/7th/9th)
@@ -633,6 +761,10 @@ export function computeMusicalityPenalty(piece, validation) {
             if (!suspension) pen += (voices[lowest.vId].role === 'sp4' ? 135 : 85);
           }
         }
+      }
+      // Two+ mutually consonant NCTs that still create >=2 dissonant clashes against chord tones/Bass
+      if (nonSusNctCount >= 2 && dissPairCount >= 2 && sounding.some(x => x.st.isOnset)) {
+        pen += hasFixedMelody ? 220 : 95;
       }
     }
 

@@ -51,6 +51,20 @@ const variants = {
     ['inner','58','Fehlende Terz oder fehlender zweiter Akkordton','Missing third or second chord tone'],
     ['penult','58','Unvollständiger vorletzter Akkord','Incomplete penultimate chord'],
   ],
+  R52_DOUBLING: [
+    ['leading','52','Verdopplung des Leittons','Doubled leading tone'],
+    ['suspension','52','Verdopplung eines Vorhaltstons','Doubled suspension tone'],
+    ['nct','52','Verdopplung eines harmoniefremden Tons','Doubled non-chord tone'],
+  ],
+  R64_SUS_RES: [
+    ['similar','64','Vorhaltsauflösung durch gerade Bewegung verdoppelt','Suspension resolution doubled by similar motion'],
+    ['disturbed','64','Vorhaltsauflösung durch harmoniefremden Ton gestört','Suspension resolution disturbed by non-chord tone'],
+  ],
+  Y67_NCT_CLASH: [
+    ['cluster','67','Gleichzeitige harmoniefremde Töne (Schlag 3 / Dissonanzballung)','Simultaneous non-chord tones (beat 3 / dissonant cluster)'],
+    ['bass','67','Scharfer oder unverankerter harmoniefremder Basston','Harsh or unanchored bass non-chord tone'],
+    ['harsh','67','Harmoniefremder Ton in kleiner Sekunde oder kleiner None','Non-chord tone forming a minor second or minor ninth'],
+  ],
 };
 
 export const PROFILE_RULES = Object.freeze(Object.entries(ARTINFUSER_RULES).flatMap(([code,def])=>

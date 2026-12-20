@@ -206,8 +206,31 @@ function describeIssue(piece, issue, origin, lang) {
     'The double neighbor or cambiata has unusual note lengths. Each inner note should last at most a quarter note and be no longer than either outer note');
   if (code === 'Y63_SP5_RES') return tr('Der Vorhalt löst sich auf einem kurzen oder mit Achteln verzierten Ton auf. Ein längerer Zielton würde die Auflösung deutlicher machen',
     'The suspension resolves to a short note or one decorated with eighth notes. A longer note would make the resolution clearer');
-  if (code === 'R64_SUS_RES') return tr('Bei der Vorhaltsauflösung bewegen sich beide Stimmen in dieselbe Richtung und treffen sich im Einklang oder in der Oktave',
-    'Both voices move in the same direction into a unison or octave as the suspension resolves');
+  if (code === 'R64_SUS_RES') {
+    if (issue.ruleId === 'R64_SUS_RES.disturbed' || detail.includes('dissonant gestört')) {
+      return tr('Bei der Vorhaltsauflösung setzt eine andere Stimme einen dissonanten harmoniefremden Ton dagegen und stört die Auflösung',
+        'Another voice sounds a dissonant non-chord tone against the suspension resolution, preventing a clean release of tension');
+    }
+    return tr('Bei der Vorhaltsauflösung bewegen sich beide Stimmen in dieselbe Richtung und treffen sich im Einklang oder in der Oktave',
+      'Both voices move in the same direction into a unison or octave as the suspension resolves');
+  }
+  if (code === 'R52_DOUBLING' && (issue.ruleId === 'R52_DOUBLING.nct' || detail.includes('harmoniefremden Tons'))) return tr(
+    'Zwei Stimmen verdoppeln gleichzeitig denselben harmoniefremden Ton',
+    'Two voices simultaneously double the same non-chord tone');
+  if (code === 'Y66_HALF_NEIGHBOR') return tr(
+    'Wechselnote als halbe Note: im strengen Kontrapunkt sind halbe Noten als Dissonanz nur im Durchgang zulässig',
+    'Half-note neighbor tone: strict vocal counterpoint allows half-note dissonances only as passing tones');
+  if (code === 'Y67_NCT_CLASH') {
+    if (issue.ruleId === 'Y67_NCT_CLASH.bass') return tr(
+      'Der harmoniefremde Basston dissoniert scharf oder ohne konsonanten Halt gegen die Oberstimmen',
+      'The non-chord tone in the bass clashes harshly or lacks consonant support against the upper voices');
+    if (issue.ruleId === 'Y67_NCT_CLASH.harsh') return tr(
+      'Der harmoniefremde Ton reibt sich in einer scharfen kleinen Sekunde oder kleinen None an einem Akkordton',
+      'The non-chord tone rubs against a chord tone in a harsh minor second or minor ninth');
+    return tr(
+      'Mehrere Stimmen bringen gleichzeitig harmoniefremde Töne und trüben die Harmonie',
+      'Multiple voices sound non-chord tones at the same time, blurring the harmony');
+  }
   if (code === 'R52_DOUBLING' && detail.includes('Leittonverdopplung')) return tr(
     'Beim Einsatz des Akkords singen mehrere Stimmen den Leitton. Er soll hier nur in einer Stimme erklingen',
     'More than one voice sounds the leading tone at the start of the chord. Only one voice should sing it here');

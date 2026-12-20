@@ -5,8 +5,10 @@ import { buildPiece } from '../theory/score.js';
 import { VOCAL_RANGES } from '../theory/constants.js';
 import { GREEN_COST_WEIGHT, computeMusicalityPenalty } from './musicality.js';
 
-function rank(v,music) {
-  return [v.redCount,v.redCost,v.styleExceptions?.length || 0,v.yellowCost,v.greenCost*GREEN_COST_WEIGHT+music];
+function rank(v, music, allowHalfBars = false) {
+  const hardStyle = allowHalfBars ? 0 : (v.styleExceptions?.length || 0);
+  const softStyle = allowHalfBars ? (v.styleExceptions?.length || 0) * 55 : 0;
+  return [v.redCount, v.redCost, hardStyle, v.yellowCost, v.greenCost * GREEN_COST_WEIGHT + music + softStyle];
 }
 function better(a,b) {
   for (let i=0;i<a.length;i++) if (a[i]!==b[i]) return a[i]<b[i];
@@ -25,7 +27,7 @@ export async function searchWithProfile(input, solve) {
   const consider=(reference,piece,music,shift,tier)=>{
     const validation=evaluateProfile(reference,profile);
     input.onCandidate?.(validation);
-    const score=rank(validation,music);
+    const score=rank(validation,music,piece.harmonicRhythm==='half-bars');
     if (!best || better(score,best.score)) {
       best={piece,validation,reference,score,musicalityPenalty:music,keyCtx:piece.keyCtx,
         cantusTranspositionSemitones:shift,fallbackTier:tier};

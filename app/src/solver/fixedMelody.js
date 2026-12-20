@@ -1,7 +1,7 @@
 import { PREVIEW_INTERVAL_MS } from './preview.js';
 import { FLORID_STEPS_PER_QUARTER as QUARTER, VOCAL_RANGES, VOICE_IDS, isHigherVoice } from '../theory/constants.js';
 import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
-import { analyzeInterval, buildKeyContext, detectKeyFromMelody, getIntervalLookup, mod12 } from '../theory/key.js';
+import { analyzeInterval, buildKeyContext, detectKeyFromMelody, getIntervalLookup, mod12, modulatingProgression } from '../theory/key.js';
 import { shortBars, timeBounds } from '../theory/meter.js';
 import { buildPiece, buildVoiceTrack, fitMelodyToVoiceRange, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { isChordToneAtStep } from '../validator/nct.js';
@@ -10,7 +10,6 @@ import { computeMelodyEntrySteps, getAllScalePitchesInRange, getPitchesInRangeFo
   hasRegisterDisbalance, isLegalMelodicStepOrLeap, pitchRegisterCost } from './entryPlan.js';
 import { createMelodyHarmonyEvaluator, melodyHarmonyPlans } from './melodyHarmony.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
-import { scoreHarmonyAndProgression } from './skeleton.js';
 
 const HALF = 2 * QUARTER;
 const nextTick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -67,6 +66,28 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
     const entrySteps = computeMelodyEntrySteps(voiceRoles, melodyId, track.firstOnsetStep, QUARTER,
       !keyCtx.allowedPcs.has(mod12(notes[0].pitch)), meterId);
     for (const id of companionIds) entrySteps[id] = Math.max(bounds.start,entrySteps[id]);
+    // For homophonic chorale-style accompaniments (no whole-note sp1, >=2 sp2 companions, no pickup),
+    // start Bass + 1 inner sp2 voice on Beat 1 (legal per §18 Fn. 8: 0 Y18_SIM_START) and the 3rd sp2
+    // on Beat 3 (or Beat 2 in 3/4) so Bar 1 already opens with a grounded, complete triad.
+    if (track.firstOnsetStep === 0 && bounds.start === 0
+      && !companionIds.some(id => voiceRoles[id] === 'sp1')) {
+      const sp2Companions = [3, 0, 2, 1, 4].filter(id => companionIds.includes(id) && voiceRoles[id] === 'sp2');
+      if (sp2Companions.length >= 2) {
+        const beatUnit = qPerBar === 3 ? QUARTER : HALF;
+        entrySteps[sp2Companions[0]] = 0;
+        entrySteps[sp2Companions[1]] = 0;
+        for (let k = 2; k < sp2Companions.length; k++) {
+          entrySteps[sp2Companions[k]] = beatUnit * (k - 1);
+        }
+      }
+    }
+    const tonicRootChord = keyCtx.chords.find(c => c.rootDeg === 0 && c.inversion === 0 && !c.isMusicaFicta) || null;
+    const bar0Downbeat = bounds.start === 0 ? track.atStep[0] : null;
+    const tonicFitsBar0 = Boolean(tonicRootChord && bounds.start === 0 && (!bar0Downbeat || tonicRootChord.pcsSet.has(mod12(bar0Downbeat.pitch))));
+    const hasPickup = track.firstOnsetStep > 0 && track.firstOnsetStep < barSteps;
+    const bar1Downbeat = measures > 1 ? track.atStep[barSteps] : null;
+    const tonicFitsBar1 = Boolean(hasPickup && tonicRootChord && (!bar1Downbeat || tonicRootChord.pcsSet.has(mod12(bar1Downbeat.pitch))));
+    const allowHalfBars = harmonicRhythm === 'half-bars';
     const scalePitches = companionIds.map(id => getAllScalePitchesInRange(id, keyCtx, ranges));
     const pitchDomains = keyCtx.chords.reduce((domains, chord) => {
       domains.set(chord.id, companionIds.map(id => getPitchesInRangeForPcs(id, chord.pcsSet, ranges)));
@@ -76,7 +97,7 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
     const activeIndexById = Array(5).fill(-1);
     activeIds.forEach((id, idx) => { activeIndexById[id] = idx; });
     const ivLookup = getIntervalLookup(keyCtx);
-    return { timing, bounds, onCandidate, measures, meterId, barSteps, qPerBar, ranges, customRanges, track, keyCtx, ivLookup, shift, voiceRoles, activeIds, activeIndexById, companionIds, melodyId, bassId, harmonicRhythm,
+    return { timing, bounds, onCandidate, measures, meterId, barSteps, qPerBar, ranges, customRanges, track, keyCtx, ivLookup, shift, voiceRoles, activeIds, activeIndexById, companionIds, melodyId, bassId, harmonicRhythm, allowHalfBars, tonicFitsBar0, hasPickup, tonicFitsBar1,
       entrySteps, scalePitches, pitchDomains, evaluateHarmony };
   };
 
@@ -122,12 +143,12 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
           const redBars = redViolationMeasures(alt.validation, measures);
           const p = await polishMelodyAccompaniment({ ...alt, context, tier }, 1, checkCancelled, showPolish,
             { onlyMeasures: redBars.size ? redBars : null });
-          if (betterCandidate(p, bestPolished)) bestPolished = p;
+          if (betterCandidate(p, bestPolished, context.allowHalfBars)) bestPolished = p;
           if (bestPolished.validation.redCount === 0) break;
         }
         if (bestPolished) candidate = bestPolished;
       }
-      if (candidate && betterCandidate(candidate, best)) {
+      if (candidate && betterCandidate(candidate, best, context.allowHalfBars)) {
         best = { ...candidate, context, tier };
         alreadyPolished = false;
       }
@@ -169,20 +190,162 @@ function alternateEntries(context) {
 }
 
 /**
+ * Dedicated harmonic progression scorer for fixed melodies / chorales.
+ * Keeps Cantus-Firmus scoring in `skeleton.js` untouched while favoring grounded
+ * I/IV/V/vi/ii6 harmony, avoiding gratuitous `iii`/`iii6` in major and excessive
+ * first inversions, and permitting idiomatic primary oscillations (I-V-I, I-IV-I).
+ */
+function scoreMelodyHarmonyProgression(prevChord, prevChord2, chord, m, context, isWithinBarSplit = false) {
+  const { measures, keyCtx, voiceRoles, bassId } = context;
+  const botIsFlorid = voiceRoles[bassId] !== 'sp1';
+  const isLast = m === measures - 1;
+  const isPenult = m === measures - 2;
+  const isModalB7 = keyCtx.isAncient && (keyCtx.mode === 'dorian' || keyCtx.mode === 'mixolydian' || keyCtx.mode === 'aeolian');
+  const isPhrygian = keyCtx.mode === 'phrygian';
+  const isLydian = keyCtx.mode === 'lydian';
+  let cost = 0;
+
+  if (prevChord) {
+    // 1. §59 Harmonic rhythm
+    const sameRoot = prevChord.rootPc === chord.rootPc && prevChord.quality === chord.quality;
+    if (sameRoot) {
+      if (isWithinBarSplit) {
+        cost += prevChord.inversion === chord.inversion ? 220 : 20;
+      } else if (prevChord.inversion === chord.inversion) {
+        cost += (m === 1 ? 520 : 420);
+      } else if (prevChord2 && prevChord2.rootPc === chord.rootPc) {
+        cost += 460;
+      } else {
+        cost += 28; // clean I -> I6 / I6 -> I prolongation across barline
+      }
+    }
+
+    // 2. Anti-oscillation: permit idiomatic I-V-I / I-IV-I / I-vi-I pendulums, damp secondary A-B-A chatter
+    if (prevChord2 && prevChord2.rootDeg === chord.rootDeg && prevChord.rootDeg !== chord.rootDeg) {
+      const isPrimaryOsc = (chord.rootDeg === 0 || prevChord.rootDeg === 0)
+        && (chord.rootDeg === 0 || chord.rootDeg === 3 || chord.rootDeg === 4 || chord.rootDeg === 5)
+        && (prevChord.rootDeg === 0 || prevChord.rootDeg === 3 || prevChord.rootDeg === 4 || prevChord.rootDeg === 5);
+      if (!isPrimaryOsc) cost += isLast ? 10 : 75;
+    }
+  }
+
+  // 3. Scale-degree naturalness & grounded root positions
+  if (chord.isSeventh) {
+    cost += 12;
+  } else if (chord.quality === 'dim') {
+    if (isPenult && chord.rootDeg === 6) cost += 8;
+    else if (chord.rootDeg === 1) cost += 26 + (botIsFlorid ? 90 : 0);
+    else cost += 200 + (botIsFlorid ? 120 : 0);
+  } else if (!isLast) {
+    if (chord.rootDeg === 2 && !keyCtx.isMinor && !isPhrygian) {
+      // Suppress gratuitous iii / iii6 in major & non-Phrygian modes (further reinforced in musicality.js)
+      cost += keyCtx.isAncient
+        ? (chord.inversion === 1 ? 115 : 90)
+        : (chord.inversion === 1 ? 145 : 115);
+    } else if (chord.rootDeg === 6 && !isPenult) {
+      cost += (isModalB7 && chord.quality === 'major') ? -10 : 65;
+    } else if (isPhrygian && (chord.rootDeg === 1 || chord.rootDeg === 3)) {
+      cost -= 14;
+    } else if (isLydian && chord.rootDeg === 1) {
+      cost -= 10;
+    } else if (chord.rootDeg === 0 || chord.rootDeg === 3 || chord.rootDeg === 4) {
+      // Primary tonal pillars I, IV, V (strongly favor grounded root position!)
+      cost += chord.inversion === 0 ? -36 : -6;
+    } else if (chord.rootDeg === 5) {
+      cost += chord.inversion === 0 ? -14 : 12;
+    } else if (chord.rootDeg === 1) {
+      cost += chord.inversion === 1 ? -16 : 8;
+    } else if (keyCtx.isMinor && chord.rootDeg === 2) {
+      cost += chord.inversion === 0 ? -24 : -4; // relative major III in minor is natural
+    }
+  }
+
+  // Keep bass grounded: discourage long chains of 1st inversions
+  if (!isLast && !isPenult && chord.inversion === 1 && chord.rootDeg !== 1 && chord.quality !== 'dim') {
+    cost += 18;
+    if (prevChord?.inversion === 1) cost += 28;
+    if (prevChord?.inversion === 1 && prevChord2?.inversion === 1) cost += 45;
+  }
+
+  // Penultimate & final cadence preference
+  if (isPenult) {
+    if (isPhrygian && chord.rootDeg === 6) cost -= 24;
+    else if (chord.rootDeg === 4 && chord.inversion === 0) cost -= 34;
+    if (chord.usesFictaLeadingTone && prevChord) {
+      cost += prevChord.pcsSet.has(keyCtx.natural7Pc) ? 220 : -34;
+    }
+    if (prevChord && (prevChord.rootDeg === 3 || prevChord.rootDeg === 1 || prevChord.rootDeg === 5)) cost -= 18;
+  }
+  if (isLast && chord.isPicardy && prevChord) {
+    cost += prevChord.pcsSet.has(keyCtx.baseScalePcs[2]) ? 240 : 0;
+  }
+
+  if (prevChord) {
+    // 4. Functional & modal root motion
+    const degMove = (chord.rootDeg - prevChord.rootDeg + 7) % 7;
+    if (degMove === 3) cost -= 22;      // down 5th (V->I, IV->I? no I->IV, ii->V, vi->ii)
+    else if (degMove === 1) cost -= 16; // up 2nd (IV->V, I->ii, V->vi)
+    else if (degMove === 5) cost -= 12; // down 3rd (I->vi, vi->IV, IV->ii)
+    else if (degMove === 4) cost -= 10; // up 5th (I->V, IV->I)
+    else if (degMove === 6) {
+      if (prevChord.rootDeg === 5 && chord.rootDeg === 4) cost -= 10; // vi -> V
+      else if (isModalB7 && prevChord.rootDeg === 0 && chord.rootDeg === 6) cost -= 10;
+      else if (prevChord.rootDeg === 4 && chord.rootDeg === 3) cost += (keyCtx.isAncient ? 10 : 38);
+      else cost += (keyCtx.isAncient ? 10 : 18);
+    } else if (degMove === 2) {
+      cost += 18;
+    }
+
+    // 5. §57 Modulating progressions
+    const modulation = modulatingProgression(prevChord, chord, keyCtx);
+    if (modulation) cost += modulation === 'A' ? 420 : 380;
+
+    // 6. §35A/B Melodic minor VI# / VII♮ resolution
+    if (keyCtx.isMinor) {
+      if (prevChord.usesRaised6 && !chord.pcsSet.has(keyCtx.raised7Pc)) cost += 590;
+      if (prevChord.usesNatural7 && !chord.pcsSet.has(keyCtx.natural6Pc)) cost += 340;
+      if (!isPenult) {
+        if (chord.usesRaised6) cost += (m === measures - 3 ? 95 : 220);
+        if (chord.usesNatural7 && chord.rootDeg !== 2) cost += 85;
+      }
+    }
+  }
+  return cost;
+}
+
+function splitPlanPenalty(plan, measure, context) {
+  const { measures, allowHalfBars, track, qPerBar } = context;
+  if (plan.harmonies.length <= 1) return 0;
+  if (!allowHalfBars) return measure === measures - 2 ? 110 : 340;
+  if (measure === measures - 2) return 55;
+  const splitStep = plan.harmonies[1].startStep;
+  const atSplit = track.atStep[splitStep];
+  const atStart = track.atStep[plan.harmonies[0].startStep];
+  // In 3/4 time a mid-bar split leaves only 1 beat per chord, so require stronger melodic motivation.
+  if (qPerBar === 3) {
+    if (atSplit && !atSplit.isOnset) return 290;
+    if (atSplit && atStart && atSplit.pitch === atStart.pitch) return 210;
+    return 165;
+  }
+  if (atSplit && !atSplit.isOnset) return 250;
+  if (atSplit && atStart && atSplit.pitch === atStart.pitch) return 145;
+  return 90;
+}
+
+/**
  * Exact backward dynamic programming over harmony plans from bar M-1 down to 0.
  * Computes minimum future harmonic/cadential/melody-NCT cost after each plan so
  * forward beam search prioritizes feasible continuations (A* f = g + h) and avoids dead ends.
  */
 function computeFutureHarmonyCosts(plans, context) {
-  const { measures, keyCtx, voiceRoles, bassId, evaluateHarmony } = context;
-  const movingBass = voiceRoles[bassId] !== 'sp1';
+  const { measures, evaluateHarmony } = context;
   const totalFrom = Array.from({ length: measures }, () => new Map());
   const futureAfter = Array.from({ length: measures }, () => new Map());
 
   const lastM = measures - 1;
   for (const plan of plans[lastM]) {
     const splitCost = plan.harmonies.length > 1
-      ? 110 + scoreHarmonyAndProgression({ chord: plan.harmonies[0].chord }, plan.harmonies[1].chord, lastM, measures, keyCtx)
+      ? splitPlanPenalty(plan, lastM, context) + scoreMelodyHarmonyProgression(plan.harmonies[0].chord, null, plan.harmonies[1].chord, lastM, context, true)
       : 0;
     const selfEval = evaluateHarmony(lastM, null, plan).cost;
     totalFrom[lastM].set(plan.key, plan.cadenceCost + splitCost + selfEval);
@@ -207,14 +370,15 @@ function computeFutureHarmonyCosts(plans, context) {
       for (let i = 0; i < repNext.length; i++) {
         const { plan: np, tot } = repNext[i];
         if (tot >= bestNext) break;
-        const prog = scoreHarmonyAndProgression({ chord: lastChord }, np.harmonies[0].chord, m + 1, measures, keyCtx, movingBass);
+        const prog = scoreMelodyHarmonyProgression(lastChord, null, np.harmonies[0].chord, m + 1, context, false);
         const cand = prog + tot;
         if (cand < bestNext) bestNext = cand;
       }
       const nextVal = Number.isFinite(bestNext) ? bestNext : 0;
       futureAfter[m].set(plan.key, nextVal);
       const splitCost = plan.harmonies.length > 1
-        ? (m === measures - 2 ? 110 : 340) + scoreHarmonyAndProgression({ chord: plan.harmonies[0].chord }, plan.harmonies[1].chord, m, measures, keyCtx)
+        ? splitPlanPenalty(plan, m, context)
+          + scoreMelodyHarmonyProgression(plan.harmonies[0].chord, null, plan.harmonies[1].chord, m, context, true)
         : 0;
       const selfEval = evaluateHarmony(m, null, plan).cost;
       totalFrom[m].set(plan.key, plan.cadenceCost + splitCost + selfEval + nextVal);
@@ -305,7 +469,17 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       }
     }
 
-    const groups = [...byPlan.values()].sort((a, b) => a.rank - b.rank).slice(0, broad ? 11 : 8);
+    const allGroups = [...byPlan.values()].sort((a, b) => a.rank - b.rank);
+    const maxGroups = broad ? 11 : 8;
+    // Guarantee balanced single-chord and split-chord representation so splits never crowd out single-chord paths (esp. in 3/4).
+    const singleGroups = allGroups.filter(g => g.plan.harmonies.length === 1);
+    const splitGroups = allGroups.filter(g => g.plan.harmonies.length > 1);
+    const groups = [...singleGroups.slice(0, broad ? 5 : 4), ...splitGroups.slice(0, broad ? 5 : 4)];
+    for (const g of allGroups) {
+      if (groups.length >= maxGroups) break;
+      if (!groups.includes(g)) groups.push(g);
+    }
+    groups.sort((a, b) => a.rank - b.rank);
     const throughStep = (measure + 1) * barSteps;
     const final = measure === measures - 1;
     const frontier = throughStep - barSteps;
@@ -364,12 +538,12 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
             return cand;
           };
           const gBest = hydrate(res.best);
-          if (gBest && betterCandidate(gBest, best)) best = gBest;
+          if (gBest && betterCandidate(gBest, best, context.allowHalfBars)) best = gBest;
           for (const alt of res.topFinal || []) topFinal.push(hydrate(alt));
         }
         if (!best) return null;
         if (best.validation.redCount > 0 && topFinal.length > 1) {
-          topFinal.sort((a, b) => (betterCandidate(a, b) ? -1 : 1));
+          topFinal.sort((a, b) => (betterCandidate(a, b, context.allowHalfBars) ? -1 : 1));
           best.alternatives = topFinal.slice(0, 3);
         }
         onMeasure(measure, best.piece);
@@ -423,37 +597,45 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       });
       if (validation.aborted) continue;
       if (final) {
+        const allowHB = context.allowHalfBars;
         const skipMusic = !context.onCandidate && best && (
           validation.redCount > best.validation.redCount
           || (validation.redCount === best.validation.redCount && (
             (validation.redCount > 0 && countMelodyNctRed(validation) > countMelodyNctRed(best.validation))
             || (validation.redCount === 0 && (
-              validation.styleExceptions.length > best.validation.styleExceptions.length
-              || (validation.styleExceptions.length === best.validation.styleExceptions.length && validation.yellowCost > best.validation.yellowCost)
+              (!allowHB && validation.styleExceptions.length > best.validation.styleExceptions.length)
+              || ((allowHB || validation.styleExceptions.length === best.validation.styleExceptions.length) && validation.yellowCost > best.validation.yellowCost)
             ))
           ))
         );
         const music = skipMusic ? Infinity : computeMusicalityPenalty(piece, validation);
         const candidate = { piece, validation, music, plans: state.plans };
         context.onCandidate?.(validation,piece,candidate.music,context.shift,tier);
-        if (betterCandidate(candidate, best)) best = candidate;
+        if (betterCandidate(candidate, best, allowHB)) best = candidate;
         if (validation.redCount > 0 && validation.redCount <= 2) {
           topFinal.push(candidate);
         }
       } else {
         // A tie or stepwise figure near the frontier can acquire its resolution in the next bar.
+        const styleExcWeight = context.allowHalfBars ? (context.qPerBar === 3 ? 220 : 125) : 800;
+        let nextFreezeCost = validation.beforeSplitRuleCost;
+        if (context.allowHalfBars && winSplitStep != null && validation.styleExceptions.length) {
+          let preSplitExc = 0;
+          for (const ex of validation.styleExceptions) if (ex.step < winSplitStep) preSplitExc++;
+          nextFreezeCost -= preSplitExc * (800 - styleExcWeight);
+        }
         const frozenRuleCost = useWindow ? (state.frozenRuleCost || 0) + (state.nextFreezeCost || 0) : 0;
-        const windowRuleCost = validation.styleExceptions.length * 800
+        const windowRuleCost = validation.styleExceptions.length * styleExcWeight
           + validation.redCost - validation.frontierPendingReds * 9600
           + validation.yellowCost * 2.4 + validation.yellowCount * 140
           + validation.greenCost * 0.25;
         const ruleCost = frozenRuleCost + windowRuleCost;
-        assessed.push({ ...state, guideCost: 0, ruleCost, frozenRuleCost, nextFreezeCost: validation.beforeSplitRuleCost, piece });
+        assessed.push({ ...state, guideCost: 0, ruleCost, frozenRuleCost, nextFreezeCost, piece });
       }
     }
     if (final) {
       if (best && best.validation.redCount > 0 && topFinal.length > 1) {
-        topFinal.sort((a, b) => (betterCandidate(a, b) ? -1 : 1));
+        topFinal.sort((a, b) => (betterCandidate(a, b, context.allowHalfBars) ? -1 : 1));
         best.alternatives = topFinal.slice(0, 3);
       }
       onMeasure(measure, best.piece);
@@ -470,19 +652,31 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
   }
 }
 
-function harmonyProgressionCost(plan, previous, previousPrevious, measure, { keyCtx, measures, voiceRoles, bassId }) {
+function harmonyProgressionCost(plan, previous, previousPrevious, measure, context) {
+  const { measures, allowHalfBars, tonicFitsBar0, hasPickup, tonicFitsBar1 } = context;
   const first = plan.harmonies[0].chord;
   let cost = plan.cadenceCost;
   if (previous) {
     const prior = previous.harmonies;
-    const state = { chord: prior.at(-1).chord, prevChord2: prior.at(-2)?.chord ?? previousPrevious?.harmonies.at(-1).chord };
-    cost += scoreHarmonyAndProgression(state, first, measure, measures, keyCtx, voiceRoles[bassId] !== 'sp1');
+    const prevChord = prior.at(-1).chord;
+    const prevChord2 = prior.at(-2)?.chord ?? previousPrevious?.harmonies.at(-1).chord ?? null;
+    cost += scoreMelodyHarmonyProgression(prevChord, prevChord2, first, measure, context, false);
+    if (measure === 1 && tonicFitsBar1 && first.rootDeg === 0 && first.inversion === 0) cost -= 140;
   } else {
-    cost += first.rootDeg === 0 && first.inversion === 0 ? 0 : 90;
+    // Bar 0 opening Tonic preference is already carried by plan.cadenceCost when tonicFitsBar0; avoid double-counting.
+    if (!tonicFitsBar0) {
+      if (hasPickup) {
+        cost += first.rootDeg === 0 || first.rootDeg === 4 ? 0 : 110;
+      } else {
+        cost += first.rootDeg === 0 && first.inversion === 0 ? 0 : 90;
+      }
+    }
+    cost += scoreMelodyHarmonyProgression(null, null, first, measure, context, false);
   }
   if (plan.harmonies.length > 1) {
-    cost += measure === measures - 2 ? 110 : 340;
-    cost += scoreHarmonyAndProgression({ chord: first }, plan.harmonies[1].chord, measure, measures, keyCtx);
+    cost += splitPlanPenalty(plan, measure, context);
+    const prevOfSecond2 = previous ? previous.harmonies.at(-1).chord : null;
+    cost += scoreMelodyHarmonyProgression(first, prevOfSecond2, plan.harmonies[1].chord, measure, context, true);
   }
   return cost;
 }
@@ -715,27 +909,65 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
         cost += 2000;
       }
       const priorMotion = last.previous ? last.pitch - last.previous.pitch : 0;
+      const twoAgoMotion = last.previous?.previous ? last.previous.pitch - last.previous.previous.pitch : 0;
+      // §25 [RED] 6th/8ve leaps must be prepared AND immediately left by opposite motion, then compensated (except SP4)
+      if (role !== 'sp4') {
+        if (Math.abs(priorMotion) >= 8 && motion !== 0 && Math.sign(motion) !== -Math.sign(priorMotion)) {
+          if (strict) continue;
+          cost += 2000;
+        }
+        if (distance >= 8 && priorMotion !== 0 && Math.sign(motion) !== -Math.sign(priorMotion)) {
+          if (strict) continue;
+          cost += 2000;
+        }
+        if (Math.abs(twoAgoMotion) >= 8) {
+          if (Math.sign(motion) === Math.sign(twoAgoMotion)) cost += 480;
+          else if (distance <= 2) cost -= 90;
+        }
+        if (distance >= 12 && event.measure >= context.measures - 4) {
+          if (strict) continue;
+          cost += 1200;
+        } else if (distance >= 8 && event.measure >= context.measures - 3) {
+          cost += 350;
+        }
+      }
       if (!isCT && distance > 2 && chord.pcsSet.has(mod12(last.pitch))) {
         if (strict) continue;
         cost += 1600;
       }
       if (distance === 0) cost += last.previous?.pitch === pitch ? 1600 : (role === 'sp1' ? 520 : 100);
       else if (distance <= 2) cost -= 8;
+      else if (distance >= 12) cost += 450;
+      else if (distance >= 8) cost += 340;
       else cost += 8 + distance * (distance >= 7 ? 8 : 3);
       if (event.offset === 0 && distance >= 3 && role !== 'cantus' && role !== 'melody') {
         const sameRoot = prevHarmony && prevHarmony.chord.rootDeg === harmony.chord.rootDeg;
         const oppPrior = priorMotion !== 0 && Math.sign(priorMotion) !== Math.sign(motion);
-        if (!sameRoot && !oppPrior) cost += 580;
+        if (!sameRoot && !oppPrior) {
+          cost += (id === context.bassId && harmony.chord.inversion === 0) ? 400 : 550;
+        }
       }
-      const twoAgoMotion = last.previous?.previous ? last.previous.pitch - last.previous.previous.pitch : 0;
       if (distance >= 3 && Math.abs(priorMotion) >= 3) {
-        if (Math.sign(motion) === Math.sign(priorMotion)) cost += 480;
+        if (Math.sign(motion) === Math.sign(priorMotion)) {
+          const totalSpan = Math.abs(pitch - last.previous.pitch);
+          const twoThirdsSp14 = (role === 'sp1' || role === 'sp4') && distance <= 4 && Math.abs(priorMotion) <= 4;
+          if (!twoThirdsSp14 && (totalSpan >= 10 || totalSpan === 6)) {
+            if (strict) continue;
+            cost += 2000;
+          }
+          cost += 480;
+        }
         if (Math.abs(twoAgoMotion) >= 3) cost += 580;
       }
       if (distance <= 2 && Math.sign(motion) === Math.sign(priorMotion)) cost -= 6;
       if (isCT && last.isChordTone === false && last.previous?.isChordTone) {
         const stepwise = distance > 0 && distance <= 2 && Math.abs(priorMotion) <= 2;
-        if (!(stepwise && (Math.sign(motion) === Math.sign(priorMotion) || pitch === last.previous.pitch))) cost += 800;
+        if (!(stepwise && (Math.sign(motion) === Math.sign(priorMotion) || pitch === last.previous.pitch))) {
+          if (strict && role === 'sp2' && !isThreeFour) continue;
+          cost += 800;
+        } else if (pitch === last.previous.pitch && (last.endStep - last.startStep) >= HALF) {
+          cost += 95; // Y66_HALF_NEIGHBOR
+        }
       }
       if (!isCT) cost += 8;
     }
@@ -763,13 +995,38 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
   let bass = null;
   let bassPitch = Infinity;
   let ctMask = 0;
+  let susMask = 0;
+  let susResMask = 0;
   let ctCount = 0;
+  let activeSusCount = 0;
   let anyOnsetCt = false;
+  let hasRootCt = false;
   let hasThirdCt = false;
+  let hasFifthCt = false;
+  let hasSeventhCt = false;
+  if (fixedInfo?.isDissonantSuspension && step >= fixedInfo.susStep) {
+    susMask |= 1 << melodyId;
+    activeSusCount++;
+  } else if (onsets[melodyId] && offset > 0) {
+    const prevFixed = state.analysis.atStep[offset - 1];
+    if (prevFixed?.isDissonantSuspension && prevFixed.resPitch === pitches[melodyId]) susResMask |= 1 << melodyId;
+  }
+  for (let index = 0; index < companionIds.length; index++) {
+    const line = lines[index];
+    const cid = companionIds[index];
+    if (line?.resPitch != null && step >= line.startStep + syncStep) {
+      susMask |= 1 << cid;
+      activeSusCount++;
+    } else if (onsets[cid] && line?.previous?.resPitch != null && line.previous.endStep === step) {
+      susResMask |= 1 << cid;
+    }
+  }
   const activeLt = atHarmonyStart
     ? (chord.usesFictaLeadingTone ? keyCtx.fictaRaised7Pc : (keyCtx.hasLeadingTone && chord.rootDeg !== 2 ? keyCtx.leadingTonePc : null))
     : null;
   let ltCtCount = 0;
+  let nonSusNctCount = 0;
+  let editableNonSusNctCount = 0;
 
   for (let i = 0; i < numActive; i++) {
     const id = activeIds[i];
@@ -785,11 +1042,17 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
       ctMask |= 1 << id;
       ctCount++;
       if (onsets[id]) anyOnsetCt = true;
+      const pc = mod12(p);
+      if (pc === chord.thirdPc) hasThirdCt = true;
       if (atHarmonyStart) {
-        const pc = mod12(p);
-        if (pc === chord.thirdPc) hasThirdCt = true;
+        if (pc === chord.rootPc) hasRootCt = true;
+        if (pc === chord.fifthPc) hasFifthCt = true;
+        if (chord.isSeventh && chord.seventhPc != null && pc === chord.seventhPc) hasSeventhCt = true;
         if (activeLt != null && pc === activeLt) ltCtCount++;
       }
+    } else if ((susMask & (1 << id)) === 0) {
+      nonSusNctCount++;
+      if (id !== melodyId) editableNonSusNctCount++;
     }
   }
   const nIds = SCORE_IDS_BUF.length;
@@ -809,8 +1072,20 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
       if (!isBestEffort) return null;
       cost += 3500;
     }
-    if (step > 0 && !final && nIds >= 3 && !hasThirdCt) cost += 190;
+    if (nIds >= 3) {
+      if (!hasRootCt) cost += chord.inversion === 1 ? 260 : 180;
+      if (!hasThirdCt && !(final && keyCtx.isAncient)) cost += 220;
+      if (chord.isSeventh && !hasSeventhCt) cost += 220;
+      else if (!chord.isSeventh && !hasFifthCt) {
+        if (nIds >= 4) cost += 110;
+        else if (step > 0 && !final) cost += 40;
+      }
+    }
+  } else if (qPerBar === 4 && offset === HALF && !final && step >= barSteps && nIds >= 3 && nonSusNctCount === 0 && activeSusCount === 0 && !hasThirdCt) {
+    cost += 140; // avoid hollow Beat-3 open-5th hole
   }
+  if (activeSusCount >= 2) cost += 160;
+  if (nonSusNctCount >= 3) cost += 280;
 
   // Test the whole held interval against both directions of the suspension rules (§52/§65).
   const checkSus = (id, resPitch, start) => {
@@ -860,11 +1135,20 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
   const lowestVoice = activeIds[numActive - 1];
   const secondLowestVoice = activeIds[numActive - 2];
   const isStrict = tier === 'strict';
+  let dissPairCount = 0;
+  let hasHarshNctPair = false;
+  let hasM9OrM2EditableNct = false;
+  let bassNctConsWithCt = 0;
+  let bassNctDissWithAny = 0;
+  let bassNctHarsh = false;
+  const bassIsEditableNct = bass !== null && bass !== melodyId && (ctMask & (1 << bass)) === 0 && (susMask & (1 << bass)) === 0;
   for (let i = 0; i < nIds; i++) {
     const upper = SCORE_IDS_BUF[i];
     const up = pitches[upper];
     const upperActIdx = activeIndexById[upper];
     const upperCt = (ctMask & (1 << upper)) !== 0;
+    const upperSus = (susMask & (1 << upper)) !== 0;
+    const upperRes = (susResMask & (1 << upper)) !== 0;
     for (let j = i + 1; j < nIds; j++) {
       const lower = SCORE_IDS_BUF[j];
       const low = pitches[lower];
@@ -881,7 +1165,10 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
       const semi = gap % 12;
       const minP = up <= low ? up : low;
       const hasBass = minP === bassPitch;
-      const bothCT = upperCt && (ctMask & (1 << lower)) !== 0;
+      const lowerCt = (ctMask & (1 << lower)) !== 0;
+      const lowerSus = (susMask & (1 << lower)) !== 0;
+      const lowerRes = (susResMask & (1 << lower)) !== 0;
+      const bothCT = upperCt && lowerCt;
       if (bothCT && semi === 5 && hasBass && !chord.isSeventh) {
         if (offset === 0) {
           if (!isBestEffort) return null;
@@ -893,8 +1180,79 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
         if (!isBestEffort) return null;
         cost += 4000;
       }
-      if (semi === 1 || semi === 11) cost += 26;
-      else if (semi === 2 || semi === 10) cost += 12;
+      const isDissPair = semi === 1 || semi === 2 || semi === 6 || semi === 10 || semi === 11 || (semi === 5 && hasBass);
+      const isStrongMid = qPerBar === 4 && offset === HALF;
+      // §64 [RED] Disturbed suspension resolution: non-chord, non-suspension tone dissonating against a resolving suspension
+      if (isDissPair && ((upperRes && !lowerCt && !lowerSus) || (lowerRes && !upperCt && !upperSus))) {
+        if (!isBestEffort) return null;
+        cost += 4000;
+      }
+      if (bassIsEditableNct && (upper === bass || lower === bass)) {
+        const otherIsCt = upper === bass ? lowerCt : upperCt;
+        if (isDissPair) {
+          bassNctDissWithAny++;
+          if (otherIsCt && (gap === 1 || gap === 13 || semi === 11)) bassNctHarsh = true;
+        } else if (otherIsCt) {
+          bassNctConsWithCt++;
+        }
+      }
+      if (!upperCt && !lowerCt) {
+        const eitherSus = upperSus || lowerSus;
+        if (!eitherSus) {
+          // §52 [RED] Octave/unison doubling of a non-chord tone (except clean weak-beat contrary-motion upper-voice passing octave)
+          if (semi === 0 && (onsets[upper] || onsets[lower] || atHarmonyStart)) {
+            const weakBeat = qPerBar === 4 ? (offset % HALF !== 0) : (offset !== 0);
+            const neitherBass = upper !== bass && lower !== bass;
+            const oU0 = old[upper], oL0 = old[lower];
+            const dU0 = oU0 != null ? up - oU0 : 0;
+            const dL0 = oL0 != null ? low - oL0 : 0;
+            const contraryOct = gap > 0 && onsets[upper] && onsets[lower] && dU0 !== 0 && dL0 !== 0 && Math.sign(dU0) === -Math.sign(dL0);
+            if (!(weakBeat && neitherBass && contraryOct)) {
+              if (!isBestEffort) return null;
+              cost += 4000;
+            }
+          }
+          // §67 [RED] Two simultaneous NCTs forming tritone or Bass-4th without contrary motion (or Bass tritone)
+          if (semi === 6 || (semi === 5 && hasBass)) {
+            const oU0 = old[upper], oL0 = old[lower];
+            const dU0 = oU0 != null ? up - oU0 : 0;
+            const dL0 = oL0 != null ? low - oL0 : 0;
+            const contrary = oU0 != null && oL0 != null && onsets[upper] && onsets[lower] && dU0 !== 0 && dL0 !== 0 && Math.sign(dU0) === -Math.sign(dL0);
+            if (!contrary || (semi === 6 && hasBass)) {
+              if (!isBestEffort) return null;
+              cost += 4000;
+            }
+          }
+          if (semi === 1 || semi === 11 || semi === 6) {
+            cost += 420;
+            dissPairCount++;
+            hasHarshNctPair = true;
+          } else if (semi === 2 || semi === 10 || (semi === 5 && hasBass)) {
+            cost += 240;
+            dissPairCount++;
+            if (gap <= 2) hasHarshNctPair = true;
+          } else {
+            cost += 15;
+          }
+        }
+      } else if (!bothCT && isDissPair) {
+        const eitherSus = upperSus || lowerSus;
+        if (!eitherSus) {
+          dissPairCount++;
+          if (gap <= 2 || gap === 13 || semi === 11 || (semi === 6 && hasBass)) hasHarshNctPair = true;
+          const nctId = !upperCt ? upper : lower;
+          if (nctId !== melodyId && (gap === 1 || gap === 13)) hasM9OrM2EditableNct = true;
+          if (gap === 1) cost += 75;
+          else if (gap === 13) cost += 70;
+          else if (semi === 1 || semi === 11) cost += (hasBass || isStrongMid) ? 55 : 32;
+          else if (semi === 6) cost += hasBass ? 65 : 34;
+          else if (semi === 2 || semi === 10) cost += (gap === 2 || (hasBass && isStrongMid)) ? 28 : 12;
+          else if (semi === 5 && hasBass) cost += isStrongMid ? 38 : 16;
+        }
+      } else {
+        if (semi === 1 || semi === 11) cost += 26;
+        else if (semi === 2 || semi === 10) cost += 12;
+      }
       if (gap === 0 && offset === 0 && step >= barSteps && !final) {
         const lowTwo = numActive >= 4 && lower === lowestVoice && upper === secondLowestVoice;
         if (!lowTwo) {
@@ -956,6 +1314,21 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
       }
       if (similar && event.fixed?.isOnset && onsets[upper] && onsets[lower] && !bothCT) cost += 12;
     }
+  }
+  if (nonSusNctCount >= 2 && editableNonSusNctCount >= 1) {
+    const isBeat3 = qPerBar === 4 && offset === HALF;
+    if (hasHarshNctPair || dissPairCount >= 3 || (isBeat3 && dissPairCount >= 2)) cost += 75;
+    else cost += 25 + (dissPairCount >= 2 ? 55 : 0);
+  }
+  if (bassIsEditableNct && nIds >= 3) {
+    const bassLine = lines[companionIds.indexOf(bass)];
+    const bassHalfNote = bassLine && (bassLine.endStep - bassLine.startStep) >= HALF;
+    if ((ctCount >= 2 && bassNctConsWithCt === 0) || bassNctHarsh || (bassHalfNote && bassNctDissWithAny >= 2)) {
+      cost += 75; // Y67_NCT_CLASH.bass
+    }
+  }
+  if (hasM9OrM2EditableNct && nIds >= 3) {
+    cost += 65; // Y67_NCT_CLASH.harsh
   }
   const disbalance = hasRegisterDisbalance(activeIds, pitches, ranges) ? state.disbalance + duration : 0;
   if (disbalance > 6 * QUARTER) {
@@ -1088,19 +1461,21 @@ function countMelodyNctRed(val) {
   return (val?.violations || []).filter(i => i.severity === 'red' && i.code === 'R06_NCT' && i.voices?.length === 1).length;
 }
 
-function betterCandidate(candidate, best) {
+function betterCandidate(candidate, best, allowHalfBars = false) {
   if (!best) return true;
   const a = candidate.validation;
   const b = best.validation;
   const nctDiff = a.redCount > 0 && a.redCount === b.redCount ? countMelodyNctRed(a) - countMelodyNctRed(b) : 0;
-  return (a.redCount - b.redCount || nctDiff || a.styleExceptions.length - b.styleExceptions.length || a.yellowCost - b.yellowCost
-    || (a.greenCost - b.greenCost) * GREEN_COST_WEIGHT + candidate.music - best.music) < 0;
+  const styleDiff = allowHalfBars ? 0 : (a.styleExceptions.length - b.styleExceptions.length);
+  const styleSoft = allowHalfBars ? (a.styleExceptions.length - b.styleExceptions.length) * 65 : 0;
+  return (a.redCount - b.redCount || nctDiff || styleDiff || a.yellowCost - b.yellowCost
+    || (a.greenCost - b.greenCost) * GREEN_COST_WEIGHT + styleSoft + candidate.music - best.music) < 0;
 }
 
 async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPreview, { onlyMeasures = null, deadlineMs = Infinity } = {}) {
   let best = initial;
   const { context } = initial;
-  const { companionIds, measures, meterId, barSteps, customRanges, keyCtx, track, activeIds, harmonicRhythm } = context;
+  const { companionIds, measures, meterId, barSteps, customRanges, keyCtx, track, activeIds, harmonicRhythm, allowHalfBars } = context;
   const harmonyOptions = melodyHarmonyPlans(track, measures, QUARTER, keyCtx, activeIds.length, harmonicRhythm, false, meterId);
   const attemptPiece = (piece, plans, measure) => {
     const needViolations = best.validation.redCount > 0;
@@ -1131,12 +1506,12 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
       const nctDiff = validation.redCount > 0 ? countMelodyNctRed(validation) - countMelodyNctRed(best.validation) : 0;
       if (nctDiff > 0) return;
       if (nctDiff === 0) {
-        const excDiff = validation.styleExceptions.length - best.validation.styleExceptions.length;
+        const excDiff = allowHalfBars ? 0 : (validation.styleExceptions.length - best.validation.styleExceptions.length);
         if (excDiff > 0 || (excDiff === 0 && validation.yellowCost > best.validation.yellowCost)) return;
       }
     }
     const candidate = { ...best, piece, validation, plans, music: computeMusicalityPenalty(piece, validation) };
-    if (betterCandidate(candidate, best)) {
+    if (betterCandidate(candidate, best, allowHalfBars)) {
       if (!needViolations) {
         candidate.validation = validatePiece(piece, {
           includeStrictNotes: false,
@@ -1356,6 +1731,13 @@ export function createFixedMeasureWorkerContext(init) {
   const ivLookup = getIntervalLookup(keyCtx);
   const plans = melodyHarmonyPlans(track, init.measures, QUARTER, keyCtx, init.activeIds.length, init.harmonicRhythm, init.broad, init.meterId);
   const planLookupByMeasure = plans.map(opts => new Map(opts.map(p => [p.key, p])));
+  const tonicRootChord = keyCtx.chords.find(c => c.rootDeg === 0 && c.inversion === 0 && !c.isMusicaFicta) || null;
+  const bar0Downbeat = init.bounds.start === 0 ? track.atStep[0] : null;
+  const tonicFitsBar0 = Boolean(tonicRootChord && init.bounds.start === 0 && (!bar0Downbeat || tonicRootChord.pcsSet.has(mod12(bar0Downbeat.pitch))));
+  const hasPickup = track.firstOnsetStep > 0 && track.firstOnsetStep < init.barSteps;
+  const bar1Downbeat = init.measures > 1 ? track.atStep[init.barSteps] : null;
+  const tonicFitsBar1 = Boolean(hasPickup && tonicRootChord && (!bar1Downbeat || tonicRootChord.pcsSet.has(mod12(bar1Downbeat.pitch))));
+  const allowHalfBars = init.harmonicRhythm === 'half-bars';
   const context = {
     timing: init.timing,
     bounds: init.bounds,
@@ -1377,6 +1759,10 @@ export function createFixedMeasureWorkerContext(init) {
     melodyId: init.melodyId,
     bassId: init.bassId,
     harmonicRhythm: init.harmonicRhythm,
+    allowHalfBars,
+    tonicFitsBar0,
+    hasPickup,
+    tonicFitsBar1,
     entrySteps: init.entrySteps,
     scalePitches,
     pitchDomains,
@@ -1445,29 +1831,31 @@ export function runFixedMeasureGroupTask(workerCtx, task) {
         maxRedCount: maxRed,
       });
       if (validation.aborted) continue;
+      const allowHB = context.allowHalfBars;
       const skipMusic = best && (
         validation.redCount > best.validation.redCount
         || (validation.redCount === best.validation.redCount && (
           (validation.redCount > 0 && countMelodyNctRed(validation) > countMelodyNctRed(best.validation))
           || (validation.redCount === 0 && (
-            validation.styleExceptions.length > best.validation.styleExceptions.length
-            || (validation.styleExceptions.length === best.validation.styleExceptions.length && validation.yellowCost > best.validation.yellowCost)
+            (!allowHB && validation.styleExceptions.length > best.validation.styleExceptions.length)
+            || ((allowHB || validation.styleExceptions.length === best.validation.styleExceptions.length) && validation.yellowCost > best.validation.yellowCost)
           ))
         ))
       );
       const music = skipMusic ? Infinity : computeMusicalityPenalty(piece, validation);
       const candidate = { piece, validation, music, planKeys: state.plans.map(p => p.key) };
-      if (betterCandidate(candidate, best)) best = candidate;
+      if (betterCandidate(candidate, best, allowHB)) best = candidate;
       if (validation.redCount > 0 && validation.redCount <= 2) topFinal.push(candidate);
     }
     if (topFinal.length > 3) {
-      topFinal.sort((a, b) => (betterCandidate(a, b) ? -1 : 1));
+      topFinal.sort((a, b) => (betterCandidate(a, b, context.allowHalfBars) ? -1 : 1));
       topFinal.length = 3;
     }
     return { best, topFinal };
   }
 
   const assessed = [];
+  const styleExcWeight = context.allowHalfBars ? (context.qPerBar === 3 ? 220 : 125) : 800;
   for (const state of arrivals) {
     const piece = materialize(context, state, melodyTrack);
     const validation = validatePiece(piece, {
@@ -1482,8 +1870,14 @@ export function runFixedMeasureGroupTask(workerCtx, task) {
       frontierStep: frontier,
       maxRedCount: Infinity,
     });
+    let nextFreezeCost = validation.beforeSplitRuleCost;
+    if (context.allowHalfBars && winSplitStep != null && validation.styleExceptions.length) {
+      let preSplitExc = 0;
+      for (const ex of validation.styleExceptions) if (ex.step < winSplitStep) preSplitExc++;
+      nextFreezeCost -= preSplitExc * (800 - styleExcWeight);
+    }
     const frozenRuleCost = useWindow ? (state.frozenRuleCost || 0) + (state.nextFreezeCost || 0) : 0;
-    const windowRuleCost = validation.styleExceptions.length * 800
+    const windowRuleCost = validation.styleExceptions.length * styleExcWeight
       + validation.redCost - validation.frontierPendingReds * 9600
       + validation.yellowCost * 2.4 + validation.yellowCount * 140
       + validation.greenCost * 0.25;
@@ -1495,7 +1889,7 @@ export function runFixedMeasureGroupTask(workerCtx, task) {
       guideCost: 0,
       ruleCost: frozenRuleCost + windowRuleCost,
       frozenRuleCost,
-      nextFreezeCost: validation.beforeSplitRuleCost,
+      nextFreezeCost,
       disbalance: state.disbalance,
       barOpening: state.barOpening,
     });

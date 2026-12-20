@@ -70,9 +70,12 @@ function assess(piece,profile) {
   const reference=validatePiece(piece), v=evaluateProfile(reference,profile);
   const texture=textureIssues(piece,reference);
   const music=computeMusicalityPenalty(piece,reference);
+  const allowHalfBars=piece.harmonicRhythm==='half-bars';
+  const hardStyle=allowHalfBars ? 0 : (v.styleExceptions?.length??0);
+  const softStyle=allowHalfBars ? (v.styleExceptions?.length??0)*55 : 0;
   return {piece,reference,music,rank:[v.redCount,v.redCost,v.yellowCount,v.yellowCost,
-    texture.length,texture.reduce((sum,t)=>sum+t.cost,0),v.styleExceptions?.length??0,
-    music+GREEN_COST_WEIGHT*v.greenCost]};
+    texture.length,texture.reduce((sum,t)=>sum+t.cost,0),hardStyle,
+    music+GREEN_COST_WEIGHT*v.greenCost+softStyle]};
 }
 function compare(x,y) {
   for (let i=0;i<x.rank.length;i++) if (x.rank[i]!==y.rank[i]) return x.rank[i]-y.rank[i];
@@ -158,7 +161,7 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
     assertLocks(piece,candidate.piece,locks);
     if (candidate.rank[7] <= baseline.rank[7]) {
       if (!best || compare(candidate,best)<0) best=candidate;
-    } else if (baseline.reference.redCount === 0 && baseline.reference.yellowCount === 0
+    } else if (baseline.reference.redCount === 0
       && candidate.reference.greenCost <= baseline.reference.greenCost) {
       if (!alternateBest || compare(candidate,alternateBest)<0) alternateBest=candidate;
     }

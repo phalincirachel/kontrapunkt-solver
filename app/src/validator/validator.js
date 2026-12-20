@@ -36,13 +36,13 @@ export const ARTINFUSER_RULES = Object.freeze({
   R47_SIM_2ND:    { sec: '§47A',      severity: 'red', cost: 10000, title: 'Gerade Bewegung in eine kleine oder unvorbereitete große Sekunde' },
   R48_START_NOTE: { sec: '§5/§48',    severity: 'red', cost: 10000, title: 'Stimmeinsatz mit harmoniefremdem Ton oder scharfer Dissonanz' },
   R50_CROSS_RED:  { sec: '§50',       severity: 'red', cost: 10000, title: 'Verbotene Stimmkreuzung (nicht-benachbart, 2-stimmig, Randtakt oder >1.5 Takte)' },
-  R52_DOUBLING:   { sec: '§52',       severity: 'red', cost: 10000, title: 'Verbotene Verdopplung (Leitton oder Vorhaltston)' },
+  R52_DOUBLING:   { sec: '§52',       severity: 'red', cost: 10000, title: 'Verbotene Verdopplung (Leitton, Vorhalt oder harmoniefremder Ton)' },
   R53_UNISON_RED: { sec: '§53',       severity: 'red', cost: 10000, title: 'Unzulässiger Einklang auf Takt-Eins oder durch gerade Bewegung' },
   R54_FOURTH:     { sec: '§54',       severity: 'red', cost: 10000, title: 'Unzulässige harmonische Quarte über dem Bass' },
   R55_TRITONE:    { sec: '§55',       severity: 'red', cost: 10000, title: 'Verbotener oder unaufgelöster harmonischer Tritonus' },
   R57_CADENCE:    { sec: '§57',       severity: 'red', cost: 10000, title: 'Pflichtharmonie verletzt (Anfang I, Penultima V/VII6, Schluss I)' },
   R58_AMBIGUOUS:  { sec: '§58',       severity: 'red', cost: 10000, title: 'Mehrdeutiger Akkordbeginn (kein Akkordton auf Zählzeit 1)' },
-  R64_SUS_RES:    { sec: '§64',       severity: 'red', cost: 10000, title: 'Vorhaltsauflösung verdoppelt durch gerade Bewegung in die Oktave' },
+  R64_SUS_RES:    { sec: '§64',       severity: 'red', cost: 10000, title: 'Vorhaltsauflösung gestört oder durch gerade Bewegung verdoppelt' },
   R65_SUS_CLASH:  { sec: '§65',       severity: 'red', cost: 10000, title: 'Vorhalt klingt unzulässig gleichzeitig mit seinem Auflösungston' },
   R67_VERT_DISS:  { sec: '§46-47/§67',severity: 'red', cost: 10000, title: 'Unzulässige vertikale Dissonanz zwischen Stimmen' },
   R68_DNT_UNISON: { sec: '§68',       severity: 'red', cost: 10000, title: 'Doppelwechselnote (DNT) mündet direkt in einen Einklang' },
@@ -59,7 +59,9 @@ export const ARTINFUSER_RULES = Object.freeze({
   Y21_SP5_QUAVERS:{ sec: '§21/§25',   severity: 'yellow', cost: 360, title: 'Achtel außerhalb eines schrittweise geführten Paars' },
   Y23_SP5_REPEAT: { sec: '§23A',      severity: 'yellow', cost: 220, title: 'Gleicher Rhythmus in benachbarten Takten' },
   Y63_SP5_RES:    { sec: '§63/§64',   severity: 'yellow', cost: 260, title: 'Kurze oder mit Achteln verzierte Vorhaltsauflösung' },
+  Y66_HALF_NEIGHBOR:{ sec: '§66',     severity: 'yellow', cost: 320, title: 'Wechselnote als halbe Note (nur Durchgang als Halbe)' },
   Y66_SP5_DOWNBEAT:{ sec: '§66',      severity: 'yellow', cost: 320, title: 'Durchgangs- oder Wechselnote auf der schweren Zählzeit' },
+  Y67_NCT_CLASH:  { sec: '§67',       severity: 'yellow', cost: 340, title: 'Scharfe Dissonanz oder Häufung harmoniefremder Töne' },
   Y68_SP5_LENGTH: { sec: '§68/§69',   severity: 'yellow', cost: 260, title: 'Unübliche Notenlängen in Doppelwechselnote oder Cambiata' },
   Y24_STEPS:      { sec: '§24',       severity: 'yellow', cost: 220, title: 'Übermäßig lange Stufenkette in einer Richtung' },
   Y25_LEAPS:      { sec: '§25/§27',   severity: 'yellow', cost: 300, title: 'Sprungdichte, fehlende Quint-Kompensation, Sprunghäufung oder gleichgerichtete Sprünge' },
@@ -832,6 +834,8 @@ export function validatePiece(piece, {
         }
         if (isFloridRole(role) && info?.downbeatException) {
           addV('Y66_SP5_DOWNBEAT', sp.startStep, `${vName}: Durchgangs- oder Wechselnote auf der schweren Zählzeit (§66).`, [vId]);
+        } else if (!isMelody && info?.type === 'neighbor' && sp.durationSteps >= half) {
+          addV('Y66_HALF_NEIGHBOR', sp.startStep, `${vName}: Wechselnote ${pitchName(sp.pitch, keyCtx)} als halbe Note (im strengen Kontrapunkt nur Durchgang als Halbe, §66).`, [vId]);
         }
         if (isFloridRole(role) && info?.unusualFigureLengths) {
           addV('Y68_SP5_LENGTH', sp.startStep, `${vName}: Dauer der Töne in Doppelwechselnote oder Cambiata (§68/§69).`, [vId]);
@@ -1555,9 +1559,10 @@ export function validatePiece(piece, {
     if (aborted) return makeAborted();
     const h = harmonyAtStep[s];
     const isBeat1 = (s % barSteps) === 0;
+    const isBeat3 = qPerBar === 4 && (s % barSteps) === half;
     const isHarmonyStart = h && s === h.startStep;
 
-    if (s > 0 && crossingRuns.size === 0 && !isBeat1 && !isHarmonyStart && !(h && s === h.endStep - 1)) {
+    if (s > 0 && crossingRuns.size === 0 && !isBeat1 && !isBeat3 && !isHarmonyStart && !(h && s === h.endStep - 1)) {
       let anyChange = false;
       for (let vi = 0; vi < activeVoiceIds.length; vi++) {
         const trackAt = voices[activeVoiceIds[vi]].atStep;
@@ -1634,7 +1639,7 @@ export function validatePiece(piece, {
       if (ltHolders.length >= 2) {
         const allSp1 = activeVoiceIds.every(v => voices[v].role === 'cantus' || voices[v].role === 'sp1');
         if (isHarmonyStart && !allSp1) {
-          addV('R52_DOUBLING', s, 'Leittonverdopplung auf dem ersten Schlag des Akkords verboten (§52).', ltHolders.map(x => x.vId));
+          addV('R52_DOUBLING', s, 'Leittonverdopplung auf dem ersten Schlag des Akkords verboten (§52).', ltHolders.map(x => x.vId), 'leading');
         } else if (h && s === h.endStep - 1) {
           // §52: at chord end, two LTs must resolve stepwise in opposite directions!
           const dirs = ltHolders.map(x => {
@@ -1644,7 +1649,7 @@ export function validatePiece(piece, {
             return Math.abs(diff) <= 2 ? Math.sign(diff) : 0;
           });
           if (!(dirs.includes(1) && dirs.includes(-1))) {
-            addV('R52_DOUBLING', s, 'Verdoppelter Leitton am Akkordende ohne gegenläufige Auflösung (§52).', ltHolders.map(x => x.vId));
+            addV('R52_DOUBLING', s, 'Verdoppelter Leitton am Akkordende ohne gegenläufige Auflösung (§52).', ltHolders.map(x => x.vId), 'leading');
           }
         }
       }
@@ -1757,7 +1762,7 @@ export function validatePiece(piece, {
 
           // §52 Doubling a suspension tone is prohibited on any beat during suspension
           if (mod12(other.pitch) === susPc) {
-            addV('R52_DOUBLING', s, 'Verdopplung eines dissonanten Vorhaltstons ist verboten (§52).', [susItem.vId, other.vId]);
+            addV('R52_DOUBLING', s, 'Verdopplung eines dissonanten Vorhaltstons ist verboten (§52).', [susItem.vId, other.vId], 'suspension');
           }
           // §65 Fn. 44: Suspension sounding simultaneously with its resolution pitch class is prohibited on ANY beat!
           if (mod12(other.pitch) === resPc) {
@@ -1907,11 +1912,26 @@ export function validatePiece(piece, {
         const lIsCT = isChordToneAtStep(lNct, s);
         const bothChordTones = uIsCT && lIsCT;
         const involvesActualBass = loPitch === actualBass.pitch;
+        const uActiveSus = uNct?.type === 'suspension' && uNct.isDissonantSuspension && s >= uNct.susStep;
+        const lActiveSus = lNct?.type === 'suspension' && lNct.isDissonantSuspension && s >= lNct.susStep;
+
+        // §52 [RED] Octave/unison doubling of a non-chord tone (except clean weak-beat contrary-motion upper-voice passing exchange)
+        if (!uIsCT && !lIsCT && !uActiveSus && !lActiveSus && semiMod === 0 && (uSt.isOnset || lSt.isOnset || isHarmonyStart)) {
+          const weakBeat = qPerBar === 4 ? ((s % barSteps) % half !== 0) : ((s % barSteps) !== 0);
+          const bothPassing = uNct?.type === 'passing' && lNct?.type === 'passing';
+          const neitherBass = uId !== actualBass.vId && lId !== actualBass.vId;
+          const prevU = s > 0 ? voices[uId].atStep[s - 1] : null;
+          const prevL = s > 0 ? voices[lId].atStep[s - 1] : null;
+          const dU = prevU ? uSt.pitch - prevU.pitch : 0;
+          const dL = prevL ? lSt.pitch - prevL.pitch : 0;
+          const contraryOctave = uSt.pitch !== lSt.pitch && uSt.isOnset && lSt.isOnset && dU !== 0 && dL !== 0 && Math.sign(dU) === -Math.sign(dL);
+          if (!(weakBeat && bothPassing && neitherBass && contraryOctave)) {
+            addV('R52_DOUBLING', s, `Verdopplung eines harmoniefremden Tons (${pitchName(uSt.pitch, keyCtx)}, §52).`, [uId, lId], 'nct');
+          }
+        }
 
         // §54 Harmonic 4th with actual lowest sounding voice
         if (involvesActualBass && semiMod === 5) {
-          const uActiveSus = uNct?.type === 'suspension' && uNct.isDissonantSuspension && s >= uNct.susStep;
-          const lActiveSus = lNct?.type === 'suspension' && lNct.isDissonantSuspension && s >= lNct.susStep;
           const isAllowed43Sus = uActiveSus || lActiveSus;
           const isAllowedPenultV7 = h?.chord?.isSeventh && measureIdx === measures - 2 && numVoices >= 4;
           const bassVId = actualBass.vId;
@@ -1932,6 +1952,18 @@ export function validatePiece(piece, {
             addV('R55_TRITONE', s, `Harmonischer Tritonus zweier Akkordtöne mit dem Bass verboten (§55A).`, [uId, lId]);
           } else if (keyCtx.isAncient && !h?.chord?.isMusicaFicta) {
             addV('R55_TRITONE', s, `Harmonischer Tritonus zweier Akkordtöne in Kirchentonart verboten (§55B).`, [uId, lId]);
+          }
+        }
+
+        // §67 [RED] Two simultaneous non-chord tones forming a tritone or Bass-4th without contrary motion (or Bass tritone in any motion)
+        if (!uIsCT && !lIsCT && !uActiveSus && !lActiveSus && (semiMod === 6 || (semiMod === 5 && involvesActualBass))) {
+          const prevU = s > 0 ? voices[uId].atStep[s - 1] : null;
+          const prevL = s > 0 ? voices[lId].atStep[s - 1] : null;
+          const dU = prevU ? uSt.pitch - prevU.pitch : 0;
+          const dL = prevL ? lSt.pitch - prevL.pitch : 0;
+          const contrary = prevU && prevL && uSt.isOnset && lSt.isOnset && dU !== 0 && dL !== 0 && Math.sign(dU) === -Math.sign(dL);
+          if (!contrary || (semiMod === 6 && involvesActualBass)) {
+            addV('R67_VERT_DISS', s, `Zwei harmoniefremde Töne bilden ${semiMod === 6 ? 'einen Tritonus' : 'eine Quarte über dem Bass'} (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §67).`, [uId, lId]);
           }
         }
 
@@ -1988,6 +2020,97 @@ export function validatePiece(piece, {
                   // §67 Simultaneous NCTs (including oblique when one NCT is held!) require contrary motion!
                   addV('R67_VERT_DISS', s, `Zwei harmoniefremde Töne dissonieren ohne Gegenbewegung (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §67).`, [uId, lId]);
                 }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // §67 Musical Counterpoint: Beat-3 / cluster NCT overload, unanchored/harsh Bass NCT, and harsh m9/m2 NCT clashes
+    if (sounding.length >= 3) {
+      const nonSusNcts = [];
+      const ctItems = [];
+      for (let i = 0; i < sounding.length; i++) {
+        const x = sounding[i];
+        if (isChordToneAtStep(x.nct, s)) {
+          ctItems.push(x);
+        } else if (x.nct && x.nct.type !== 'invalid_nct' && !(x.nct.type === 'suspension' && x.nct.isDissonantSuspension && s >= x.nct.susStep)) {
+          nonSusNcts.push(x);
+        }
+      }
+      const editableNcts = nonSusNcts.filter(x => voices[x.vId].role !== 'melody');
+      const anyNctOnset = nonSusNcts.some(x => x.st.isOnset);
+      if (editableNcts.length > 0 && (anyNctOnset || isBeat3)) {
+        let flaggedNctStep = false;
+        if (nonSusNcts.length >= 2) {
+          let dissPairs = 0;
+          let hasHarsh = false;
+          for (let i = 0; i < nonSusNcts.length; i++) {
+            const a = nonSusNcts[i];
+            for (let j = 0; j < sounding.length; j++) {
+              const b = sounding[j];
+              if (b.vId === a.vId) continue;
+              if (!isChordToneAtStep(b.nct, s) && b.vId < a.vId) continue;
+              const lo = Math.min(a.pitch, b.pitch);
+              const hi = Math.max(a.pitch, b.pitch);
+              const raw = hi - lo;
+              const sm = mod12(raw);
+              const isBass = lo === actualBass.pitch;
+              if (sm === 1 || sm === 2 || sm === 6 || sm === 10 || sm === 11 || (sm === 5 && isBass)) {
+                dissPairs++;
+                if (raw <= 2 || raw === 13 || sm === 11 || (sm === 6 && isBass)) hasHarsh = true;
+              }
+            }
+          }
+          if (hasHarsh || dissPairs >= 3 || (isBeat3 && dissPairs >= 2)) {
+            addV('Y67_NCT_CLASH', s,
+              isBeat3
+                ? 'Zwei oder mehr harmoniefremde Töne gleichzeitig auf dem betonten dritten Schlag (§67).'
+                : 'Gleichzeitige harmoniefremde Töne erzeugen eine harte Dissonanzballung (§67).',
+              nonSusNcts.map(x => x.vId), 'cluster');
+            flaggedNctStep = true;
+          }
+        }
+        if (!flaggedNctStep && editableNcts.some(x => x.vId === actualBass.vId) && (actualBass.st.isOnset || isBeat3)) {
+          let consWithCt = 0;
+          let dissWithAny = 0;
+          let harshBass = false;
+          for (let i = 0; i < sounding.length; i++) {
+            const o = sounding[i];
+            if (o.vId === actualBass.vId) continue;
+            const raw = o.pitch - actualBass.pitch;
+            const sm = mod12(raw);
+            const isDiss = sm === 1 || sm === 2 || sm === 5 || sm === 6 || sm === 10 || sm === 11;
+            if (isDiss) {
+              dissWithAny++;
+              if (isChordToneAtStep(o.nct, s) && (raw === 1 || raw === 13 || sm === 11)) harshBass = true;
+            } else if (isChordToneAtStep(o.nct, s)) {
+              consWithCt++;
+            }
+          }
+          const unanchored = ctItems.length >= 2 && consWithCt === 0;
+          const longDissBass = actualBass.st.span.durationSteps >= half && dissWithAny >= 2;
+          if (unanchored || harshBass || longDissBass) {
+            addV('Y67_NCT_CLASH', s,
+              `Harmoniefremder Basston (${pitchName(actualBass.pitch, keyCtx)}) dissoniert scharf oder ohne konsonanten Halt gegen die Oberstimmen (§67).`,
+              [actualBass.vId], 'bass');
+            flaggedNctStep = true;
+          }
+        }
+        if (!flaggedNctStep) {
+          for (let i = 0; i < editableNcts.length && !flaggedNctStep; i++) {
+            const nctItem = editableNcts[i];
+            for (let j = 0; j < ctItems.length; j++) {
+              const ctItem = ctItems[j];
+              if (!nctItem.st.isOnset && !ctItem.st.isOnset && !isBeat3) continue;
+              const raw = Math.abs(nctItem.pitch - ctItem.pitch);
+              if (raw === 13 || raw === 1) {
+                addV('Y67_NCT_CLASH', s,
+                  `Harmoniefremder Ton (${VOICE_NAMES_DE[nctItem.vId]}: ${pitchName(nctItem.pitch, keyCtx)}) reibt sich in ${raw === 1 ? 'kleiner Sekunde' : 'kleiner None'} an Akkordton ${pitchName(ctItem.pitch, keyCtx)} (§67).`,
+                  [nctItem.vId, ctItem.vId], 'harsh');
+                flaggedNctStep = true;
+                break;
               }
             }
           }
@@ -2366,6 +2489,14 @@ export function validatePiece(piece, {
       if (!resSp) continue;
       const resStep = resSp.startStep;
       const dSus = resSp.pitch - notes[i].pitch;
+      const isTrueDissSus = info?.type === 'suspension' && info.isDissonantSuspension;
+      let lowestAtRes = Infinity;
+      if (isTrueDissSus) {
+        for (const id of activeVoiceIds) {
+          const st = voices[id].atStep[resStep];
+          if (st && st.pitch < lowestAtRes) lowestAtRes = st.pitch;
+        }
+      }
 
       for (const otherId of activeVoiceIds) {
         if (otherId === vId) continue;
@@ -2394,7 +2525,22 @@ export function validatePiece(piece, {
         if (oRes.isOnset && oPreRes && resMod === 0) {
           const dOther = oRes.pitch - oPreRes.pitch;
           if (dSus !== 0 && dOther !== 0 && Math.sign(dSus) === Math.sign(dOther)) {
-            addV('R64_SUS_RES', resStep, `Vorhaltsauflösung (${VOICE_NAMES_DE[vId]}) verdoppelt ${VOICE_NAMES_DE[otherId]} durch gerade Bewegung in die Oktave/Prime (§64).`, [vId, otherId]);
+            addV('R64_SUS_RES', resStep, `Vorhaltsauflösung (${VOICE_NAMES_DE[vId]}) verdoppelt ${VOICE_NAMES_DE[otherId]} durch gerade Bewegung in die Oktave/Prime (§64).`, [vId, otherId], 'similar');
+          }
+        }
+
+        // §64 [RED] Disturbed suspension resolution: resolution note must not be dissonantly clashed by another voice's non-chord tone!
+        if (isTrueDissSus) {
+          const oNct = nctMap.get(otherId)[oRes.noteIndex];
+          const oIsCT = isChordToneAtStep(oNct, resStep);
+          const oActiveSus = oNct?.type === 'suspension' && oNct.isDissonantSuspension && resStep >= oNct.susStep;
+          if (!oIsCT && !oActiveSus) {
+            const involvesBassAtRes = Math.min(resSp.pitch, oRes.pitch) === lowestAtRes;
+            if (resMod === 1 || resMod === 2 || resMod === 6 || resMod === 10 || resMod === 11 || (resMod === 5 && involvesBassAtRes)) {
+              addV('R64_SUS_RES', resStep,
+                `Vorhaltsauflösung (${VOICE_NAMES_DE[vId]}: ${pitchName(resSp.pitch, keyCtx)}) wird durch harmoniefremden Ton (${VOICE_NAMES_DE[otherId]}: ${pitchName(oRes.pitch, keyCtx)}) dissonant gestört (§64).`,
+                [vId, otherId], 'disturbed');
+            }
           }
         }
       }

@@ -241,12 +241,17 @@ async function solveBase({
   const maxSkeletons = screening || isFast ? profile.skeletons : isThorough ? 20 : 14;
   const { structureWidth, floridWidth, validateTopK } = profile;
 
-  const runTier = async (tier, pctStart, pctSpan, allowOctaveSwitch = true, feedbackPenalty = null, entryOverride = null) => {
+  const runTier = async (tier, pctStart, pctSpan, allowOctaveSwitch = true, feedbackPenalty = null, entryOverride = null, wideRescue = false) => {
     const activeEntrySteps = entryOverride ?? entrySteps;
-    const tierBeamSkel = tier === 'strict' ? structureWidth : Math.round(structureWidth * 1.45);
-    const tierMaxSkel = (feedbackPenalty || entryOverride) ? 8 : tier === 'best_effort' ? 6
+    let tierBeamSkel = tier === 'strict' ? structureWidth : Math.round(structureWidth * 1.45);
+    let tierMaxSkel = (feedbackPenalty || entryOverride) ? 8 : tier === 'best_effort' ? 6
       : tier === 'expanded' && !screening ? Math.min(22, Math.round(maxSkeletons * 1.4)) : maxSkeletons;
-    const tierBeamFlorid = tier === 'strict' ? floridWidth : Math.round(floridWidth * 1.35);
+    let tierBeamFlorid = tier === 'strict' ? floridWidth : Math.round(floridWidth * 1.35);
+    if (wideRescue) {
+      tierBeamSkel = Math.max(tierBeamSkel, 340);
+      tierMaxSkel = Math.max(tierMaxSkel, 24);
+      tierBeamFlorid = Math.max(tierBeamFlorid, 110);
+    }
 
     const tierLabel = feedbackPenalty ? 'Rückmeldung aus der Prüfung'
       : tier === 'strict' ? 'Streng' : (tier === 'expanded' ? 'Erweitert (0 Rot)' : 'Best-Effort-Ausweichmodus');
@@ -525,6 +530,16 @@ async function solveBase({
     }
   }
 
+  // Before falling back to best_effort: if narrow fast-mode search missed a 0-red route, run one wider expanded rescue!
+  if (isFast && (allCandidates.length === 0 || allCandidates[0].validation.redCount > 0)) {
+    const rescueCands = await runTier('expanded', 58, 12, true, null, null, true);
+    if (rescueCands.length > 0) {
+      const prevBest = allCandidates[0] || null;
+      allCandidates = [...allCandidates, ...rescueCands].sort(compareCandidates);
+      if (!prevBest || allCandidates[0] !== prevBest) usedTier = 'expanded';
+    }
+  }
+
   // Escalate to Tier 2 ('best_effort' — NEVER ABORTS!) ONLY if Tier 0 & Tier 1 produced zero complete candidates!
   if (allCandidates.length === 0) {
     const fallbackCands = await runTier('best_effort', 60, 18);
@@ -574,7 +589,7 @@ async function solveBase({
       const strictFb = await runTier('strict', 71, 4, false, feedbackPenalty);
       if (strictFb.length > 0) allCandidates = [...allCandidates, ...strictFb].sort(compareCandidates);
       if (allCandidates[0].validation.redCount > 0) {
-        const feedback = await runTier('expanded', 74, 4, false, feedbackPenalty);
+        const feedback = await runTier('expanded', 74, 4, false, feedbackPenalty, null, true);
         if (feedback.length > 0) allCandidates = [...allCandidates, ...feedback].sort(compareCandidates);
       }
     }
@@ -1105,7 +1120,8 @@ function checkFigureAgainstFixedVoices({
       }
 
       // §52 & §65 Fn. 44: Prohibits doubling suspension OR sounding its resolution on ANY beat while suspension sounds!
-      if (fSt.isTiedAcrossBar && !chord.pcsSet.has(mod12(fSt.pitch)) && b < (qPerBar === 3 ? 1 : 2)) {
+      const susResBeat = qPerBar === 3 ? 1 : 2;
+      if (fSt.isTiedAcrossBar && !chord.pcsSet.has(mod12(fSt.pitch)) && b < susResBeat) {
         if (mod12(p) === mod12(fSt.pitch)) return false;
         const nextFSp = fixedPiece.voices[fId].notes[fSt.noteIndex + 1];
         if (nextFSp && mod12(p) === mod12(nextFSp.pitch)) {
@@ -1120,6 +1136,22 @@ function checkFigureAgainstFixedVoices({
           const allowed4v = numVoices >= 4 && (vIdxInActive - fIdxInActive) >= 2 && (hasFixedBetween || hasFloridBetween);
           const resBelow = p < fSt.pitch && distGreater2nd && (vId === botVoiceId || allowed4v);
           if (!resBelow) return false;
+        }
+      }
+      // §64 [RED] Disturbed suspension resolution: florid NCT at susResBeat must not clash with resolving SP4 suspension!
+      if (b === susResBeat && !pIsChordTone && fixedPiece.voices[fId].role === 'sp4' && fSt.isOnset && fSt.noteIndex > 0) {
+        const prevFSp = fixedPiece.voices[fId].notes[fSt.noteIndex - 1];
+        if (prevFSp && prevFSp.crossesBarline && !chord.pcsSet.has(mod12(prevFSp.pitch))) {
+          const smRes = mod12(Math.abs(p - fSt.pitch));
+          let minAtS = p;
+          for (const id2 of fixedVoiceIds) {
+            const st2 = fixedPiece.voices[id2].atStep[s];
+            if (st2 && st2.pitch < minAtS) minAtS = st2.pitch;
+          }
+          const bassInRes = Math.min(p, fSt.pitch) === minAtS;
+          if (smRes === 1 || smRes === 2 || smRes === 6 || smRes === 10 || smRes === 11 || (smRes === 5 && bassInRes)) {
+            return false;
+          }
         }
       }
 
@@ -1760,6 +1792,23 @@ function checkAndScoreMeasureCoupling({
       }
     }
 
+    // §64 [RED] Disturbed suspension resolution: SP4 resolution at k must not be clashed by another voice's non-chord tone!
+    if (k > 0 && k < qPerBar) {
+      for (const susId of sounding) {
+        if (voiceRoles[susId] !== 'sp4' || !chordToneAt[k][susId] || chordToneAt[k - 1][susId] || pitchAt[k - 1][susId] == null) continue;
+        const resPitch = pitchAt[k][susId];
+        for (const otherId of sounding) {
+          if (otherId === susId || chordToneAt[k][otherId]) continue;
+          const otherIsSus = voiceRoles[otherId] === 'sp4' && !chordToneAt[k][otherId];
+          if (otherIsSus) continue;
+          const oPitch = pitchAt[k][otherId];
+          const lo = Math.min(resPitch, oPitch);
+          const sm = mod12(Math.abs(resPitch - oPitch));
+          if ((sm === 1 || sm === 2 || sm === 6 || sm === 10 || sm === 11 || (sm === 5 && lo === bassPitch)) && rejectOrPen(10000)) return null;
+        }
+      }
+    }
+
     if (k === qPerBar) {
       const lowIsSus = voiceRoles[lowestV] === 'sp4' && !chordToneAt[qPerBar][lowestV];
       if (!lowIsSus && mod12(bassPitch) !== nextChord.bassPc && rejectOrPen(10000)) return null;
@@ -1869,13 +1918,65 @@ function checkAndScoreMeasureCoupling({
       }
     }
 
-    // Strong Beat-3 harmonic clarity: avoid BOTH florid voices being non-chord tones simultaneously on Beat 3!
-    if (k === 2 && floridVoiceIds.length >= 2 && qPerBar === 4) {
-      let beat3NctCount = 0;
-      for (const fv of floridVoiceIds) {
-        if (pitchAt[2][fv] !== null && !chordToneAt[2][fv]) beat3NctCount++;
+    // Strong Beat-3 harmonic clarity & §67 Musical Counterpoint (Y67_NCT_CLASH alignment)
+    if (k < qPerBar && sounding.length >= 3) {
+      const nonSusNcts = [];
+      let ctCount = 0;
+      for (const v of sounding) {
+        if (chordToneAt[k][v]) ctCount++;
+        else if (!(voiceRoles[v] === 'sp4' && k < (qPerBar === 3 ? 1 : 2))) nonSusNcts.push(v);
       }
-      if (beat3NctCount >= 2) cost += 240;
+      if (nonSusNcts.length >= 2) {
+        let dissPairs = 0;
+        let hasHarsh = false;
+        for (const a of nonSusNcts) {
+          for (const b of sounding) {
+            if (b === a) continue;
+            if (!chordToneAt[k][b] && b < a) continue;
+            const raw = Math.abs(pitchAt[k][a] - pitchAt[k][b]);
+            const sm = mod12(raw);
+            const isB = Math.min(pitchAt[k][a], pitchAt[k][b]) === bassPitch;
+            if (sm === 1 || sm === 2 || sm === 6 || sm === 10 || sm === 11 || (sm === 5 && isB)) {
+              dissPairs++;
+              if (raw <= 2 || raw === 13 || sm === 11 || (sm === 6 && isB)) hasHarsh = true;
+            }
+          }
+        }
+        if (hasHarsh || dissPairs >= 3 || (k === 2 && qPerBar === 4 && dissPairs >= 2)) cost += 585;
+      }
+      if (nonSusNcts.includes(lowestV)) {
+        let consWithCt = 0;
+        let dissWithAny = 0;
+        let harshBass = false;
+        for (const o of sounding) {
+          if (o === lowestV) continue;
+          const raw = pitchAt[k][o] - bassPitch;
+          const sm = mod12(raw);
+          const isDiss = sm === 1 || sm === 2 || sm === 5 || sm === 6 || sm === 10 || sm === 11;
+          if (isDiss) {
+            dissWithAny++;
+            if (chordToneAt[k][o] && (raw === 1 || raw === 13 || sm === 11)) harshBass = true;
+          } else if (chordToneAt[k][o]) {
+            consWithCt++;
+          }
+        }
+        const bassHalfNote = voiceRoles[lowestV] === 'sp2' && qPerBar === 4;
+        if ((ctCount >= 2 && consWithCt === 0) || harshBass || (bassHalfNote && dissWithAny >= 2)) {
+          cost += 585; // Y67_NCT_CLASH.bass
+        }
+      }
+      if (nonSusNcts.length > 0 && ctCount > 0) {
+        let hasM9OrM2 = false;
+        for (const a of nonSusNcts) {
+          for (const b of sounding) {
+            if (b === a || !chordToneAt[k][b]) continue;
+            const raw = Math.abs(pitchAt[k][a] - pitchAt[k][b]);
+            if (raw === 13 || raw === 1) { hasM9OrM2 = true; break; }
+          }
+          if (hasM9OrM2) break;
+        }
+        if (hasM9OrM2) cost += 585; // Y67_NCT_CLASH.harsh
+      }
     }
 
     const activeStepLt = hChord.usesFictaLeadingTone
@@ -1967,6 +2068,29 @@ function checkAndScoreMeasureCoupling({
         const semiMod = mod12(rawDist);
         const uCT = chordToneAt[k][uId];
         const lCT = chordToneAt[k][lId];
+        const susEndCheck = qPerBar === 3 ? 1 : 2;
+        const uIsActiveSus = voiceRoles[uId] === 'sp4' && !uCT && k < susEndCheck;
+        const lIsActiveSus = voiceRoles[lId] === 'sp4' && !lCT && k < susEndCheck;
+        // §52 [RED] Octave/unison doubling of a non-chord tone (except clean weak-beat contrary-motion upper-voice passing exchange)
+        if (!uCT && !lCT && !uIsActiveSus && !lIsActiveSus && semiMod === 0) {
+          const weakBeat = qPerBar === 4 ? (k % 2 !== 0) : (k !== 0);
+          const neitherBass = uId !== lowestV && lId !== lowestV;
+          const prevPU0 = k > 0 ? pitchAt[k - 1][uId] : state.prevStepPitches?.[uId] ?? null;
+          const prevPL0 = k > 0 ? pitchAt[k - 1][lId] : state.prevStepPitches?.[lId] ?? null;
+          const dU0 = prevPU0 != null ? pU - prevPU0 : 0;
+          const dL0 = prevPL0 != null ? pL - prevPL0 : 0;
+          const contraryOct = pU !== pL && onsetAt[k][uId] && onsetAt[k][lId] && dU0 !== 0 && dL0 !== 0 && Math.sign(dU0) === -Math.sign(dL0);
+          if (!(weakBeat && neitherBass && contraryOct) && rejectOrPen(10000)) return null;
+        }
+        // §67 [RED] Two simultaneous non-chord tones forming a tritone or Bass-4th without contrary motion (or Bass tritone)
+        if (!uCT && !lCT && !uIsActiveSus && !lIsActiveSus && (semiMod === 6 || (semiMod === 5 && lo === bassPitch))) {
+          const prevPU0 = k > 0 ? pitchAt[k - 1][uId] : state.prevStepPitches?.[uId] ?? null;
+          const prevPL0 = k > 0 ? pitchAt[k - 1][lId] : state.prevStepPitches?.[lId] ?? null;
+          const dU0 = prevPU0 != null ? pU - prevPU0 : 0;
+          const dL0 = prevPL0 != null ? pL - prevPL0 : 0;
+          const contrary = prevPU0 != null && prevPL0 != null && onsetAt[k][uId] && onsetAt[k][lId] && dU0 !== 0 && dL0 !== 0 && Math.sign(dU0) === -Math.sign(dL0);
+          if ((!contrary || (semiMod === 6 && lo === bassPitch)) && rejectOrPen(10000)) return null;
+        }
         if (isBeat1 && lo < 48 && rawDist <= 6) {
           cost += Math.min(18, Math.round(lowerIntervalMaskingCost(lo, hi, true) * 0.3));
         }
@@ -2994,7 +3118,7 @@ function buildUltimateEmergencyPiece(measures, keyCtx, voiceRoles, effectiveCf, 
 
 function isSpanSurroundedBySteps(spans, pNext, step, qPerBar = 4) {
   if (!spans || spans.length === 0) return false;
-  const idx = spans.findIndex(sp => step >= sp.startStep && step < sp.endStep);
+  const idx = spans.findIndex(sp => step >= sp.startStep && step < sp.startStep + sp.durationSteps);
   if (idx < 0) return false;
   const sp = spans[idx];
   if ((sp.startStep % qPerBar) === 0) return false;

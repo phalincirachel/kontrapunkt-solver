@@ -2168,7 +2168,8 @@ function bestFloridBridgeCostInPrevMeasure({
 
         // §52 & §65 Fn. 44: Check fixed SP4 suspension on beat 1 (and beat 2 in 4/4)!
         const fMeta = state.chosenMeta?.[fId];
-        if (b < (qPerBar === 3 ? 1 : 2) && fMeta?.isDissonantSus) {
+        const susResBeat = qPerBar === 3 ? 1 : 2;
+        if (b < susResBeat && fMeta?.isDissonantSus) {
           const susPc = mod12(fMeta.b1);
           const resPc = mod12(fMeta.resPitch);
           if (mod12(p) === susPc) { ok = false; break; }
@@ -2177,6 +2178,19 @@ function bestFloridBridgeCostInPrevMeasure({
             const distGreater2 = (fMeta.b1 - p) > 2;
             const resInBass = vId === botVoiceId;
             if (!(resBelowSus && distGreater2 && (resInBass || (numVoices >= 4 && (vId - fId) >= 2)))) { ok = false; break; }
+          }
+        }
+        // §64 [RED] Disturbed suspension resolution: SP4 resolution at susResBeat must not be clashed by a florid non-chord tone!
+        if (b === susResBeat && fMeta?.isDissonantSus && !pIsCT) {
+          const semiRes = mod12(Math.abs(p - fP));
+          let minAtB = p;
+          for (const id2 of fixedIds) {
+            const p2 = fixedSlices[id2][b];
+            if (p2 !== null && p2 < minAtB) minAtB = p2;
+          }
+          const involvesBassAtRes = Math.min(p, fP) === minAtB;
+          if (semiRes === 1 || semiRes === 2 || semiRes === 6 || semiRes === 10 || semiRes === 11 || (semiRes === 5 && involvesBassAtRes)) {
+            ok = false; break;
           }
         }
 
@@ -2209,7 +2223,7 @@ function bestFloridBridgeCostInPrevMeasure({
 
       if (ok && lowestHere && vId === botVoiceId) {
         if (b === 0 && mod12(p) !== prevChord.bassPc) { ok = false; break; }
-        const idxSp = fig.spans.findIndex(sp => s >= sp.startStep && s < sp.endStep);
+        const idxSp = fig.spans.findIndex(sp => s >= sp.startStep && s < sp.startStep + sp.durationSteps);
         const sp = idxSp >= 0 ? fig.spans[idxSp] : null;
         const prevP = idxSp > 0 ? fig.spans[idxSp - 1].pitch : null;
         const nextP = (sp && idxSp + 1 < fig.spans.length) ? fig.spans[idxSp + 1].pitch : pNext;

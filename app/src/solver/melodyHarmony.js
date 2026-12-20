@@ -80,26 +80,45 @@ export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, 
     && (chord.quality !== 'dim' || chord.inversion !== 0)
     && (chord.rootDeg === 4 || (chord.rootDeg === 6
       && (chord.inversion === 1 || (keyCtx.mode === 'phrygian' && chord.quality !== 'dim')))));
+  const finalSplitCadence = cadence.slice();
   if (numVoices >= 4) cadence.push(...keyCtx.chords.filter(chord => chord.isSeventh && chord.rootDeg === 4 && chord.inversion < 2));
 
   const tonicRootChords = keyCtx.chords.filter(chord => chord.rootDeg === 0 && chord.inversion === 0
     && (!chord.isMusicaFicta || (chord.fictaRole === 'final' && numVoices >= 3)));
+  const openingTonicChords = tonicRootChords.filter(c => !c.isMusicaFicta);
+  const firstDownbeat = track.atStep[0];
+  const hasPickup = track.firstOnsetStep > 0 && track.firstOnsetStep < barSteps;
+  const openingFitsTonic = !hasPickup && openingTonicChords.length > 0
+    && (!firstDownbeat || openingTonicChords.some(c => c.pcsSet.has(mod12(firstDownbeat.pitch))));
   const finalDownbeat = track.atStep[(measures - 1) * barSteps];
   const finalNeedsCadentialSplit = Boolean(finalDownbeat && !tonicRootChords.some(c => c.pcsSet.has(mod12(finalDownbeat.pitch))));
 
   return Array.from({ length: measures }, (_, measure) => {
     const startStep = measure * barSteps;
     const endStep = startStep + barSteps;
+    const isFirst = measure === 0;
     const isLast = measure === measures - 1;
     const isPenult = measure === measures - 2;
     const enforcePenultCadence = isPenult && !finalNeedsCadentialSplit;
+    const enforceOpeningTonic = isFirst && openingFitsTonic;
     const singleChords = isLast ? tonicRootChords
-      : enforcePenultCadence && !broad ? cadence : enforcePenultCadence ? [...new Set([...cadence, ...chords])] : chords;
-    const makePlan = harmonies => ({
-      key: harmonies.map(harmony => `${harmony.startStep - startStep}:${harmony.chord.id}`).join('+'),
-      harmonies,
-      cadenceCost: enforcePenultCadence && !cadence.includes(harmonies.at(-1).chord) ? 3700 : 0,
-    });
+      : enforceOpeningTonic && !broad ? openingTonicChords
+      : enforcePenultCadence && !broad ? cadence
+      : enforcePenultCadence ? [...new Set([...cadence, ...chords])] : chords;
+    const makePlan = harmonies => {
+      let cadenceCost = enforcePenultCadence && !cadence.includes(harmonies.at(-1).chord) ? 3700 : 0;
+      if (isLast && harmonies.length > 1 && !finalSplitCadence.includes(harmonies[0].chord)) {
+        cadenceCost += 3700;
+      }
+      if (enforceOpeningTonic && !openingTonicChords.includes(harmonies[0].chord)) {
+        cadenceCost += harmonies[0].chord.rootDeg === 0 ? 350 : 1100;
+      }
+      return {
+        key: harmonies.map(harmony => `${harmony.startStep - startStep}:${harmony.chord.id}`).join('+'),
+        harmonies,
+        cadenceCost,
+      };
+    };
     const plans = isLast && finalNeedsCadentialSplit && !broad ? [] : singleChords.map(chord => makePlan([{ startStep, endStep, chord }]));
     if (isLast) {
       const downbeatNote = track.atStep[startStep];
@@ -109,7 +128,10 @@ export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, 
         const finalSplits = qPerBar === 3 ? [quarter, 2 * quarter] : [2 * quarter];
         for (const offset of finalSplits) {
           const split = startStep + offset;
-          const firstDomain = !downbeatInTonic ? cadence.concat(chords.filter(c => downbeatNote && c.pcsSet.has(mod12(downbeatNote.pitch)))) : cadence;
+          const cadenceMatchesDownbeat = Boolean(downbeatNote && finalSplitCadence.some(c => c.pcsSet.has(mod12(downbeatNote.pitch))));
+          const firstDomain = !downbeatInTonic && !cadenceMatchesDownbeat
+            ? finalSplitCadence.concat(chords.filter(c => downbeatNote && c.pcsSet.has(mod12(downbeatNote.pitch))))
+            : finalSplitCadence;
           for (const first of new Set(firstDomain)) {
             for (const second of tonicRootChords) {
               if (first === second) continue;
@@ -128,7 +150,14 @@ export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, 
         const sounding = track.atStep[step];
         if (sounding && !chord.pcsSet.has(mod12(sounding.pitch))) unsupported += step === start ? 2 : 1;
       }
-      return unsupported;
+      // Tie-break chords with equal melody fit so primary triads (I, IV, V) & root positions are never clipped out.
+      const degBias = chord.rootDeg === 0 || chord.rootDeg === 3 || chord.rootDeg === 4 ? 0
+        : chord.rootDeg === 5 || chord.rootDeg === 1 ? 0.15
+        : (chord.rootDeg === 2 && !keyCtx.isMinor && keyCtx.mode !== 'phrygian') ? 0.55
+        : 0.4;
+      const invBias = chord.inversion === 0 ? 0 : (chord.rootDeg === 1 ? 0.02 : 0.12);
+      const dimBias = chord.quality === 'dim' ? 0.6 : 0;
+      return unsupported + degBias + invBias + dimBias;
     };
     const splitOffsets = qPerBar === 3
       ? [2 * quarter, quarter]
@@ -136,7 +165,8 @@ export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, 
     for (const offset of splitOffsets) {
       const split = startStep + offset;
       const ranked = (domain, start, end) => [...domain].sort((a, b) => affinity(a, start, end) - affinity(b, start, end));
-      const firstChords = ranked(chords, startStep, split).slice(0, broad ? chords.length : 7);
+      const firstPool = enforceOpeningTonic && !broad ? openingTonicChords : chords;
+      const firstChords = ranked(firstPool, startStep, split).slice(0, broad ? chords.length : 7);
       const secondChords = enforcePenultCadence ? cadence : ranked(chords, split, endStep).slice(0, broad ? 9 : 6);
       for (const first of firstChords) {
         for (const second of secondChords) {

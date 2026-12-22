@@ -26,6 +26,7 @@ function prepareMeasures(piece, key, nctByVoice, lang) {
   });
   return Array.from({ length: piece.measures }, (_, index) => {
     const accidentalBeats = new Set();
+    const wideLabelBeats = new Set();
     const beats = new Set();
     const voices = tracks.map((track, voiceIndex) => {
       let beat = index ? 0 : timeBounds(piece).start;
@@ -42,10 +43,12 @@ function prepareMeasures(piece, key, nctByVoice, lang) {
         if (!event.tieStop) accidentals.set(letter, pitch.alter);
         if (accidental != null) accidentalBeats.add(start);
         const nct = nctByVoice[piece.activeVoiceIds[voiceIndex]]?.[event.noteIndex];
-        return { event, start, pitch, accidental, label: !event.tieStop && nctLabel(nct?.type, lang) };
+        const label = !event.tieStop && nctLabel(nct?.type, lang);
+        if (label && label.length > 2) wideLabelBeats.add(start);
+        return { event, start, pitch, accidental, label };
       });
     });
-    return { index, voices, width: Math.max(82, 52 + beats.size * 21 + accidentalBeats.size * 12) };
+    return { index, voices, width: Math.max(82, 52 + beats.size * 21 + accidentalBeats.size * 12 + wideLabelBeats.size * 10) };
   });
 }
 
@@ -158,7 +161,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     const overlayHeight = baseBottomY - 29;
     const focus = svgElement('rect', { y: 20, width: 23, height: overlayHeight, rx: 4, class: 'score-focus', visibility: 'hidden' });
     const origin = focus.cloneNode(false);
-    const playback = svgElement('rect', { y: 20, width: 23, height: overlayHeight, rx: 4, class: 'score-playback', visibility: 'hidden' });
+    const playback = svgElement('rect', { y: 31, width: 23, height: baseBottomY - 40, rx: 4, class: 'score-playback', visibility: 'hidden' });
     const editRangeLayer = !preview ? svgElement('g', { class: 'editor-range-layer' }) : null;
     const editSelection = !preview ? svgElement('rect', { rx: 4, class: 'editor-selection', visibility: 'hidden' }) : null;
     const editCaret = !preview ? svgElement('line', { class: 'editor-caret', visibility: 'hidden' }) : null;
@@ -232,18 +235,21 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
 
       const beatPositions = new Map();
       const anchorsByVoice = {};
+      const voiceFootprints = voiceIds.map(() => new Map());
       voiceIds.forEach(id => { anchorsByVoice[id] = []; });
       measure.voices.forEach((events, voiceIndex) => {
         const id = voiceIds[voiceIndex];
+        let prevLabel = null;
         events.forEach(({ event, start, label }, eventIndex) => {
           const note = notes[voiceIndex][eventIndex];
           const noteX = note.getAbsoluteX();
           const noteCenter = noteX + note.getGlyphWidth() / 2;
+          const noteY = note.getYs?.()?.[0] ?? staves[voiceIndex].getYForLine(2);
           beatPositions.set(start, noteX);
           anchorsByVoice[id].push({
             step: start,
             x: noteCenter,
-            y: note.getYs?.()?.[0] ?? staves[voiceIndex].getYForLine(2),
+            y: noteY,
             event,
           });
           if (event.isRest) return;
@@ -258,10 +264,25 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
             new StaveTie({ first_note: note }).setContext(context).draw();
           }
           previousNotes.set(id, note);
+          const stemExtents = note.hasStem() ? Object.values(note.getStemExtents()) : [noteY];
+          const stemBottom = Math.max(...stemExtents);
+          const stemTop = Math.min(...stemExtents);
+          let labelY = null;
           if (label) {
-            const stemBottom = note.hasStem() ? Math.max(...Object.values(note.getStemExtents())) : note.getYs()[0];
-            const labelY = Math.max(staves[voiceIndex].getYForLine(4) + 22, stemBottom + 12, note.getYs()[0] + 14);
+            labelY = Math.max(staves[voiceIndex].getYForLine(4) + 22, stemBottom + 12, noteY + 14);
+            const halfW = label.length * 3.1;
+            if (prevLabel && (noteX + 6 - halfW) < prevLabel.rightX + 2 && Math.abs(labelY - prevLabel.y) < 11) {
+              labelY = Math.max(labelY, prevLabel.y + 11);
+            }
             addText(svg, noteX + 6, labelY, label, 'score-nct');
+            prevLabel = { rightX: noteX + 6 + halfW, y: labelY };
+          }
+          const fp = {
+            bottomY: Math.max(stemBottom, noteY + 6, labelY ? labelY + 2 : 0),
+            topY: Math.min(stemTop, noteY - 6),
+          };
+          for (let b = start; b < start + event.dur; b++) {
+            voiceFootprints[voiceIndex].set(b, fp);
           }
         });
       });
@@ -324,9 +345,20 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
           for (const [vId, vIssue] of voiceSev.entries()) {
             const vIdx = voiceIds.indexOf(vId);
             if (vIdx < 0) continue;
+            const fp = voiceFootprints[vIdx].get(beat);
+            const staffBot = staves[vIdx].getYForLine(4);
+            const staffTop = staves[vIdx].getYForLine(0);
+            let vDotY = Math.max(staffBot + 12, fp ? fp.bottomY + 8 : 0);
+            if (vIdx === voiceIds.length - 1) {
+              if (harmony && vDotY > baseBottomY - 19) {
+                vDotY = Math.min(staffTop - 8, fp ? fp.topY - 8 : staffTop - 8);
+              }
+            } else {
+              vDotY = Math.min(vDotY, staffBot + 46);
+            }
             const vDot = svgElement('circle', {
-              cx: beatX + 14,
-              cy: staves[vIdx].getYForLine(4) + 12,
+              cx: beatX + 6,
+              cy: vDotY,
               r: 2.6,
               class: `score-issue severity-${vIssue.severity}`,
             });

@@ -47,7 +47,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
   const bottom = Math.min(clef.bottom - 2, voiceMatches ? staffPosition(spellPitch(range.min, keyCtx)) : clef.bottom, ...positions) - 1;
   const top = Math.max(clef.bottom + 10, voiceMatches ? staffPosition(spellPitch(range.max, keyCtx)) : clef.bottom, ...positions) + 1;
   const topPadding = Math.max(6, (top - clef.bottom - 8) * 5 - 8);
-  const rowHeight = topPadding + 97 + Math.max(0, (clef.bottom - bottom) * 5 - 10);
+  const rowHeight = topPadding + 97 + Math.max(0, (clef.bottom - bottom) * 5 - 10, clef.annotation ? 16 : 0);
   const totalMeasures = draft.measures + 1;
   const track = buildVoiceTrack(voiceId, 'melody', draft.notes, totalMeasures, EDITOR_QUARTER, meterId);
   const measures = sliceVoiceIntoMeasures(track, totalMeasures, EDITOR_QUARTER, meterId, draft).map((events, index) => ({

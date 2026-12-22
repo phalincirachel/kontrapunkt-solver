@@ -10,11 +10,21 @@ export const CLEFS = [
 
 // The clef is a display preference. Neither sounding pitch nor solver input changes.
 export function bindTenorClef(svg, stave, lang) {
-  const title = CLEFS[2] === tenorTreble
+  const isOctaveTreble = CLEFS[2] === tenorTreble;
+  const title = isOctaveTreble
     ? (lang === 'de' ? 'Tenor im Bassschlüssel anzeigen' : 'Show tenor in bass clef')
     : (lang === 'de' ? 'Tenor im oktavierten Violinschlüssel anzeigen' : 'Show tenor in octave treble clef');
-  const target = svgElement('rect',{x:stave.getX()+3,y:stave.getYForLine(0)-15,
-    width:32,height:77,rx:4,class:'tenor-clef',role:'button',tabindex:0,'aria-label':title});
+  const target = svgElement('rect', {
+    x: stave.getX() + 3,
+    y: stave.getYForLine(0) - (isOctaveTreble ? 15 : 4),
+    width: 32,
+    height: isOctaveTreble ? 91 : 48,
+    rx: 4,
+    class: 'tenor-clef',
+    role: 'button',
+    tabindex: 0,
+    'aria-label': title,
+  });
   target.append(svgElement('title',{},title));
   target.onpointerdown = e => e.stopPropagation();
   target.onclick = e => {

@@ -239,10 +239,10 @@
     .score-editor-bar-status { padding: 4px 10px 6px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 0.77rem; }
     .import-voice-switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.8rem; }
     .import-voice-switch select { width: auto; min-height: 31px; padding: 3px 8px; font-size: 0.8rem; }
-    .editor-selection, .score-playback { fill: #e7f0e9; }
+    .editor-selection, .score-playback { fill: #e7f0e9; stroke: none; }
     .editor-range-selection { fill: rgba(40, 97, 76, 0.16); stroke: rgba(40, 97, 76, 0.45); stroke-width: 1px; pointer-events: none; }
     .editor-marquee { fill: rgba(40, 97, 76, 0.14); stroke: var(--accent); stroke-width: 1.25px; stroke-dasharray: 4 2; pointer-events: none; }
-    .editor-playback { fill: #d8e6eb; }
+    .editor-playback { fill: #d8e6eb; stroke: none; }
     .editor-caret { stroke: var(--accent); stroke-width: 1.4px; pointer-events: none; }
     .beat-guide { pointer-events:none; color:var(--accent); animation:beat-in .13s ease-out; }
     @keyframes beat-in { from { opacity:.15 } to { opacity:1 } }
@@ -250,13 +250,13 @@
     .beat-guide .beat { opacity:.27 }
     .beat-guide .subbeat { opacity:.18; stroke-dasharray:3 3 }
     .beat-target line { opacity:.7; stroke-width:1.6 }
-    .beat-target rect, .beat-pitch { fill:currentColor }
+    .beat-target rect, .beat-pitch { fill:currentColor; stroke:none }
     .beat-pitch { opacity:.65 }
-    .beat-target text { fill:white; font:600 11px system-ui,sans-serif }
+    .beat-target text { fill:white; stroke:none; font:600 11px system-ui,sans-serif }
     .editor-picked { fill:#1684d529; stroke:#1475ba; stroke-width:1.4; pointer-events:none }
-    .editor-ghost { fill: var(--accent); opacity: 0.63; pointer-events: none; }
+    .editor-ghost { fill: var(--accent); stroke: none; opacity: 0.63; pointer-events: none; }
     .editor-beat { stroke: #a4b0a7; stroke-width: 1px; }
-    .editor-measure, .score-measure { fill: var(--muted); font: 11px system-ui, sans-serif; text-anchor: middle; }
+    .editor-measure, .score-measure { fill: var(--muted); stroke: none; font: 11px system-ui, sans-serif; text-anchor: middle; }
     .editor-add-measure { fill: var(--accent); font-size: 15px; font-weight: 650; }
     .editor-empty { fill: none; stroke: #9caf9f; stroke-dasharray: 4 3; pointer-events: none; }
     details.input-options { margin-top: 17px; border-top: 1px solid var(--border); }
@@ -280,18 +280,18 @@
     #bpmSlider { width: 82px; }
     #bpmLabel { min-width: 58px; font-size: 0.78rem; }
     #voiceMuteBar { margin-bottom: 12px; }
-    .tenor-clef { fill:transparent; cursor:pointer; }
-    .tenor-clef:hover, .tenor-clef:focus-visible { fill:#1684d51a; outline:none; }
+    .tenor-clef { fill:transparent; stroke:none; cursor:pointer; }
+    .tenor-clef:hover, .tenor-clef:focus-visible { fill:#1684d51a; stroke:none; outline:none; }
     #voiceMuteBar > span { font-size:.8rem; color:var(--muted); font-weight:600; }
     .voice-chip { font-weight: 500; }
     .voice-chip.muted { opacity: 0.65; text-decoration: line-through; background: var(--subtle); }
     .score-system + .score-system { border-top: 1px solid var(--border); }
-    .score-voice { fill: var(--ink); font: 600 12px system-ui, sans-serif; }
-    .score-cantus { fill: var(--accent); font: italic 11px Georgia, serif; }
-    .score-nct { fill: var(--muted); font: 10px system-ui, sans-serif; text-anchor: middle; }
-    .score-harmony { fill: var(--ink); font: 14px Georgia, serif; text-anchor: middle; }
+    .score-voice { fill: var(--ink); stroke: none; font: 600 12px system-ui, sans-serif; }
+    .score-cantus { fill: var(--accent); stroke: none; font: italic 11px Georgia, serif; }
+    .score-nct { fill: var(--muted); stroke: none; font: 10px system-ui, sans-serif; text-anchor: middle; }
+    .score-harmony { fill: var(--ink); stroke: none; font: 14px Georgia, serif; text-anchor: middle; }
     .score-focus { fill: var(--severity-bg); stroke: var(--severity-ink); stroke-width: 0.6px; }
-    .score-search-focus { fill: #e8eef5; }
+    .score-search-focus { fill: #e8eef5; stroke: none; }
     .score-search-focus.discarded { fill: var(--red-bg); }
     .score-search-focus.accepted { fill: var(--green-bg); }
     .rule-heading { margin-top: 19px; margin-bottom: 10px; }
@@ -309,7 +309,7 @@
     .rule-title { display: block; font-weight: 650; color: var(--ink); margin-bottom: 1px; }
     .rule-detail { display: block; color: var(--muted); }
     .rule-voices { white-space: nowrap; font-size: 0.78rem; color: var(--muted); }
-    .score-issue { fill: var(--severity-ink); cursor: pointer; }
+    .score-issue { fill: var(--severity-ink); stroke: none; cursor: pointer; }
     [data-rule-color="red"] { --note-ink: var(--red); }
     [data-rule-color="yellow"] { --note-ink: #ad7700; }
     [data-rule-color="green"] { --note-ink: #168047; }
@@ -318,7 +318,7 @@
     [data-rule-color] [stroke]:not([stroke="none"]) { stroke: var(--note-ink); }
     .score-issue-chip { cursor: pointer; }
     .score-issue-chip rect { fill: var(--severity-bg); stroke: var(--severity-ink); stroke-width: 0.7px; }
-    .score-issue-chip text { fill: var(--severity-ink); font: 700 9px system-ui, sans-serif; text-anchor: middle; }
+    .score-issue-chip text { fill: var(--severity-ink); stroke: none; font: 700 9px system-ui, sans-serif; text-anchor: middle; }
     .rule-list { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: 7px; }
     .rule-table tr.rule-row-active td { background: var(--accent-light); }
     .rule-table { width: 100%; border-collapse: collapse; font-size: 0.81rem; }
@@ -369,7 +369,7 @@
     .part-pair { background:var(--subtle); padding:7px; border-radius:6px; max-width:100% }
     dialog button, #scoreAssignments button { margin:4px 6px 4px 0 }
     #scoreAssignments { margin:10px 0 }
-    .score-lock { fill:#087f78; pointer-events:none }
+    .score-lock { fill:#087f78; stroke:none; pointer-events:none }
     #scoreRepair { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; padding:.35rem 0 }
     #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
     #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
@@ -21520,11 +21520,21 @@ const CLEFS = [
 
 // The clef is a display preference. Neither sounding pitch nor solver input changes.
 function bindTenorClef(svg, stave, lang) {
-  const title = CLEFS[2] === tenorTreble
+  const isOctaveTreble = CLEFS[2] === tenorTreble;
+  const title = isOctaveTreble
     ? (lang === 'de' ? 'Tenor im Bassschlüssel anzeigen' : 'Show tenor in bass clef')
     : (lang === 'de' ? 'Tenor im oktavierten Violinschlüssel anzeigen' : 'Show tenor in octave treble clef');
-  const target = svgElement('rect',{x:stave.getX()+3,y:stave.getYForLine(0)-15,
-    width:32,height:77,rx:4,class:'tenor-clef',role:'button',tabindex:0,'aria-label':title});
+  const target = svgElement('rect', {
+    x: stave.getX() + 3,
+    y: stave.getYForLine(0) - (isOctaveTreble ? 15 : 4),
+    width: 32,
+    height: isOctaveTreble ? 91 : 48,
+    rx: 4,
+    class: 'tenor-clef',
+    role: 'button',
+    tabindex: 0,
+    'aria-label': title,
+  });
   target.append(svgElement('title',{},title));
   target.onpointerdown = e => e.stopPropagation();
   target.onclick = e => {
@@ -22474,7 +22484,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
   const bottom = Math.min(clef.bottom - 2, voiceMatches ? staffPosition(spellPitch(range.min, keyCtx)) : clef.bottom, ...positions) - 1;
   const top = Math.max(clef.bottom + 10, voiceMatches ? staffPosition(spellPitch(range.max, keyCtx)) : clef.bottom, ...positions) + 1;
   const topPadding = Math.max(6, (top - clef.bottom - 8) * 5 - 8);
-  const rowHeight = topPadding + 97 + Math.max(0, (clef.bottom - bottom) * 5 - 10);
+  const rowHeight = topPadding + 97 + Math.max(0, (clef.bottom - bottom) * 5 - 10, clef.annotation ? 16 : 0);
   const totalMeasures = draft.measures + 1;
   const track = buildVoiceTrack(voiceId, 'melody', draft.notes, totalMeasures, EDITOR_QUARTER, meterId);
   const measures = sliceVoiceIntoMeasures(track, totalMeasures, EDITOR_QUARTER, meterId, draft).map((events, index) => ({
@@ -23805,6 +23815,7 @@ function prepareMeasures(piece, key, nctByVoice, lang) {
   });
   return Array.from({ length: piece.measures }, (_, index) => {
     const accidentalBeats = new Set();
+    const wideLabelBeats = new Set();
     const beats = new Set();
     const voices = tracks.map((track, voiceIndex) => {
       let beat = index ? 0 : timeBounds(piece).start;
@@ -23821,10 +23832,12 @@ function prepareMeasures(piece, key, nctByVoice, lang) {
         if (!event.tieStop) accidentals.set(letter, pitch.alter);
         if (accidental != null) accidentalBeats.add(start);
         const nct = nctByVoice[piece.activeVoiceIds[voiceIndex]]?.[event.noteIndex];
-        return { event, start, pitch, accidental, label: !event.tieStop && nctLabel(nct?.type, lang) };
+        const label = !event.tieStop && nctLabel(nct?.type, lang);
+        if (label && label.length > 2) wideLabelBeats.add(start);
+        return { event, start, pitch, accidental, label };
       });
     });
-    return { index, voices, width: Math.max(82, 52 + beats.size * 21 + accidentalBeats.size * 12) };
+    return { index, voices, width: Math.max(82, 52 + beats.size * 21 + accidentalBeats.size * 12 + wideLabelBeats.size * 10) };
   });
 }
 
@@ -23936,7 +23949,7 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
     const overlayHeight = baseBottomY - 29;
     const focus = svgElement('rect', { y: 20, width: 23, height: overlayHeight, rx: 4, class: 'score-focus', visibility: 'hidden' });
     const origin = focus.cloneNode(false);
-    const playback = svgElement('rect', { y: 20, width: 23, height: overlayHeight, rx: 4, class: 'score-playback', visibility: 'hidden' });
+    const playback = svgElement('rect', { y: 31, width: 23, height: baseBottomY - 40, rx: 4, class: 'score-playback', visibility: 'hidden' });
     const editRangeLayer = !preview ? svgElement('g', { class: 'editor-range-layer' }) : null;
     const editSelection = !preview ? svgElement('rect', { rx: 4, class: 'editor-selection', visibility: 'hidden' }) : null;
     const editCaret = !preview ? svgElement('line', { class: 'editor-caret', visibility: 'hidden' }) : null;
@@ -24010,18 +24023,21 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
 
       const beatPositions = new Map();
       const anchorsByVoice = {};
+      const voiceFootprints = voiceIds.map(() => new Map());
       voiceIds.forEach(id => { anchorsByVoice[id] = []; });
       measure.voices.forEach((events, voiceIndex) => {
         const id = voiceIds[voiceIndex];
+        let prevLabel = null;
         events.forEach(({ event, start, label }, eventIndex) => {
           const note = notes[voiceIndex][eventIndex];
           const noteX = note.getAbsoluteX();
           const noteCenter = noteX + note.getGlyphWidth() / 2;
+          const noteY = note.getYs?.()?.[0] ?? staves[voiceIndex].getYForLine(2);
           beatPositions.set(start, noteX);
           anchorsByVoice[id].push({
             step: start,
             x: noteCenter,
-            y: note.getYs?.()?.[0] ?? staves[voiceIndex].getYForLine(2),
+            y: noteY,
             event,
           });
           if (event.isRest) return;
@@ -24036,10 +24052,25 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
             new StaveTie({ first_note: note }).setContext(context).draw();
           }
           previousNotes.set(id, note);
+          const stemExtents = note.hasStem() ? Object.values(note.getStemExtents()) : [noteY];
+          const stemBottom = Math.max(...stemExtents);
+          const stemTop = Math.min(...stemExtents);
+          let labelY = null;
           if (label) {
-            const stemBottom = note.hasStem() ? Math.max(...Object.values(note.getStemExtents())) : note.getYs()[0];
-            const labelY = Math.max(staves[voiceIndex].getYForLine(4) + 22, stemBottom + 12, note.getYs()[0] + 14);
+            labelY = Math.max(staves[voiceIndex].getYForLine(4) + 22, stemBottom + 12, noteY + 14);
+            const halfW = label.length * 3.1;
+            if (prevLabel && (noteX + 6 - halfW) < prevLabel.rightX + 2 && Math.abs(labelY - prevLabel.y) < 11) {
+              labelY = Math.max(labelY, prevLabel.y + 11);
+            }
             addText(svg, noteX + 6, labelY, label, 'score-nct');
+            prevLabel = { rightX: noteX + 6 + halfW, y: labelY };
+          }
+          const fp = {
+            bottomY: Math.max(stemBottom, noteY + 6, labelY ? labelY + 2 : 0),
+            topY: Math.min(stemTop, noteY - 6),
+          };
+          for (let b = start; b < start + event.dur; b++) {
+            voiceFootprints[voiceIndex].set(b, fp);
           }
         });
       });
@@ -24102,9 +24133,20 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
           for (const [vId, vIssue] of voiceSev.entries()) {
             const vIdx = voiceIds.indexOf(vId);
             if (vIdx < 0) continue;
+            const fp = voiceFootprints[vIdx].get(beat);
+            const staffBot = staves[vIdx].getYForLine(4);
+            const staffTop = staves[vIdx].getYForLine(0);
+            let vDotY = Math.max(staffBot + 12, fp ? fp.bottomY + 8 : 0);
+            if (vIdx === voiceIds.length - 1) {
+              if (harmony && vDotY > baseBottomY - 19) {
+                vDotY = Math.min(staffTop - 8, fp ? fp.topY - 8 : staffTop - 8);
+              }
+            } else {
+              vDotY = Math.min(vDotY, staffBot + 46);
+            }
             const vDot = svgElement('circle', {
-              cx: beatX + 14,
-              cy: staves[vIdx].getYForLine(4) + 12,
+              cx: beatX + 6,
+              cy: vDotY,
               r: 2.6,
               class: `score-issue severity-${vIssue.severity}`,
             });

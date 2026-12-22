@@ -682,8 +682,9 @@ export function initApp() {
 
   melodyPlay.addEventListener('click', () => {
     if (melodyPlayingState) { player.stop(); return; }
-    const { measures, stepsPerQuarter, notes } = editor.draft;
-    player.play({ ...editor.draft, totalSteps: measures * draftBarSteps(editor.draft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
+    const playDraft = detectAutoPickup(editor.draft);
+    const { measures, stepsPerQuarter, notes } = playDraft;
+    player.play({ ...playDraft, totalSteps: measures * draftBarSteps(playDraft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
       voices: { [lastCantusVoice]: { role: 'melody', notes } } }, Number(bpmSlider.value), {
       onStepChange: step => {
         editor.setPlayback(step);

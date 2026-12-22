@@ -48,7 +48,12 @@ function prepareMeasures(piece, key, nctByVoice, lang) {
         return { event, start, pitch, accidental, label };
       });
     });
-    return { index, voices, width: Math.max(82, 52 + beats.size * 21 + accidentalBeats.size * 12 + wideLabelBeats.size * 10) };
+    const isPickup = index === 0 && Boolean(piece.pickupSteps);
+    const contentWidth = Math.max(24, beats.size * 20 + accidentalBeats.size * 12);
+    const width = isPickup
+      ? Math.max(46, 22 + contentWidth + wideLabelBeats.size * 10)
+      : Math.max(82, 52 + beats.size * 21 + accidentalBeats.size * 12 + wideLabelBeats.size * 10);
+    return { index, voices, width, contentWidth };
   });
 }
 
@@ -122,7 +127,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   if (preview) measures.forEach(measure => {
     measure.width = quarter === 1 ? previewMeasureWidth : Math.max(previewMeasureWidth, measure.width);
   });
-  if (measures[0]) measures[0].width += 24;
+  if (measures[0]) measures[0].width += piece.pickupSteps ? 22 : 24;
   const staffWidth = innerWidth - labelWidth - rightMargin;
   const systems = wrapMeasures(measures, staffWidth, headerWidth);
   const locations = [];
@@ -172,13 +177,17 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     }
 
     let x = labelWidth;
-    const extraWidth = Math.max(0, Math.min(24, (staffWidth - used) / line.length));
+    const isPickupLine = first === 0 && Boolean(piece.pickupSteps);
+    const stretchCount = isPickupLine && line.length > 1 ? line.length - 1 : line.length;
+    const extraWidth = Math.max(0, Math.min(24, (staffWidth - used) / stretchCount));
     const previousNotes = new Map();
     const systemMeasures = [];
     let systemVoiceRows = null;
     for (const measure of line) {
       const firstInSystem = measure.index === first;
-      const width = measure.width + extraWidth + (firstInSystem ? headerWidth : 0);
+      const isPickupBar = measure.index === 0 && Boolean(piece.pickupSteps);
+      const barExtra = isPickupBar && line.length > 1 ? 0 : extraWidth;
+      const width = measure.width + barExtra + (firstInSystem ? headerWidth : 0);
       if (preview) {
         const marker = svgElement('rect', {
           x, y: 19, width, height: baseBottomY - 38,
@@ -231,7 +240,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
         voices.push(new Voice(meterId).setStrict(false).addTickables(tickables));
         stavesWithNotes.push(staves[i]);
       });
-      formatVoices(voices, stavesWithNotes, context);
+      formatVoices(voices, stavesWithNotes, context, isPickupBar ? { alignRightWidth: measure.contentWidth } : undefined);
 
       const beatPositions = new Map();
       const anchorsByVoice = {};
@@ -288,7 +297,9 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
       });
       const firstBeat = measure.index ? 0 : bounds.start;
       const firstNote = beatPositions.get(firstBeat);
-      addText(svg, firstNote + 6, 14, barLabel(piece,measure.index,lang), 'score-measure');
+      if (!(piece.pickupSteps && measure.index === 0)) {
+        addText(svg, firstNote + 6, 14, barLabel(piece, measure.index, lang), 'score-measure');
+      }
       // A sustained texture may have no glyph at a beat. Interpolate between engraved onsets for the cursor.
       beatPositions.set(barSteps, x + width - 8);
       if (piece.finalSteps && measure.index === piece.measures-1) beatPositions.set(piece.finalSteps,x+width-8);

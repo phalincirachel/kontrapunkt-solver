@@ -12,7 +12,7 @@ import { changePickup, detectAutoPickup, formatPickupLength, makeMelodyInput, pa
     ['xmas_o_tannenbaum', 2, 4],
     ['xmas_ihr_kinderlein', 2, 6],
     ['xmas_vom_himmel_hoch', 4, 4],
-    ['innsbruck_ich_muss_dich_lassen', 2, 6],
+    ['innsbruck_ich_muss_dich_lassen', 4, undefined],
   ]) {
     const preset = PRESET_MELODIES.find(p => p.id === id);
     assert.ok(preset, `Missing preset ${id}`);
@@ -20,6 +20,11 @@ import { changePickup, detectAutoPickup, formatPickupLength, makeMelodyInput, pa
     const detected = detectAutoPickup(parsed);
     assert.equal(detected.pickupSteps, expPickup, `${id}: expected pickupSteps=${expPickup}`);
     assert.equal(detected.finalSteps, expFinal, `${id}: expected finalSteps=${expFinal}`);
+    // Also verify plain full-bar editor drafts (leading rests, no explicit pickupSteps/finalSteps) auto-detect identically
+    const { pickupSteps: _p, finalSteps: _f, ...plainDraft } = parsed;
+    const redetected = detectAutoPickup(plainDraft);
+    assert.equal(redetected.pickupSteps, expPickup, `${id} (plain): expected pickupSteps=${expPickup}`);
+    assert.equal(redetected.finalSteps, expFinal, `${id} (plain): expected finalSteps=${expFinal}`);
   }
 
   // Leading-rest pickup in 3/4 with complementary short final bar
@@ -103,6 +108,7 @@ import { changePickup, detectAutoPickup, formatPickupLength, makeMelodyInput, pa
   assert.equal(lhaRes.validation.redCount, 0, 'L\'homme armé 4v iso should have 0 RED');
 
   const inns = PRESET_MELODIES.find(p => p.id === 'innsbruck_ich_muss_dich_lassen');
+  assert.equal(inns.meter, '3/4');
   const innsRes = await solveCounterpoint({
     fixedMelody: parseTextMelody(inns.text),
     voiceRoles: { 0: 'melody', 1: 'iso', 2: 'iso', 3: 'iso' },
@@ -112,10 +118,10 @@ import { changePickup, detectAutoPickup, formatPickupLength, makeMelodyInput, pa
     effort: 'fast',
   });
   assert.equal(innsRes.validation.redCount, 0, 'Innsbruck 4v iso should have 0 RED');
-  assert.equal(innsRes.piece.pickupSteps, 2);
-  assert.equal(innsRes.piece.finalSteps, 6);
-  assert.equal(innsRes.piece.voices[3].firstOnsetStep, 6, 'Innsbruck 4v iso bass enters on pickup');
-  assert.equal(innsRes.piece.harmonyAtStep[8].chord.rootDeg, 0, 'Innsbruck Bar 1 Beat 1 should open on Tonic I');
+  assert.equal(innsRes.piece.pickupSteps, 4);
+  assert.equal(innsRes.piece.finalSteps, undefined);
+  assert.equal(innsRes.piece.voices[3].firstOnsetStep, 2, 'Innsbruck 4v iso bass enters on half-note pickup');
+  assert.equal(innsRes.piece.harmonyAtStep[6].chord.rootDeg, 0, 'Innsbruck Bar 1 Beat 1 should open on Tonic I');
 }
 
 // 3. Isorhythmic Variant on Pickup Melody & Whole-Note Cantus Firmus

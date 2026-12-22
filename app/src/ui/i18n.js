@@ -68,7 +68,7 @@ export const ENSEMBLE_PRESET_LABELS = Object.freeze({
 
 export const PRESET_LABELS = Object.freeze({
   florid_study:                   { en: 'Florid Study in C', de: 'Floride Studie in C' },
-  innsbruck_ich_muss_dich_lassen: { en: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F Major)', de: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur)' },
+  innsbruck_ich_muss_dich_lassen: { en: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F Major, 3/4)', de: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur, 3/4)' },
   l_homme_arme:                   { en: "L'homme armé (D Dorian, 3/4)", de: "L'homme armé (D-Dorisch, 3/4)" },
   xmas_o_du_froehliche:           { en: 'Christmas – O du fröhliche (F Major)', de: 'Weihnachten – O du fröhliche (F-Dur)' },
   xmas_es_ist_ein_ros:         { en: 'Christmas – Es ist ein Ros entsprungen (F Major)', de: 'Weihnachten – Es ist ein Ros entsprungen (F-Dur)' },

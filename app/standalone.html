@@ -2687,12 +2687,12 @@ const PRESET_MELODIES = Object.freeze([
   },
   {
     id: 'innsbruck_ich_muss_dich_lassen',
-    name: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur)',
-    meter: '4/4',
+    name: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur, 3/4)',
+    meter: '3/4',
     suggestedMode: 'major',
     suggestedTonic: 5,
     suggestedHarmonicRhythm: 'half-bars',
-    text: 'F4:Q | F4:Q G4:Q A4:Q C5:Q | Bb4:H A4:Q A4:Q | C5:Q. Bb4:E G4:Q A4:Q | F4:H E4:Q F4:Q | G4:Q F4:Q E4:Q F4:Q | G4:H. G4:Q | F4:Q G4:Q A4:Q C5:Q | Bb4:H A4:Q A4:Q | C5:Q. Bb4:E G4:Q A4:Q | F4:H E4:Q E4:Q | F4:Q G4:Q A4:H | Bb4:Q. A4:E G4:Q F4:Q | G4:Q F4:Q E4:H | F4:H. [end]',
+    text: '3/4 | F4:H | F4:Q G4:Q A4:Q~ | A4:Q C5:H | Bb4:H A4:Q~ | A4:Q R:Q A4:Q | C5:Q. Bb4:E G4:Q~ | G4:Q A4:H | F4:H E4:Q~ | E4:Q R:Q F4:Q | G4:Q F4:Q E4:Q | F4:Q G4:H~ | G4:Q R:Q G4:Q | F4:Q G4:Q A4:Q~ | A4:Q C5:H | Bb4:H A4:Q~ | A4:Q R:Q A4:Q | C5:Q. Bb4:E G4:Q~ | G4:Q A4:H | F4:H E4:Q~ | E4:H R:Q | E4:Q F4:Q G4:Q | A4:H Bb4:Q~ | Bb4:E A4:E G4:E F4:E G4:Q~ | G4:E F4:E F4:Q E4:Q | F4:H R:Q | E4:Q F4:Q G4:Q | A4:H Bb4:Q~ | Bb4:E A4:E G4:E F4:E G4:Q~ | G4:E F4:E F4:Q E4:Q | F4:H.',
   },
   {
     id: 'l_homme_arme',
@@ -20510,7 +20510,7 @@ const ENSEMBLE_PRESET_LABELS = Object.freeze({
 });
 const PRESET_LABELS = Object.freeze({
   florid_study:                   { en: 'Florid Study in C', de: 'Floride Studie in C' },
-  innsbruck_ich_muss_dich_lassen: { en: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F Major)', de: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur)' },
+  innsbruck_ich_muss_dich_lassen: { en: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F Major, 3/4)', de: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur, 3/4)' },
   l_homme_arme:                   { en: "L'homme armé (D Dorian, 3/4)", de: "L'homme armé (D-Dorisch, 3/4)" },
   xmas_o_du_froehliche:           { en: 'Christmas – O du fröhliche (F Major)', de: 'Weihnachten – O du fröhliche (F-Dur)' },
   xmas_es_ist_ein_ros:         { en: 'Christmas – Es ist ein Ros entsprungen (F Major)', de: 'Weihnachten – Es ist ein Ros entsprungen (F-Dur)' },
@@ -21577,10 +21577,18 @@ function createNotationSurface(container, width, height) {
   context.setStrokeStyle('#242822');
   return { context, svg: container.querySelector('svg') };
 }
-function formatVoices(voices, staves, context) {
+function formatVoices(voices, staves, context, options = {}) {
   const { Formatter } = globalThis.Vex.Flow;
   const noteStart = Math.max(...staves.map(stave => stave.getNoteStartX()));
   staves.forEach(stave => stave.setNoteStartX(noteStart));
+  if (options.alignRightWidth && staves.length) {
+    const stave = staves[0];
+    const endX = typeof stave.getNoteEndX === 'function' ? stave.getNoteEndX() : stave.getX() + stave.getWidth();
+    const avail = endX - noteStart - 10;
+    const targetW = Math.max(24, options.alignRightWidth);
+    const shift = Math.max(0, avail - targetW);
+    if (shift > 0) staves.forEach(s => s.setNoteStartX(noteStart + shift));
+  }
   const formatter = new Formatter();
   voices.forEach(voice => formatter.joinVoices([voice]));
   formatter.formatToStave(voices, staves[0], { context });
@@ -22025,7 +22033,7 @@ function detectAutoPickup(draft) {
   if (first.startStep > 0 && first.startStep < bar && bar0LastEnd === bar) {
     const pickupSteps = bar - first.startStep;
     const complementaryFinal = lastUsed > 0 && lastUsed <= bar - pickupSteps;
-    if (pickupSteps <= bar / 2 || complementaryFinal) {
+    if (pickupSteps <= bar / 2 || complementaryFinal || (bar === 6 && pickupSteps === 4)) {
       return {
         ...draft,
         pickupSteps,
@@ -22487,7 +22495,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
   const rowHeight = topPadding + 97 + Math.max(0, (clef.bottom - bottom) * 5 - 10, clef.annotation ? 16 : 0);
   const totalMeasures = draft.measures + 1;
   const track = buildVoiceTrack(voiceId, 'melody', draft.notes, totalMeasures, EDITOR_QUARTER, meterId);
-  const measures = sliceVoiceIntoMeasures(track, totalMeasures, EDITOR_QUARTER, meterId, draft).map((events, index) => ({
+  const measures = sliceVoiceIntoMeasures(track, totalMeasures, EDITOR_QUARTER, meterId).map((events, index) => ({
     events, index, width: Math.max(124, 54 + events.length * 22),
   }));
   const width = Math.max(staff.clientWidth, ...measures.map(bar => bar.width + headerW + 2 * LEFT));
@@ -22533,7 +22541,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
       const left = stave.getNoteStartX();
       const right = x + barWidth;
       const pitchY = position => baseline - (position - clef.bottom) * stepHeight;
-      let offset = !bar.index ? timeBounds(draft).start : 0;
+      let offset = 0;
       const alterations = new Map();
       const drawn = bar.events.map(event => {
         const spelling = event.isRest ? null : writtenPitch(draft.notes[event.noteIndex], keyCtx);
@@ -22557,7 +22565,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
         if (event.tieStart && column === system.measures.length - 1) new StaveTie({ first_note: tick }).setContext(context).draw();
         previousNote = tick;
       }
-      const lastStep = bar.index === draft.measures-1 && draft.finalSteps ? draft.finalSteps : barSteps;
+      const lastStep = barSteps;
       anchors.push({ step: lastStep, x: Math.max(right - 10, anchors.at(-1).x + 5) });
       const stepX = Array.from({ length: barSteps }, (_, step) => {
         if (step >= lastStep) return right-4;
@@ -22568,11 +22576,11 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
         return a.x + (b.x - a.x) * (step - a.step) / (b.step - a.step);
       });
       svg.append(svgElement('text', { x: left + 6, y: baseline - 58, class: placeholder ? 'editor-measure editor-add-measure' : 'editor-measure' },
-        placeholder ? '+' : barLabel(draft,bar.index,getLang())));
+        placeholder ? '+' : String(bar.index + 1)));
       if (placeholder) svg.append(svgElement('rect', {
         x: left - 3, y: baseline - 47, width: right - left - 4, height: 54, rx: 5, class: 'editor-empty',
       }));
-      for (let beat = !bar.index ? timeBounds(draft).start : 0; beat < barSteps; beat += EDITOR_QUARTER) {
+      for (let beat = 0; beat < barSteps; beat += EDITOR_QUARTER) {
         const mark = stepX[beat];
         svg.append(svgElement('line', { x1: mark, x2: mark, y1: baseline + 9, y2: baseline + 12, class: 'editor-beat' }));
       }
@@ -22642,8 +22650,15 @@ function initMelodyEditor(onChange, options = {}) {
     selAnchor = null;
   }
 
+  function toEditableDraft(next) {
+    if (!next || (!next.pickupSteps && !next.finalSteps)) return next;
+    const { pickupSteps: _p, finalSteps: _f, ...plain } = next;
+    return plain;
+  }
+
   function setRange(start, end, anchor = start) {
-    const {start:minStep,end:maxStep} = timeBounds(draft);
+    const minStep = 0;
+    const maxStep = draft.measures * editorBar();
     const lo = Math.max(minStep, Math.min(maxStep, Math.min(start, end)));
     const hi = Math.max(minStep, Math.min(maxStep, Math.max(start, end)));
     if (hi <= lo) {
@@ -22776,9 +22791,7 @@ function initMelodyEditor(onChange, options = {}) {
 
     mark(geometry.playback, playbackStep, 22);
     if (mode === 'write') {
-      const lo = cell.measure ? 0 : timeBounds(draft).start;
-      const hi = cell.measure === draft.measures-1 && draft.finalSteps ? draft.finalSteps : bar;
-      guide.show(geometry.svg,cell.stepX,cell.baseline,step%bar,lo,hi);
+      guide.show(geometry.svg,cell.stepX,cell.baseline,step%bar,0,bar);
     }
     if (mode === 'write' && keyboardPosition != null) showGhost(cell, step % bar, keyboardPosition);
     else geometry.ghost.setAttribute('visibility', 'hidden');
@@ -22836,7 +22849,7 @@ function initMelodyEditor(onChange, options = {}) {
   }
 
   function select(at, updateTools = true, keepRange = false) {
-    step = Math.max(timeBounds(draft).start, Math.min((draft.measures + 1) * editorBar() - 1, at));
+    step = Math.max(0, Math.min((draft.measures + 1) * editorBar() - 1, at));
     if (!keepRange) clearRange();
     keyboardPosition = undefined;
     if (updateTools) syncTools();
@@ -22845,9 +22858,9 @@ function initMelodyEditor(onChange, options = {}) {
   }
 
   function replace(next, at, nextClef) {
-    draft = next;
+    draft = toEditableDraft(next);
     clef = nextClef;
-    step = Math.max(timeBounds(draft).start, Math.min((draft.measures + 1) * editorBar() - 1, at));
+    step = Math.max(0, Math.min((draft.measures + 1) * editorBar() - 1, at));
     keyboardPosition = undefined;
     reportError('');
     render();
@@ -23026,8 +23039,8 @@ function initMelodyEditor(onChange, options = {}) {
     const position = clef.bottom + Math.round((cell.baseline - y) / cell.stepHeight);
     if (position < bottom || position > top) return null;
     const hitNote = hitAnchor(cell.anchors,x,y);
-    const lo = cell.measure ? 0 : timeBounds(draft).start;
-    const hi = cell.measure === draft.measures-1 && draft.finalSteps ? draft.finalSteps : editorBar();
+    const lo = 0;
+    const hi = editorBar();
     const offset = nearestGrid(cell.stepX,x,lo,hi);
     return { cell, offset, position, hitNote, lo, hi };
   }
@@ -23117,9 +23130,8 @@ function initMelodyEditor(onChange, options = {}) {
       if (key === 'a') {
         event.preventDefault();
         act(() => {
-          const bounds = timeBounds(draft);
-          setRange(bounds.start, bounds.end, bounds.start);
-          step = bounds.start;
+          setRange(0, draft.measures * editorBar(), 0);
+          step = 0;
           paint();
         }, false);
         return;
@@ -23837,7 +23849,12 @@ function prepareMeasures(piece, key, nctByVoice, lang) {
         return { event, start, pitch, accidental, label };
       });
     });
-    return { index, voices, width: Math.max(82, 52 + beats.size * 21 + accidentalBeats.size * 12 + wideLabelBeats.size * 10) };
+    const isPickup = index === 0 && Boolean(piece.pickupSteps);
+    const contentWidth = Math.max(24, beats.size * 20 + accidentalBeats.size * 12);
+    const width = isPickup
+      ? Math.max(46, 22 + contentWidth + wideLabelBeats.size * 10)
+      : Math.max(82, 52 + beats.size * 21 + accidentalBeats.size * 12 + wideLabelBeats.size * 10);
+    return { index, voices, width, contentWidth };
   });
 }
 
@@ -23910,7 +23927,7 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
   if (preview) measures.forEach(measure => {
     measure.width = quarter === 1 ? previewMeasureWidth : Math.max(previewMeasureWidth, measure.width);
   });
-  if (measures[0]) measures[0].width += 24;
+  if (measures[0]) measures[0].width += piece.pickupSteps ? 22 : 24;
   const staffWidth = innerWidth - labelWidth - rightMargin;
   const systems = wrapMeasures(measures, staffWidth, headerWidth);
   const locations = [];
@@ -23960,13 +23977,17 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
     }
 
     let x = labelWidth;
-    const extraWidth = Math.max(0, Math.min(24, (staffWidth - used) / line.length));
+    const isPickupLine = first === 0 && Boolean(piece.pickupSteps);
+    const stretchCount = isPickupLine && line.length > 1 ? line.length - 1 : line.length;
+    const extraWidth = Math.max(0, Math.min(24, (staffWidth - used) / stretchCount));
     const previousNotes = new Map();
     const systemMeasures = [];
     let systemVoiceRows = null;
     for (const measure of line) {
       const firstInSystem = measure.index === first;
-      const width = measure.width + extraWidth + (firstInSystem ? headerWidth : 0);
+      const isPickupBar = measure.index === 0 && Boolean(piece.pickupSteps);
+      const barExtra = isPickupBar && line.length > 1 ? 0 : extraWidth;
+      const width = measure.width + barExtra + (firstInSystem ? headerWidth : 0);
       if (preview) {
         const marker = svgElement('rect', {
           x, y: 19, width, height: baseBottomY - 38,
@@ -24019,7 +24040,7 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
         voices.push(new Voice(meterId).setStrict(false).addTickables(tickables));
         stavesWithNotes.push(staves[i]);
       });
-      formatVoices(voices, stavesWithNotes, context);
+      formatVoices(voices, stavesWithNotes, context, isPickupBar ? { alignRightWidth: measure.contentWidth } : undefined);
 
       const beatPositions = new Map();
       const anchorsByVoice = {};
@@ -24076,7 +24097,9 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
       });
       const firstBeat = measure.index ? 0 : bounds.start;
       const firstNote = beatPositions.get(firstBeat);
-      addText(svg, firstNote + 6, 14, barLabel(piece,measure.index,lang), 'score-measure');
+      if (!(piece.pickupSteps && measure.index === 0)) {
+        addText(svg, firstNote + 6, 14, barLabel(piece, measure.index, lang), 'score-measure');
+      }
       // A sustained texture may have no glyph at a beat. Interpolate between engraved onsets for the cursor.
       beatPositions.set(barSteps, x + width - 8);
       if (piece.finalSteps && measure.index === piece.measures-1) beatPositions.set(piece.finalSteps,x+width-8);
@@ -26657,8 +26680,9 @@ function initApp() {
 
   melodyPlay.addEventListener('click', () => {
     if (melodyPlayingState) { player.stop(); return; }
-    const { measures, stepsPerQuarter, notes } = editor.draft;
-    player.play({ ...editor.draft, totalSteps: measures * draftBarSteps(editor.draft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
+    const playDraft = detectAutoPickup(editor.draft);
+    const { measures, stepsPerQuarter, notes } = playDraft;
+    player.play({ ...playDraft, totalSteps: measures * draftBarSteps(playDraft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
       voices: { [lastCantusVoice]: { role: 'melody', notes } } }, Number(bpmSlider.value), {
       onStepChange: step => {
         editor.setPlayback(step);

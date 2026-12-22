@@ -71,10 +71,18 @@ export function createNotationSurface(container, width, height) {
   return { context, svg: container.querySelector('svg') };
 }
 
-export function formatVoices(voices, staves, context) {
+export function formatVoices(voices, staves, context, options = {}) {
   const { Formatter } = globalThis.Vex.Flow;
   const noteStart = Math.max(...staves.map(stave => stave.getNoteStartX()));
   staves.forEach(stave => stave.setNoteStartX(noteStart));
+  if (options.alignRightWidth && staves.length) {
+    const stave = staves[0];
+    const endX = typeof stave.getNoteEndX === 'function' ? stave.getNoteEndX() : stave.getX() + stave.getWidth();
+    const avail = endX - noteStart - 10;
+    const targetW = Math.max(24, options.alignRightWidth);
+    const shift = Math.max(0, avail - targetW);
+    if (shift > 0) staves.forEach(s => s.setNoteStartX(noteStart + shift));
+  }
   const formatter = new Formatter();
   voices.forEach(voice => formatter.joinVoices([voice]));
   formatter.formatToStave(voices, staves[0], { context });

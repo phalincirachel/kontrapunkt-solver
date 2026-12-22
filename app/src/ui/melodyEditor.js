@@ -50,7 +50,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
   const rowHeight = topPadding + 97 + Math.max(0, (clef.bottom - bottom) * 5 - 10, clef.annotation ? 16 : 0);
   const totalMeasures = draft.measures + 1;
   const track = buildVoiceTrack(voiceId, 'melody', draft.notes, totalMeasures, EDITOR_QUARTER, meterId);
-  const measures = sliceVoiceIntoMeasures(track, totalMeasures, EDITOR_QUARTER, meterId, draft).map((events, index) => ({
+  const measures = sliceVoiceIntoMeasures(track, totalMeasures, EDITOR_QUARTER, meterId).map((events, index) => ({
     events, index, width: Math.max(124, 54 + events.length * 22),
   }));
   const width = Math.max(staff.clientWidth, ...measures.map(bar => bar.width + headerW + 2 * LEFT));
@@ -96,7 +96,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
       const left = stave.getNoteStartX();
       const right = x + barWidth;
       const pitchY = position => baseline - (position - clef.bottom) * stepHeight;
-      let offset = !bar.index ? timeBounds(draft).start : 0;
+      let offset = 0;
       const alterations = new Map();
       const drawn = bar.events.map(event => {
         const spelling = event.isRest ? null : writtenPitch(draft.notes[event.noteIndex], keyCtx);
@@ -120,7 +120,7 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
         if (event.tieStart && column === system.measures.length - 1) new StaveTie({ first_note: tick }).setContext(context).draw();
         previousNote = tick;
       }
-      const lastStep = bar.index === draft.measures-1 && draft.finalSteps ? draft.finalSteps : barSteps;
+      const lastStep = barSteps;
       anchors.push({ step: lastStep, x: Math.max(right - 10, anchors.at(-1).x + 5) });
       const stepX = Array.from({ length: barSteps }, (_, step) => {
         if (step >= lastStep) return right-4;
@@ -131,11 +131,11 @@ function drawEditorScore(staff, draft, voiceId, clef, keyCtx = null, vocalRanges
         return a.x + (b.x - a.x) * (step - a.step) / (b.step - a.step);
       });
       svg.append(svgElement('text', { x: left + 6, y: baseline - 58, class: placeholder ? 'editor-measure editor-add-measure' : 'editor-measure' },
-        placeholder ? '+' : barLabel(draft,bar.index,getLang())));
+        placeholder ? '+' : String(bar.index + 1)));
       if (placeholder) svg.append(svgElement('rect', {
         x: left - 3, y: baseline - 47, width: right - left - 4, height: 54, rx: 5, class: 'editor-empty',
       }));
-      for (let beat = !bar.index ? timeBounds(draft).start : 0; beat < barSteps; beat += EDITOR_QUARTER) {
+      for (let beat = 0; beat < barSteps; beat += EDITOR_QUARTER) {
         const mark = stepX[beat];
         svg.append(svgElement('line', { x1: mark, x2: mark, y1: baseline + 9, y2: baseline + 12, class: 'editor-beat' }));
       }
@@ -205,8 +205,15 @@ export function initMelodyEditor(onChange, options = {}) {
     selAnchor = null;
   }
 
+  function toEditableDraft(next) {
+    if (!next || (!next.pickupSteps && !next.finalSteps)) return next;
+    const { pickupSteps: _p, finalSteps: _f, ...plain } = next;
+    return plain;
+  }
+
   function setRange(start, end, anchor = start) {
-    const {start:minStep,end:maxStep} = timeBounds(draft);
+    const minStep = 0;
+    const maxStep = draft.measures * editorBar();
     const lo = Math.max(minStep, Math.min(maxStep, Math.min(start, end)));
     const hi = Math.max(minStep, Math.min(maxStep, Math.max(start, end)));
     if (hi <= lo) {
@@ -339,9 +346,7 @@ export function initMelodyEditor(onChange, options = {}) {
 
     mark(geometry.playback, playbackStep, 22);
     if (mode === 'write') {
-      const lo = cell.measure ? 0 : timeBounds(draft).start;
-      const hi = cell.measure === draft.measures-1 && draft.finalSteps ? draft.finalSteps : bar;
-      guide.show(geometry.svg,cell.stepX,cell.baseline,step%bar,lo,hi);
+      guide.show(geometry.svg,cell.stepX,cell.baseline,step%bar,0,bar);
     }
     if (mode === 'write' && keyboardPosition != null) showGhost(cell, step % bar, keyboardPosition);
     else geometry.ghost.setAttribute('visibility', 'hidden');
@@ -399,7 +404,7 @@ export function initMelodyEditor(onChange, options = {}) {
   }
 
   function select(at, updateTools = true, keepRange = false) {
-    step = Math.max(timeBounds(draft).start, Math.min((draft.measures + 1) * editorBar() - 1, at));
+    step = Math.max(0, Math.min((draft.measures + 1) * editorBar() - 1, at));
     if (!keepRange) clearRange();
     keyboardPosition = undefined;
     if (updateTools) syncTools();
@@ -408,9 +413,9 @@ export function initMelodyEditor(onChange, options = {}) {
   }
 
   function replace(next, at, nextClef) {
-    draft = next;
+    draft = toEditableDraft(next);
     clef = nextClef;
-    step = Math.max(timeBounds(draft).start, Math.min((draft.measures + 1) * editorBar() - 1, at));
+    step = Math.max(0, Math.min((draft.measures + 1) * editorBar() - 1, at));
     keyboardPosition = undefined;
     reportError('');
     render();
@@ -589,8 +594,8 @@ export function initMelodyEditor(onChange, options = {}) {
     const position = clef.bottom + Math.round((cell.baseline - y) / cell.stepHeight);
     if (position < bottom || position > top) return null;
     const hitNote = hitAnchor(cell.anchors,x,y);
-    const lo = cell.measure ? 0 : timeBounds(draft).start;
-    const hi = cell.measure === draft.measures-1 && draft.finalSteps ? draft.finalSteps : editorBar();
+    const lo = 0;
+    const hi = editorBar();
     const offset = nearestGrid(cell.stepX,x,lo,hi);
     return { cell, offset, position, hitNote, lo, hi };
   }
@@ -680,9 +685,8 @@ export function initMelodyEditor(onChange, options = {}) {
       if (key === 'a') {
         event.preventDefault();
         act(() => {
-          const bounds = timeBounds(draft);
-          setRange(bounds.start, bounds.end, bounds.start);
-          step = bounds.start;
+          setRange(0, draft.measures * editorBar(), 0);
+          step = 0;
           paint();
         }, false);
         return;

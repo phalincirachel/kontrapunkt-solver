@@ -68,12 +68,12 @@ export const PRESET_MELODIES = Object.freeze([
   },
   {
     id: 'innsbruck_ich_muss_dich_lassen',
-    name: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur)',
-    meter: '4/4',
+    name: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur, 3/4)',
+    meter: '3/4',
     suggestedMode: 'major',
     suggestedTonic: 5,
     suggestedHarmonicRhythm: 'half-bars',
-    text: 'F4:Q | F4:Q G4:Q A4:Q C5:Q | Bb4:H A4:Q A4:Q | C5:Q. Bb4:E G4:Q A4:Q | F4:H E4:Q F4:Q | G4:Q F4:Q E4:Q F4:Q | G4:H. G4:Q | F4:Q G4:Q A4:Q C5:Q | Bb4:H A4:Q A4:Q | C5:Q. Bb4:E G4:Q A4:Q | F4:H E4:Q E4:Q | F4:Q G4:Q A4:H | Bb4:Q. A4:E G4:Q F4:Q | G4:Q F4:Q E4:H | F4:H. [end]',
+    text: '3/4 | F4:H | F4:Q G4:Q A4:Q~ | A4:Q C5:H | Bb4:H A4:Q~ | A4:Q R:Q A4:Q | C5:Q. Bb4:E G4:Q~ | G4:Q A4:H | F4:H E4:Q~ | E4:Q R:Q F4:Q | G4:Q F4:Q E4:Q | F4:Q G4:H~ | G4:Q R:Q G4:Q | F4:Q G4:Q A4:Q~ | A4:Q C5:H | Bb4:H A4:Q~ | A4:Q R:Q A4:Q | C5:Q. Bb4:E G4:Q~ | G4:Q A4:H | F4:H E4:Q~ | E4:H R:Q | E4:Q F4:Q G4:Q | A4:H Bb4:Q~ | Bb4:E A4:E G4:E F4:E G4:Q~ | G4:E F4:E F4:Q E4:Q | F4:H R:Q | E4:Q F4:Q G4:Q | A4:H Bb4:Q~ | Bb4:E A4:E G4:E F4:E G4:Q~ | G4:E F4:E F4:Q E4:Q | F4:H.',
   },
   {
     id: 'l_homme_arme',

@@ -104,7 +104,7 @@ export function detectAutoPickup(draft) {
   if (first.startStep > 0 && first.startStep < bar && bar0LastEnd === bar) {
     const pickupSteps = bar - first.startStep;
     const complementaryFinal = lastUsed > 0 && lastUsed <= bar - pickupSteps;
-    if (pickupSteps <= bar / 2 || complementaryFinal) {
+    if (pickupSteps <= bar / 2 || complementaryFinal || (bar === 6 && pickupSteps === 4)) {
       return {
         ...draft,
         pickupSteps,

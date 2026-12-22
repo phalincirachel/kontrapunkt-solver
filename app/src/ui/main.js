@@ -41,7 +41,7 @@ import {
   voiceName,
 } from './i18n.js';
 import { initMelodyEditor } from './melodyEditor.js';
-import { draftBarSteps, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, parseMelodyDraft } from './melodyDraft.js';
+import { detectAutoPickup, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, parseMelodyDraft } from './melodyDraft.js';
 import { initResultEditor } from './resultEditor.js';
 import { issueText, issuePosition, closeIssuePopup } from './diagnostics.js';
 import { renderScore } from './scoreRenderer.js';
@@ -49,6 +49,7 @@ import { renderScore } from './scoreRenderer.js';
 export const ENSEMBLE_PRESETS = [
   { id: '4v_s_cf_melange',  label: '4 Stimmen · Cantus im Sopran', roles: { 0: 'cantus', 4: 'off', 1: 'sp2', 2: 'sp3', 3: 'sp1' } },
   { id: '4v_s_chorale',     label: '4 Stimmen · Choralbegleitung (Halbe)', roles: { 0: 'cantus', 4: 'off', 1: 'sp2', 2: 'sp2', 3: 'sp2' } },
+  { id: '4v_s_iso',         label: '4 Stimmen · Isorhythmisch (wie Cantus)', roles: { 0: 'cantus', 4: 'off', 1: 'iso', 2: 'iso', 3: 'iso' } },
   { id: '4v_s_cf_sp4',      label: '4 Stimmen · mit Vorhalten', roles: { 0: 'cantus', 4: 'off', 1: 'sp4', 2: 'sp3', 3: 'sp1' } },
   { id: '4v_b_cf_melange',  label: '4 Stimmen · Cantus im Bass', roles: { 0: 'sp3', 4: 'off', 1: 'sp4', 2: 'sp2', 3: 'cantus' } },
   { id: '4v_t_cf_melange',  label: '4 Stimmen · Cantus im Tenor', roles: { 0: 'sp3', 4: 'off', 1: 'sp2', 2: 'cantus', 3: 'sp1' } },
@@ -57,11 +58,12 @@ export const ENSEMBLE_PRESETS = [
   { id: '2v_sp3',           label: '2 Stimmen · Spezies 3', roles: { 0: 'sp3', 4: 'off', 1: 'off', 2: 'off', 3: 'cantus' } },
   { id: '2v_sp4',           label: '2 Stimmen · Spezies 4', roles: { 0: 'sp4', 4: 'off', 1: 'off', 2: 'cantus', 3: 'off' } },
   { id: '2v_sp5',           label: '2 Stimmen · Spezies 5 · Florid', roles: { 0: 'sp5', 4: 'off', 1: 'off', 2: 'off', 3: 'cantus' } },
+  { id: '2v_iso',           label: '2 Stimmen · Isorhythmisch (wie Cantus)', roles: { 0: 'cantus', 4: 'off', 1: 'iso', 2: 'off', 3: 'off' } },
   { id: '5v_grand_melange', label: '5 Stimmen · Großer Satz (SSATB)', roles: { 0: 'cantus', 4: 'sp2', 1: 'sp4', 2: 'sp3', 3: 'sp1' } },
   { id: '5v_florid',        label: '5 Stimmen · Florid (SSATB)', roles: { 0: 'cantus', 4: 'sp2', 1: 'sp5', 2: 'sp3', 3: 'sp1' } },
 ];
 
-const VOICE_ROLE_KEYS = ['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'off'];
+const VOICE_ROLE_KEYS = ['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'iso', 'off'];
 
 const player = new CounterpointAudioPlayer();
 let worker = null;
@@ -254,16 +256,7 @@ export function initApp() {
     return adapted;
   }
 
-  const pickupSelect = document.getElementById('pickupSelect');
-  function syncPickup(draft) {
-    const title = getLang() === 'de' ? 'Auftakt' : 'Pickup';
-    pickupSelect.setAttribute('aria-label',title);
-    pickupSelect.replaceChildren(...Array.from({length:draftBarSteps(draft)},(_,i)=>
-      new Option(i ? title + ' ' + i + '/8' : title + ' –',String(i))));
-    pickupSelect.value = String(draft.pickupSteps || 0);
-  }
   const syncEditorContext = (draft) => {
-    syncPickup(draft);
     const meterId = draft.meter || '4/4';
     meterSelect.value = meterId;
     updateVoiceRoleLabels(meterId);
@@ -318,10 +311,6 @@ export function initApp() {
     presetSelect.value = id;
   }
 
-  pickupSelect.addEventListener('change', () => {
-    editor.setPickup(Number(pickupSelect.value));
-    syncPickup(editor.draft);
-  });
   meterSelect.addEventListener('change', () => {
     editor.setMeter(meterSelect.value);
     meterSelect.value = editor.draft.meter || '4/4';
@@ -548,7 +537,7 @@ export function initApp() {
   }
 
   function applyText() {
-    const draft = parseMelodyDraft(melodyInput.value);
+    const draft = detectAutoPickup(parseMelodyDraft(melodyInput.value));
     textDirty = false;
     editor.load(draft);
     textStatus.className = 'muted';
@@ -633,7 +622,7 @@ export function initApp() {
           if (importVoiceSwitch) importVoiceSwitch.hidden = true;
           modeSelect.value = 'auto';
           tonicSelect.value = 'auto';
-          editor.load(imported.draft);
+          editor.load(detectAutoPickup(imported.draft));
           importStatus.hidden = false;
           importStatus.className = 'editor-help muted';
           importStatus.textContent = t('loadedCantus', { name: file.name });
@@ -669,7 +658,7 @@ export function initApp() {
       } else {
         const contents = await file.text();
         if (melodyFile.files?.[0] !== file) return;
-        const draft = parseMelodyDraft(contents);
+        const draft = detectAutoPickup(parseMelodyDraft(contents));
         if (!canReplaceResult()) return;
         clearFileResult();
         textDirty = false;
@@ -930,6 +919,12 @@ export function initApp() {
     let input;
     try {
       if (textDirty) applyText();
+      const autoDraft = detectAutoPickup(editor.draft);
+      if (autoDraft !== editor.draft) {
+        const keepPreset = presetSelect.value;
+        editor.load(autoDraft);
+        if (keepPreset) presetSelect.value = keepPreset;
+      }
       input = makeMelodyInput(editor.draft, halfBarHarmony.checked);
     } catch (err) {
       if (textDirty) {
@@ -980,7 +975,6 @@ export function initApp() {
     const lang = getLang();
     document.documentElement.lang = lang;
     ruleMenu.localize();
-    syncPickup(editor.draft);
     document.title = t('pageTitle');
     document.getElementById('appTitle').textContent = t('appHeading');
     langToggleBtn.setAttribute('aria-label', t('langToggleTitle'));

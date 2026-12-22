@@ -13,7 +13,7 @@
  */
 import { PREVIEW_INTERVAL_MS } from './preview.js';
 import { VOCAL_RANGES, VOICE_IDS, getVoiceRegister, isAdjacentUpperPair, isHigherVoice } from '../theory/constants.js';
-import { quartersPerMeasure, resolveMeter } from '../theory/meter.js';
+import { barStepsFor, quartersPerMeasure, resolveMeter } from '../theory/meter.js';
 import { buildKeyContext, detectKey, mod12, analyzeInterval, diatonicPos, getIntervalLookup, expectedTritoneResolutionPcs } from '../theory/key.js';
 import { buildPiece, fitCantusToVoiceRange, normalizeFixedMelody, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { validatePiece } from '../validator/validator.js';
@@ -159,6 +159,17 @@ async function solveBase({
     throw new Error('Genau eine Stimme muss als Cantus Firmus ausgewählt sein.');
   }
   const cantusVoiceId = cantusVoiceIds[0];
+
+  if (fixedMelody == null && activeVoiceIds.some(id => voiceRoles[id] === 'iso')) {
+    const barEighths = barStepsFor(meterId, 2);
+    fixedMelody = {
+      measures: cantusPitches.length,
+      stepsPerQuarter: 2,
+      ...(meterId !== '4/4' ? { meter: meterId } : {}),
+      notes: cantusPitches.map((pitch, m) => ({ pitch, startStep: m * barEighths, durationSteps: barEighths })),
+    };
+    harmonicRhythm = harmonicRhythm || 'strict';
+  }
 
   if (fixedMelody != null) {
     fixedMelody = normalizeFixedMelody(fixedMelody,{preserveSpelling:true});

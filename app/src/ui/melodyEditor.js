@@ -7,8 +7,8 @@ import { formatSpelling, getLang, t } from './i18n.js';
 import { CLEFS, bindTenorClef, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } from './notation.js';
 import { createMarqueeDrag, createBeatGuide, adjacentPick, hitAnchor, nearestGrid, pickAt, paintPicks, togglePick, getStaffClipboard, selectStepRangeFromMarquee, setStaffClipboard } from './staffInteraction.js';
 import {
-  EDITOR_QUARTER, EDITOR_DURATIONS, changePickup, changeDraftMeter, clearDraftRange, draftBarSteps, draftFromPitches,
-  editTie, endStep, extractDraftRange, insertDraftBar, isWholeNoteCantus, noteAtPosition, noteAtStep,
+  EDITOR_QUARTER, EDITOR_DURATIONS, changePickup, changeDraftMeter, clearDraftRange, detectAutoPickup, draftBarSteps, draftFromPitches,
+  editTie, endStep, extractDraftRange, formatPickupLength, insertDraftBar, isWholeNoteCantus, noteAtPosition, noteAtStep,
   pasteDraftRange, removeDraftBars, shiftDraftRangeDiatonic, staffPosition, tieBoundary, transposeDraft,
   editPickedEvents, overwriteEvent, pickedClip, transposeDraftRange, writtenPitch, writeDraftEvent,
 } from './melodyDraft.js';
@@ -365,6 +365,10 @@ export function initMelodyEditor(onChange, options = {}) {
       readout.textContent = note
         ? `${barLabel(draft,measureAtCursor(),getLang())} · ${t('beatWord')} ${beatStr} · ${formatSpelling(writtenPitch(note, keyCtx))}`
         : `${barLabel(draft,measureAtCursor(),getLang())} · ${t('beatWord')} ${beatStr}`;
+    }
+    const autoPickup = draft.pickupSteps || detectAutoPickup(draft).pickupSteps || 0;
+    if (autoPickup > 0) {
+      readout.textContent += ` · ${t('pickupAuto', { len: formatPickupLength(autoPickup) })}`;
     }
 
     staff.dataset.position = String(step);

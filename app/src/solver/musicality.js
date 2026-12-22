@@ -9,7 +9,7 @@
  * Lower penalty = more musical, vocal, idiomatic Palestrina/Fux counterpoint.
  */
 import { VOCAL_RANGES, isAdjacentUpperPair } from '../theory/constants.js';
-import { barStepsFor } from '../theory/meter.js';
+import { barStepsFor, timeBounds } from '../theory/meter.js';
 import { analyzeInterval, mod12 } from '../theory/key.js';
 import { isChordToneAtStep } from '../validator/nct.js';
 import { overlapCost, lowerIntervalMaskingCost } from './texture.js';
@@ -47,6 +47,8 @@ export function computeMusicalityPenalty(piece, validation) {
   const qPerBar = Math.round(barSteps / quarter);
   const ranges = piece.vocalRanges || VOCAL_RANGES;
   const totalSteps = measures * barSteps;
+  const { start: actualStart, end: actualEnd } = timeBounds(piece);
+  const hasTruePickup = Boolean(piece.pickupSteps);
   const topId = activeVoiceIds[0];
   const botId = activeVoiceIds[activeVoiceIds.length - 1];
   const hasFixedMelody = activeVoiceIds.some(id => voices[id].role === 'melody');
@@ -91,9 +93,10 @@ export function computeMusicalityPenalty(piece, validation) {
       } else if (ch.rootDeg === 5 || (ch.rootDeg === 1 && ch.inversion === 1)) {
         pen -= 8;
       }
-      if (i === 0) {
+      const isOpeningDownbeat = hasTruePickup ? harmonies[i].startStep === barSteps : i === 0;
+      if (isOpeningDownbeat) {
         const melId = activeVoiceIds.find(id => voices[id].role === 'melody');
-        const melStart = melId != null ? voices[melId].atStep[0] : null;
+        const melStart = melId != null ? voices[melId].atStep[harmonies[i].startStep] : null;
         const tonicChord = keyCtx.chords.find(c => c.rootDeg === 0 && c.inversion === 0 && !c.isMusicaFicta);
         const tonicFits = tonicChord && (!melStart || tonicChord.pcsSet.has(mod12(melStart.pitch)));
         if (tonicFits && (ch.rootDeg !== 0 || ch.inversion !== 0)) pen += 420;
@@ -594,20 +597,30 @@ export function computeMusicalityPenalty(piece, validation) {
   }
 
   // 3. Step-by-step choral voice spacing, vertical dissonance purity, beat-3 clarity & outer contrary motion
-  for (let s = 0; s < totalSteps; s++) {
+  const openingBarIdx = hasTruePickup ? 1 : 0;
+  let prev2vNonSusDissBar = -1;
+  let prev2vNonSusDissEnd = -1;
+  let bar2vNonSusDissCount = 0;
+  let cur2vBar = -1;
+  for (let s = actualStart; s < actualEnd; s++) {
     const beat = (s % barSteps) / quarter;
     const m = Math.floor(s / barSteps);
     const isLastBar = m === measures - 1;
+    if (m !== cur2vBar) {
+      cur2vBar = m;
+      bar2vNonSusDissCount = 0;
+    }
 
     // 3a-extra: Interior downbeat sonority (2v imperfect consonance preference; 4-5v doubling hierarchy)
-    if (beat === 0 && m > 0 && !isLastBar) {
+    if (beat === 0 && m > openingBarIdx && !isLastBar) {
       if (activeVoiceIds.length === 2) {
         const uSt = voices[topId].atStep[s];
         const lSt = voices[botId].atStep[s];
         if (uSt && lSt) {
           const ivm = mod12(Math.abs(uSt.pitch - lSt.pitch));
-          if (ivm === 3 || ivm === 4 || ivm === 8 || ivm === 9) pen -= 18;
-          else if (ivm === 0 || ivm === 7) pen += 22;
+          if (ivm === 3 || ivm === 4 || ivm === 8 || ivm === 9) pen -= 26;
+          else if (ivm === 0) pen += hasFixedMelody ? 68 : 28;
+          else if (ivm === 7) pen += hasFixedMelody ? 28 : 22;
         }
       } else if (activeVoiceIds.length >= 4) {
         const h = piece.harmonyAtStep?.[s];
@@ -745,11 +758,47 @@ export function computeMusicalityPenalty(piece, validation) {
               pen += 220;
             }
           } else if ((aIsNct !== bIsNct) && !suspension && isPairDiss) {
-            // Harsh non-suspension NCT vs chord-tone clashes (m9, M7, close M2, long Bass NCT)
             const nctSide = aIsNct ? a : b;
-            if (voices[nctSide.vId].role !== 'melody') {
+            const ctSide = aIsNct ? b : a;
+            if (activeVoiceIds.length === 2) {
+              // §46B & 2-voice weak-beat dissonance clarity: without a 3rd voice, M7/m9/m2/tritone/P4 and
+              // simultaneous-onset or consecutive weak-beat dissonances sound stark — penalize whether NCT is
+              // in the companion OR in the fixed melody (so the companion chooses a consonant counter-pitch!).
+              const overlap = Math.min(a.st.span.endStep, b.st.span.endStep) - s;
+              const longOverlap = overlap >= quarter;
+              const bothOnset = a.st.isOnset && b.st.isOnset;
+              const scale2v = hasFixedMelody ? 1.0 : 0.45;
+              if (rawDist === 1 || rawDist === 13) pen += Math.round((longOverlap ? 340 : 240) * scale2v);
+              else if (semiMod === 11) pen += Math.round((longOverlap ? 290 : 200) * scale2v);
+              else if (semiMod === 6) pen += Math.round((longOverlap ? 250 : 175) * scale2v);
+              else if (semiMod === 5) pen += Math.round((longOverlap ? 150 : 95) * scale2v);
+              else if (rawDist === 2) pen += Math.round((longOverlap ? 145 : 95) * scale2v);
+              else if (semiMod === 2 || semiMod === 10) pen += Math.round((longOverlap ? 105 : 55) * scale2v);
+              if (bothOnset) pen += Math.round(145 * scale2v);
+              if (voices[nctSide.vId].role !== 'melody' && nctSide.vId === lowest.vId && nctSide.st.span.durationSteps >= 2 * quarter) {
+                pen += Math.round(125 * scale2v);
+              }
+              // Neighbor tone oscillating off a hollow octave/5th (e.g. 8ve -> M9 -> 8ve)
+              if (voices[nctSide.vId].role !== 'melody' && nctSide.info?.type === 'neighbor') {
+                const prevN = voices[nctSide.vId].notes[nctSide.st.noteIndex - 1];
+                if (prevN) {
+                  const anchorIv = mod12(Math.abs(ctSide.st.pitch - prevN.pitch));
+                  if (anchorIv === 0 || anchorIv === 7) pen += Math.round(135 * scale2v);
+                }
+              }
+              // Consecutive or repeated weak-beat dissonances in the same bar in 2v
+              if (prev2vNonSusDissBar === m && s <= prev2vNonSusDissEnd) {
+                pen += Math.round(230 * scale2v);
+              }
+              bar2vNonSusDissCount++;
+              if (bar2vNonSusDissCount >= 2) pen += Math.round(115 * scale2v);
+              prev2vNonSusDissBar = m;
+              prev2vNonSusDissEnd = Math.max(prev2vNonSusDissEnd, s + Math.max(1, overlap));
+            } else if (voices[nctSide.vId].role !== 'melody') {
+              // Harsh non-suspension NCT vs chord-tone clashes (m9, M7, close M2, long Bass NCT)
               if (rawDist === 13) pen += hasFixedMelody ? 180 : 85;
               else if (semiMod === 11) pen += hasFixedMelody ? (involvesBass ? 160 : 110) : (involvesBass ? 65 : 35);
+              else if (semiMod === 6 && involvesBass) pen += hasFixedMelody ? 130 : 50;
               else if (rawDist === 2) pen += hasFixedMelody ? 85 : 30;
               if (nctSide.vId === lowest.vId && nctSide.st.span.durationSteps >= 2 * quarter) {
                 pen += hasFixedMelody ? 120 : 45;
@@ -802,6 +851,20 @@ export function computeMusicalityPenalty(piece, validation) {
 
   // 4. Bonus for clean tonic root in outer voices at end & historical clausulae (Cantizans suspension & Phrygian)
   const lastStep = (measures - 1) * barSteps;
+  if (activeVoiceIds.length === 2 && hasFixedMelody) {
+    const finTop = voices[topId].atStep[lastStep]?.pitch;
+    const finBot = voices[botId].atStep[lastStep]?.pitch;
+    const botRange = ranges[botId] || VOCAL_RANGES[botId];
+    if (finTop != null && finBot != null && finTop === finBot && botRange && finTop - 12 >= botRange.min) {
+      pen += 48; // Prefer an open octave over a pinched final unison when the lower voice can sing the octave
+    }
+    const compId = voices[topId].role === 'melody' ? botId : topId;
+    const firstCompStep = voices[compId].firstOnsetStep;
+    const expectedOpenStep = hasTruePickup ? barSteps : 0;
+    if (firstCompStep > expectedOpenStep + 2 * quarter) {
+      pen += 120; // Avoid ultra-late Beat-3/4 companion entry leaving melody solo for nearly a full bar
+    }
+  }
   const penultStep = Math.max(0, lastStep - barSteps);
   const cadentialPitches = [];
   const finalPitches = [];

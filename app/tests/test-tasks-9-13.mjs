@@ -88,7 +88,7 @@ function makeMxlBuffer(entries) {
   for (const preset of xmas) {
     const parsed = parseTextMelody(preset.text);
     const bar = parsed.meter === '3/4' ? 6 : 8;
-    const total = parsed.measures * bar;
+    const total = parsed.finalSteps ? parsed.measures * bar - bar + parsed.finalSteps : parsed.measures * bar;
     let cursor = 0;
     for (const n of parsed.notes) {
       if (n.startStep > cursor) {

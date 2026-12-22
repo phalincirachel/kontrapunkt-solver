@@ -55,8 +55,88 @@ export function isWholeNoteCantus(draft) {
     startStep === index * bar && durationSteps === bar);
 }
 
+export function formatPickupLength(steps) {
+  if (!steps) return '';
+  if (steps % 4 === 0) return `${steps / 4}/2`;
+  if (steps % 2 === 0) return `${steps / 2}/4`;
+  return `${steps}/8`;
+}
+
+/**
+ * Automatically detects whether a melody draft is anacrustic (auftaktig) across all entry styles:
+ *  - Explicit pickup (`pickupSteps > 0`): preserved (with complementary final bar check).
+ *  - Leading rest(s) in Bar 0 leading directly into a fresh Bar 1 Beat 1 onset (e.g. `R:H C4:Q | F4:E ...`).
+ *  - Short pickup note(s) at the start of Bar 0 with trailing silence followed by a full Bar 1
+ *    (e.g. user places `C4:Q` at Bar 0 Beat 1 and continues in Bar 1) -> right-aligned into a true pickup bar.
+ * Guards against tied barline syncopations (`R:H C5:H~ | C5:Q`), single-bar drafts, interior rests, and sparse patterns.
+ */
+export function detectAutoPickup(draft) {
+  if (!draft || !draft.notes?.length || draft.measures < 2) return draft;
+  const bar = draftBarSteps(draft);
+  const notes = draft.notes;
+  const bar0 = notes.filter(n => n.startStep < bar);
+  if (!bar0.length) return draft;
+
+  const lastBarStart = (draft.measures - 1) * bar;
+  const lastBarNotes = notes.filter(n => n.startStep >= lastBarStart);
+  const lastBarEnd = lastBarNotes.length ? endStep(lastBarNotes.at(-1)) : lastBarStart;
+  const lastUsed = lastBarEnd > lastBarStart && lastBarEnd < draft.measures * bar
+    ? lastBarEnd - lastBarStart : 0;
+
+  if (draft.pickupSteps > 0) {
+    if (!draft.finalSteps && lastUsed > 0 && lastUsed <= bar - draft.pickupSteps) {
+      return { ...draft, finalSteps: lastUsed };
+    }
+    return draft;
+  }
+
+  // Require a fresh note onset on Bar 1 Beat 1 (excludes tied barline syncopations like `R:H C5:H~ | C5:Q`).
+  const bar1Notes = notes.filter(n => n.startStep >= bar && n.startStep < 2 * bar);
+  if (!bar1Notes.length || bar1Notes[0].startStep !== bar) return draft;
+  if (!bar1Notes.every((n, i) => i === 0 || endStep(bar1Notes[i - 1]) === n.startStep)) return draft;
+  const bar1Full = endStep(bar1Notes.at(-1)) >= 2 * bar;
+
+  const first = bar0[0];
+  const bar0LastEnd = endStep(bar0.at(-1));
+  if (!bar0.every((n, i) => i === 0 || endStep(bar0[i - 1]) === n.startStep)) return draft;
+
+  // Style 1: Leading rest in Bar 0 leading seamlessly into Bar 1 Beat 1.
+  if (first.startStep > 0 && first.startStep < bar && bar0LastEnd === bar) {
+    const pickupSteps = bar - first.startStep;
+    const complementaryFinal = lastUsed > 0 && lastUsed <= bar - pickupSteps;
+    if (pickupSteps <= bar / 2 || complementaryFinal) {
+      return {
+        ...draft,
+        pickupSteps,
+        ...(complementaryFinal ? { finalSteps: lastUsed } : {}),
+      };
+    }
+    return draft;
+  }
+
+  // Style 2: Short note(s) written at start of Bar 0 with trailing silence, followed by a full Bar 1.
+  if (first.startStep === 0 && bar0LastEnd > 0 && bar0LastEnd < bar && bar1Full) {
+    const pickupSteps = bar0LastEnd;
+    const complementaryFinal = lastUsed > 0 && lastUsed <= bar - pickupSteps;
+    const bar2Notes = draft.measures >= 3 ? notes.filter(n => n.startStep >= 2 * bar && n.startStep < 3 * bar) : [];
+    const bar2MatchesShortRest = bar2Notes.length > 0 && endStep(bar2Notes.at(-1)) <= 2 * bar + pickupSteps;
+    if ((pickupSteps <= bar / 2 || complementaryFinal) && !bar2MatchesShortRest) {
+      const shift = bar - pickupSteps;
+      const shiftedNotes = notes.map(n => n.startStep < bar ? { ...n, startStep: n.startStep + shift } : n);
+      return {
+        ...draft,
+        notes: shiftedNotes,
+        pickupSteps,
+        ...(complementaryFinal ? { finalSteps: lastUsed } : {}),
+      };
+    }
+  }
+
+  return draft;
+}
+
 export function makeMelodyInput(draft, halfBars) {
-  const melody = normalizeFixedMelody(draft);
+  const melody = normalizeFixedMelody(detectAutoPickup(draft));
   return isWholeNoteCantus(melody)
     ? { cantusPitches: melody.notes.map(note => note.pitch), ...(melody.meter && melody.meter !== '4/4' ? { meter: melody.meter } : {}) }
     : { fixedMelody: melody, harmonicRhythm: halfBars ? 'half-bars' : 'strict', ...(melody.meter && melody.meter !== '4/4' ? { meter: melody.meter } : {}) };
@@ -401,7 +481,13 @@ export function changePickup(draft, length) {
   const bar = draftBarSteps(draft);
   if (!Number.isInteger(length) || length < 0 || length >= bar) throw new RangeError('Ungültiger Auftakt.');
   if (length === (draft.pickupSteps || 0)) return draft;
-  if (!draft.pickupSteps) return { ...insertDraftBar(draft, 0), pickupSteps: length };
+  if (!draft.pickupSteps) {
+    const bar0Notes = draft.notes.filter(n => n.startStep < bar);
+    if (bar0Notes.length > 0 && bar0Notes[0].startStep >= bar - length) {
+      return { ...draft, pickupSteps: length };
+    }
+    return { ...insertDraftBar(draft, 0), pickupSteps: length };
+  }
   if (!length) {
     // Removing a populated pickup converts it to a full measure, retaining the notes.
     if (!draft.notes.some(n=>n.startStep < bar)) return removeDraftBar(draft,0);

@@ -285,16 +285,31 @@ export function validatePiece(piece, {
       addV('R17_RHYTHM', notes[notes.length - 1].endStep, `${vName}: endet vor Stückende.`, [vId]);
     }
 
-    // §19 Last measure must be a single whole note (or match fixedMelody final-bar cadential split)
+    // §19 Last measure must be a single whole note (or match fixedMelody final-bar cadential split / complementary finalSteps)
     const lastBarStart = (measures - 1) * barSteps;
+    const finalBarLen = piece.finalSteps || barSteps;
     const lastHarmony = harmonies[harmonies.length - 1];
-    const songFinalSplitStep = (fixedMelody && lastHarmony && lastHarmony.startStep > lastBarStart && lastHarmony.startStep < totalSteps)
+    const songFinalSplitStep = (fixedMelody && lastHarmony && lastHarmony.startStep > lastBarStart && lastHarmony.startStep < actualEnd)
       ? lastHarmony.startStep
       : null;
     const lastNote = notes[notes.length - 1];
-    const validSongFinal = songFinalSplitStep != null && lastNote.startStep === songFinalSplitStep && lastNote.endStep === totalSteps;
-    if (complete && !validSongFinal && (lastNote.startStep !== lastBarStart || lastNote.durationSteps !== barSteps)) {
-      if (role === 'sp5') {
+    const validSongFinal = songFinalSplitStep != null && lastNote.startStep === songFinalSplitStep && lastNote.endStep === actualEnd;
+    const validIsoFinal = role === 'iso' && lastNote.endStep === actualEnd
+      && (!fixedMelody || lastNote.startStep === fixedMelody.notes.at(-1)?.startStep || lastNote.startStep === lastBarStart);
+    if (complete && !validSongFinal && !validIsoFinal && (lastNote.startStep !== lastBarStart || lastNote.durationSteps !== finalBarLen)) {
+      if (role === 'iso') {
+      const refTrack = fixedMelody || voices[activeVoiceIds.find(id => voices[id].role === 'cantus')];
+      for (const sp of notes) {
+        if (sp.startStep === actualStart) continue;
+        const alignsRef = refTrack ? Boolean(refTrack.atStep[sp.startStep]?.isOnset) : (sp.startStep % barSteps === 0);
+        const alignsHarm = harmonyAtStep[sp.startStep]?.startStep === sp.startStep;
+        if (!alignsRef && !alignsHarm) {
+          addV('R17_RHYTHM', sp.startStep, `${vName} (ISO): Einsatz muss am Rhythmus des Cantus oder an einem Harmoniewechsel ausgerichtet sein (§17).`, [vId]);
+        }
+      }
+    }
+
+    if (role === 'sp5') {
         addV('Y19_SP5_END', lastBarStart, `${vName}: eine Ganze im Schlusstakt wird bevorzugt (§19).`, [vId]);
       } else {
         addV('R17_RHYTHM', lastBarStart, `${vName}: Schlusstakt muss eine Ganze Note sein (§19).`, [vId]);
@@ -303,11 +318,15 @@ export function validatePiece(piece, {
 
     // §18 First measure entry & §17 Species rhythmic limitations
     const first = notes[0];
+    const hasPickup = Boolean(piece.pickupSteps);
+    const isPickupSpan = sp => hasPickup && sp.startStep === actualStart && sp.endStep === barSteps;
     if (role === 'cantus' || role === 'sp1') {
-      if (hasCantus && first.startStep !== 0) {
-        addV('R17_RHYTHM', 0, `${vName} (${role}): muss ohne Pause auf Takt 1 Schlag 1 beginnen (§18).`, [vId]);
+      if (hasCantus && first.startStep !== actualStart && !(hasPickup && first.startStep === barSteps)) {
+        addV('R17_RHYTHM', actualStart, `${vName} (${role}): muss ohne Pause auf Takt 1 Schlag 1 beginnen (§18).`, [vId]);
       }
       for (const sp of notes) {
+        if (isPickupSpan(sp)) continue;
+        if (sp === lastNote && complete && sp.startStep === lastBarStart && sp.durationSteps === finalBarLen) continue;
         if (sp.durationSteps !== barSteps || (sp.startStep % barSteps) !== 0) {
           addV('R17_RHYTHM', sp.startStep, `${vName} (${role}): nur Ganze Noten erlaubt (§17).`, [vId]);
         }
@@ -316,11 +335,12 @@ export function validatePiece(piece, {
       nonWholeEntries.push({ vId, role, startStep: first.startStep });
       if (isThreeFour) {
         const entryBeat = first.startStep % barSteps;
-        if (hasCantus && entryBeat !== quarter && entryBeat !== 2 * quarter) {
+        if (hasCantus && !isPickupSpan(first) && entryBeat !== quarter && entryBeat !== 2 * quarter) {
           addV('R17_RHYTHM', first.startStep, `${vName} (SP2): muss in 3/4 auf Schlag 2 oder 3 einsetzen (§18).`, [vId]);
         }
         for (let i = 0; i < notes.length - 1; i++) {
           const sp = notes[i];
+          if (isPickupSpan(sp)) continue;
           if (songFinalSplitStep != null && sp.startStep === lastBarStart && sp.endStep === songFinalSplitStep) continue;
           const penultBarStart = (measures - 2) * barSteps;
           const isPenultLeadingTie = sp.crossesBarline
@@ -335,11 +355,12 @@ export function validatePiece(piece, {
           }
         }
       } else {
-        if (hasCantus && (first.startStep % barSteps) !== half) {
+        if (hasCantus && !isPickupSpan(first) && (first.startStep % barSteps) !== half) {
           addV('R17_RHYTHM', first.startStep, `${vName} (SP2): muss nach einer halben Pause auf Schlag 3 einsetzen (§18).`, [vId]);
         }
         for (let i = 0; i < notes.length - 1; i++) {
           const sp = notes[i];
+          if (isPickupSpan(sp)) continue;
           if (songFinalSplitStep != null && sp.startStep === lastBarStart && sp.endStep === songFinalSplitStep) continue;
           const penultBarStart = (measures - 2) * barSteps;
           const isPenultLeadingTie = sp.crossesBarline
@@ -357,12 +378,13 @@ export function validatePiece(piece, {
     } else if (role === 'sp3') {
       nonWholeEntries.push({ vId, role, startStep: first.startStep });
       const entryBeat = first.startStep % barSteps;
-      if (hasCantus && entryBeat === 0) {
+      if (hasCantus && !isPickupSpan(first) && entryBeat === 0) {
         addV('R17_RHYTHM', first.startStep, `${vName} (SP3): muss mit Pause beginnen (§18).`, [vId]);
-      } else if (hasCantus && !isThreeFour && entryBeat === half) {
+      } else if (hasCantus && !isPickupSpan(first) && !isThreeFour && entryBeat === half) {
         addV('Y18_SIM_START', first.startStep, `${vName} (SP3): Beginn nach halber Pause auf Schlag 3 nicht empfohlen (§18*).`, [vId]);
       }
       for (let i = 0; i < notes.length - 1; i++) {
+        if (isPickupSpan(notes[i])) continue;
         if (songFinalSplitStep != null && notes[i].startStep === lastBarStart && notes[i].endStep === songFinalSplitStep) continue;
         if (notes[i].durationSteps !== quarter || notes[i].startStep % quarter !== 0) {
           addV('R17_RHYTHM', notes[i].startStep, `${vName} (SP3): nur Viertelnoten bis vor dem Schlusstakt erlaubt (§17).`, [vId]);
@@ -371,7 +393,7 @@ export function validatePiece(piece, {
     } else if (role === 'sp4') {
       nonWholeEntries.push({ vId, role, startStep: first.startStep });
       const entryOffset = first.startStep % barSteps;
-      if (hasCantus && (isThreeFour ? (entryOffset !== quarter && entryOffset !== 2 * quarter) : entryOffset !== half)) {
+      if (hasCantus && !isPickupSpan(first) && (isThreeFour ? (entryOffset !== quarter && entryOffset !== 2 * quarter) : entryOffset !== half)) {
         addV('R17_RHYTHM', first.startStep, isThreeFour
           ? `${vName} (SP4): muss in 3/4 mit Pause auf Schlag 2 oder 3 einsetzen (§17/§18).`
           : `${vName} (SP4): muss nach halber Pause auf Schlag 3 einsetzen (§17/§18).`, [vId]);
@@ -386,6 +408,7 @@ export function validatePiece(piece, {
         }
       }
       for (const sp of notes.slice(0, -1)) {
+        if (isPickupSpan(sp)) continue;
         if (songFinalSplitStep != null && sp.startStep === lastBarStart && sp.endStep === songFinalSplitStep) continue;
         const inBar = sp.startStep % barSteps;
         const measIdx = Math.floor(sp.startStep / barSteps);
@@ -405,6 +428,18 @@ export function validatePiece(piece, {
         addV('Y17_SYNC_BREAK', m * barSteps, `${vName} (SP4): Synkope in Takt ${m + 1} unterbrochen (§17).`, [vId]);
         if (bIdx > 0 && (m - brokenBars[bIdx - 1]) < 10) {
           addV('R17_RHYTHM', m * barSteps, `${vName} (SP4): mehr als 1 Synkopen-Unterbrechung innerhalb von 10 Takten ist verboten (§17).`, [vId]);
+        }
+      }
+    }
+
+    if (role === 'iso') {
+      const refTrack = fixedMelody || voices[activeVoiceIds.find(id => voices[id].role === 'cantus')];
+      for (const sp of notes) {
+        if (sp.startStep === actualStart) continue;
+        const alignsRef = refTrack ? Boolean(refTrack.atStep[sp.startStep]?.isOnset) : (sp.startStep % barSteps === 0);
+        const alignsHarm = harmonyAtStep[sp.startStep]?.startStep === sp.startStep;
+        if (!alignsRef && !alignsHarm) {
+          addV('R17_RHYTHM', sp.startStep, `${vName} (ISO): Einsatz muss am Rhythmus des Cantus oder an einem Harmoniewechsel ausgerichtet sein (§17).`, [vId]);
         }
       }
     }
@@ -505,7 +540,7 @@ export function validatePiece(piece, {
   // 2. HARMONY, OBLIGATORY CHORDS, COMPLETENESS & HARMONIC RHYTHM (§8, §56-§60)
   // =========================================================================
   const lastMeasureStart = (measures - 1) * barSteps;
-  const finalBarSplit = Boolean(fixedMelody && harmonies.length >= 2 && harmonies.at(-1)?.startStep > lastMeasureStart && harmonies.at(-1)?.endStep === totalSteps);
+  const finalBarSplit = Boolean(fixedMelody && harmonies.length >= 2 && harmonies.at(-1)?.startStep > lastMeasureStart && harmonies.at(-1)?.endStep === actualEnd);
   const allowedPenultSplits = meterObj.penultSplitQuarters.map(q => q * quarter);
 
   for (let hIdx = 0; hIdx < harmonies.length; hIdx++) {
@@ -514,7 +549,7 @@ export function validatePiece(piece, {
     if (h.endStep <= fromStep) continue;
     if (h.startStep >= throughStep) break;
     const chord = h.chord;
-    const isFirst = hIdx === 0;
+    const isFirst = piece.pickupSteps ? h.startStep === barSteps : hIdx === 0;
     const isLast = fixedMelody ? h.endStep === actualEnd : hIdx === harmonies.length - 1;
     const isPenult = fixedMelody ? (finalBarSplit ? hIdx === harmonies.length - 2 : h.endStep === lastMeasureStart) : hIdx === harmonies.length - 2;
 
@@ -720,9 +755,10 @@ export function validatePiece(piece, {
     if (hIdx > 0) {
       const prevH = harmonies[hIdx - 1];
       if (prevH?.chord) {
+        const fromPickupBar = Boolean(piece.pickupSteps && prevH.startStep < barSteps);
         const sameRoot = prevH.chord.rootPc === chord.rootPc && prevH.chord.quality === chord.quality;
         const crossesBar = Math.floor(prevH.startStep / barSteps) !== Math.floor(h.startStep / barSteps);
-        if (sameRoot && crossesBar) {
+        if (sameRoot && crossesBar && !fromPickupBar) {
           if (prevH.chord.inversion === chord.inversion) {
             addV('Y59_HARM_RHYTHM', h.startStep, `Gleicher Akkord (${chord.label}) über den Taktstrich wiederholt (§59).`, [], fixedMelody ? 'soft' : 'repeat');
           } else if (hIdx >= 2 && harmonies[hIdx - 2]?.chord?.rootPc === chord.rootPc) {
@@ -739,9 +775,10 @@ export function validatePiece(piece, {
           addV('G57_MOD_SEQ', h.startStep, 'Modulierende Folge ii° → III in Grundstellung (§57C).');
         }
 
-        // §57 Premature authentic V -> I cadence before the end
+        // §57 Premature authentic V -> I cadence before the end (never flag anacrusis V -> bar-1 I)
         if (
           !isLast &&
+          !fromPickupBar &&
           (harmonyOffset === 0) &&
           prevH.chord.rootDeg === 4 && prevH.chord.inversion === 0 &&
           chord.rootDeg === 0 && chord.inversion === 0 &&
@@ -845,7 +882,7 @@ export function validatePiece(piece, {
           } else {
             addV('Y70_PDD', sp.startStep, `${vName}: Durchgangsdissonanz auf Takt-Eins (${pitchName(sp.pitch, keyCtx)}, §70).`, [vId]);
           }
-        } else if (info?.type === 'anticipation') {
+        } else if (info?.type === 'anticipation' && !info.interiorMelody) {
           addV('Y31_SP1_REPEAT', sp.startStep, `${vName}: Antizipation vor dem Schlusstakt (§31).`, [vId]);
         }
         if (isFloridRole(role) && info?.unusualResolution) {
@@ -909,6 +946,15 @@ export function validatePiece(piece, {
             addV('R31_REPEAT_RED', b.startStep, `${vName} (SP1): mehr als eine Tonwiederholung innerhalb von 10 Noten (§31).`, [vId], numVoices >= 3 ? 'voice' : 'all');
           } else {
             addV('Y31_SP1_REPEAT', b.startStep, `${vName} (SP1): Tonwiederholung sollte möglichst vermieden werden (§31).`, [vId]);
+          }
+        } else if (role === 'iso') {
+          if (hA !== hB) {
+            const tripleAcrossHarm = i > 0 && notes[i - 1].pitch === a.pitch && harmonyAtStep[notes[i - 1].startStep] !== hA;
+            if (tripleAcrossHarm) {
+              addV('R31_REPEAT_RED', b.startStep, `${vName} (ISO): dreifache Tonwiederholung über Harmoniewechsel (${pitchName(b.pitch, keyCtx)}, §31).`, [vId], numVoices >= 3 ? 'voice' : 'all');
+            } else {
+              addV('Y31_SP1_REPEAT', b.startStep, `${vName} (ISO): Tonwiederholung über Harmoniewechsel (${pitchName(b.pitch, keyCtx)}, §31).`, [vId]);
+            }
           }
         } else {
           const tripleRepeat = i > 0 && notes[i - 1].pitch === a.pitch;
@@ -1459,7 +1505,7 @@ export function validatePiece(piece, {
         if (p < minP) minP = p;
         else if (p > maxP) maxP = p;
       }
-      if (maxP - minP <= 2) {
+      if (maxP - minP <= 2 && !(role === 'iso' && (notes[i + 4].endStep - notes[i].startStep) < 2 * barSteps)) {
         if (!inStag2) {
           addV('R32_MOTIF_RED', notes[i + 4].startStep, `${vName}: Stagnation – 5 aufeinanderfolgende Noten innerhalb einer Sekunde (§32Da).`, [vId], 'stagnation');
           inStag2 = true;
@@ -1557,6 +1603,7 @@ export function validatePiece(piece, {
 
   // §31 Simultaneous pitch repeat in ALL active voices across a step
   if (numVoices >= 2) {
+    const hasIso = activeVoiceIds.some(id => voices[id].role === 'iso');
     for (let s = Math.max(1, fromStep); s < throughStep; s++) {
       let allArticulateSamePitch = true;
       for (const vId of activeVoiceIds) {
@@ -1568,7 +1615,13 @@ export function validatePiece(piece, {
         }
       }
       if (allArticulateSamePitch) {
-        addV('R31_REPEAT_RED', s, 'Gleichzeitige Tonwiederholung in allen Stimmen ist verboten (§31).', activeVoiceIds, 'all');
+        const isoSyllabicRepeat = hasIso && fixedMelody
+          && harmonyAtStep[s - 1] === harmonyAtStep[s]
+          && fixedMelody.atStep[s]?.isOnset
+          && fixedMelody.atStep[s - 1]?.pitch === fixedMelody.atStep[s]?.pitch;
+        if (!isoSyllabicRepeat) {
+          addV('R31_REPEAT_RED', s, 'Gleichzeitige Tonwiederholung in allen Stimmen ist verboten (§31).', activeVoiceIds, 'all');
+        }
       }
     }
   }
@@ -2848,6 +2901,17 @@ function checkFloridRhythm(piece, track, quarter, barSteps, addV, throughStep) {
   for (let measure = firstBar; measure < piece.measures && measure * barSteps < throughStep; measure++) {
     const start = measure * barSteps;
     const end = start + barSteps;
+    if (piece.pickupSteps && measure === 0) continue;
+    if (piece.finalSteps && measure === piece.measures - 1) {
+      const actualEnd = piece.totalSteps - barSteps + piece.finalSteps;
+      const barNotes = notes.filter(n => n.startStep >= start && n.startStep < actualEnd);
+      const singleFinal = barNotes.length === 1 && barNotes[0].startStep === start && barNotes[0].endStep === actualEnd;
+      const lastH = piece.harmonies?.[piece.harmonies.length - 1];
+      const matchesSplitFinal = lastH && lastH.startStep > start && lastH.endStep === actualEnd
+        && barNotes.length === 2 && barNotes[0].startStep === start && barNotes[0].endStep === lastH.startStep
+        && barNotes[1].startStep === lastH.startStep && barNotes[1].endStep === actualEnd;
+      if (singleFinal || matchesSplitFinal) continue;
+    }
     const observed = measureRhythm(track, measure, quarter, meterId);
     const signature = rhythmKey(observed);
     const opening = measure === firstBar && hasCantus;

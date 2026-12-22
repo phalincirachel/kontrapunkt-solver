@@ -52,6 +52,7 @@ export const TONIC_NAMES = Object.freeze({
 export const ENSEMBLE_PRESET_LABELS = Object.freeze({
   '4v_s_cf_melange': { en: '4 Voices · Cantus in Soprano', de: '4 Stimmen · Cantus im Sopran' },
   '4v_s_chorale':    { en: '4 Voices · Chorale (Half notes)', de: '4 Stimmen · Choralbegleitung (Halbe)' },
+  '4v_s_iso':        { en: '4 Voices · Isorhythmic (Cantus rhythm)', de: '4 Stimmen · Isorhythmisch (wie Cantus)' },
   '4v_s_cf_sp4':     { en: '4 Voices · with Suspensions', de: '4 Stimmen · mit Vorhalten' },
   '4v_b_cf_melange': { en: '4 Voices · Cantus in Bass', de: '4 Stimmen · Cantus im Bass' },
   '4v_t_cf_melange': { en: '4 Voices · Cantus in Tenor', de: '4 Stimmen · Cantus im Tenor' },
@@ -60,13 +61,16 @@ export const ENSEMBLE_PRESET_LABELS = Object.freeze({
   '2v_sp3':          { en: '2 Voices · Species 3', de: '2 Stimmen · Spezies 3' },
   '2v_sp4':          { en: '2 Voices · Species 4', de: '2 Stimmen · Spezies 4' },
   '2v_sp5':          { en: '2 Voices · Species 5 · Florid', de: '2 Stimmen · Spezies 5 · Florid' },
+  '2v_iso':          { en: '2 Voices · Isorhythmic (Cantus rhythm)', de: '2 Stimmen · Isorhythmisch (wie Cantus)' },
   '5v_grand_melange':{ en: '5 Voices · Grand Mélange (SSATB)', de: '5 Stimmen · Großer Satz (SSATB)' },
   '5v_florid':       { en: '5 Voices · Florid (SSATB)', de: '5 Stimmen · Florid (SSATB)' },
 });
 
 export const PRESET_LABELS = Object.freeze({
-  florid_study:                { en: 'Florid Study in C', de: 'Floride Studie in C' },
-  xmas_o_du_froehliche:        { en: 'Christmas – O du fröhliche (F Major)', de: 'Weihnachten – O du fröhliche (F-Dur)' },
+  florid_study:                   { en: 'Florid Study in C', de: 'Floride Studie in C' },
+  innsbruck_ich_muss_dich_lassen: { en: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F Major)', de: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur)' },
+  l_homme_arme:                   { en: "L'homme armé (D Dorian, 3/4)", de: "L'homme armé (D-Dorisch, 3/4)" },
+  xmas_o_du_froehliche:           { en: 'Christmas – O du fröhliche (F Major)', de: 'Weihnachten – O du fröhliche (F-Dur)' },
   xmas_es_ist_ein_ros:         { en: 'Christmas – Es ist ein Ros entsprungen (F Major)', de: 'Weihnachten – Es ist ein Ros entsprungen (F-Dur)' },
   xmas_ihr_kinderlein:         { en: 'Christmas – Ihr Kinderlein, kommet (F Major)', de: 'Weihnachten – Ihr Kinderlein, kommet (F-Dur)' },
   xmas_morgen_weihnachtsmann:  { en: 'Christmas – Morgen kommt der Weihnachtsmann (F Major)', de: 'Weihnachten – Morgen kommt der Weihnachtsmann (F-Dur)' },
@@ -90,6 +94,7 @@ export const VOICE_ROLE_LABELS = Object.freeze({
   sp3:    { en: 'Species 3 · Quarter', de: 'Spezies 3 · Viertel' },
   sp4:    { en: 'Species 4 · Suspensions', de: 'Spezies 4 · Vorhalte' },
   sp5:    { en: 'Species 5 · Florid', de: 'Spezies 5 · Florid' },
+  iso:    { en: 'Isorhythmic · Follow cantus', de: 'Isorhythmisch · wie Cantus' },
   off:    { en: 'Off', de: 'Aus' },
 });
 
@@ -100,6 +105,7 @@ export const VOICE_ROLE_LABELS_3_4 = Object.freeze({
   sp3:    { en: 'Species 3 · Quarter (like Sp. 2)', de: 'Spezies 3 · Viertel (wie Sp. 2)' },
   sp4:    { en: 'Species 4 · Suspensions (Quarter)', de: 'Spezies 4 · Vorhalte (Viertel)' },
   sp5:    { en: 'Species 5 · Florid', de: 'Spezies 5 · Florid' },
+  iso:    { en: 'Isorhythmic · Follow cantus', de: 'Isorhythmisch · wie Cantus' },
   off:    { en: 'Off', de: 'Aus' },
 });
 
@@ -288,6 +294,7 @@ const DICT = Object.freeze({
     scoreAriaPreview: 'Live search, bars {first} to {last}',
     chipSpecies: 'Species {n}',
     chipFixed: 'Fixed',
+    pickupAuto: 'Pickup ({len})',
   },
   de: {
     pageTitle: 'Kontrapunkt',
@@ -419,6 +426,7 @@ const DICT = Object.freeze({
     scoreAriaPreview: 'Suchvorschau, Takt {first} bis {last}',
     chipSpecies: 'Spezies {n}',
     chipFixed: 'Vorgabe',
+    pickupAuto: 'Auftakt ({len})',
   },
 });
 

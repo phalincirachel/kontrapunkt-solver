@@ -9,6 +9,7 @@ import './test-tasks-1-5.mjs';
 import './test-tasks-6-8.mjs';
 import './test-tasks-9-13.mjs';
 import './test-improvements.mjs';
+import './test-pickup-iso-2v.mjs';
 import assert from 'node:assert/strict';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { solveSpeciesFive } from '../src/solver/speciesFive.js';

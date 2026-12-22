@@ -66,7 +66,7 @@ export function renderAssignments(result, apply) {
   const pickup = choice(box,tr('Auftakt','Pickup'),
     Array.from({length:timeBounds(p).bar*eighths},(_,i)=>[i,i ? i+'/8' : tr('Keiner','None')]),
     (p.pickupSteps||0)*eighths);
-  const roles = ['cantus','melody','sp1','sp2','sp3','sp4','sp5'];
+  const roles = ['cantus','melody','sp1','sp2','sp3','sp4','sp5','iso'];
   const controls = p.activeVoiceIds.map(id=>{
     const pair = element('div',null,'part-pair');
     const target = choice(pair,voiceName(id),VOICE_IDS.map(i=>[i,voiceName(i)]),id);

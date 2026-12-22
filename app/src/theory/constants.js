@@ -161,7 +161,7 @@ export const MODES = Object.freeze({
   }),
 });
 
-export const SPECIES_ROLES = Object.freeze(['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'off']);
+export const SPECIES_ROLES = Object.freeze(['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'iso', 'off']);
 
 /**
  * Harmonic consonances in semitones mod 12 (§7):

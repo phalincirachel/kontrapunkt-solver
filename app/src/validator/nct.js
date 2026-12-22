@@ -368,7 +368,40 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
           i = j + 1;
           continue;
         }
+
+        // Fixed vocal melody interior syllabic anticipation (short upbeat pitch matching following chord tone)
+        if (
+          track.role === 'melody' &&
+          !onHarmonyBeat1 &&
+          curr.endStep === next.startStep &&
+          curr.pitch === next.pitch &&
+          curr.durationSteps <= quarter &&
+          curr.durationSteps <= prev.durationSteps &&
+          labels[nextIdx]?.type === 'chord'
+        ) {
+          labels[i] = { type: 'anticipation', interiorMelody: true };
+          i = j + 1;
+          continue;
+        }
       } else if (hasValidEnds && j > i) {
+        // Fixed vocal melody syllabically re-articulated stepwise passing/neighbor tone across barline (e.g. D5:Q. C5:E | C5:E Bb4:E)
+        if (
+          track.role === 'melody' &&
+          j === i + 1 &&
+          notes[i].pitch === notes[j].pitch &&
+          notes[i].durationSteps <= quarter &&
+          notes[j].durationSteps <= quarter
+        ) {
+          const ivIn = ivLookup(notes[prevIdx].pitch, notes[i].pitch);
+          const ivOut = ivLookup(notes[j].pitch, notes[nextIdx].pitch);
+          const stepwise = ivIn.genericInterval === 2 && ivOut.genericInterval === 2 && !ivIn.isAugOrDim && !ivOut.isAugOrDim;
+          if (stepwise && (Math.sign(ivIn.semiSigned) === Math.sign(ivOut.semiSigned) || notes[prevIdx].pitch === notes[nextIdx].pitch)) {
+            labels[i] = { type: 'passing', rearticulatedMelody: true };
+            labels[j] = { type: 'passing', rearticulatedMelody: true };
+            i = j + 1;
+            continue;
+          }
+        }
         // Multiple consecutive passing tones in ONE direction (§66: "Multiple passing tones can go one after the other if melody direction does not change")
         let allUpbeatSteps = true;
         let dir = 0;

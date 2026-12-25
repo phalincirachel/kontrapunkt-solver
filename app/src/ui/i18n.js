@@ -534,6 +534,7 @@ export const ARTINFUSER_RULES_EN = Object.freeze({
   Y21_SP5_WHOLE:   'Whole note inside an interior florid measure',
   Y21_SP5_QUAVERS: 'Eighth notes outside a stepwise pair',
   Y23_SP5_REPEAT:  'Identical rhythm in adjacent measures',
+  Y61_DISSONANCE:  'Dissonance neither passing tone nor prepared suspension',
   Y63_SP5_RES:     'Short or eighth-ornamented suspension resolution',
   Y66_HALF_NEIGHBOR:'Half-note neighbor tone (strict counterpoint allows only passing tones as half notes)',
   Y66_SP5_DOWNBEAT:'Passing or neighbor tone on a strong beat',

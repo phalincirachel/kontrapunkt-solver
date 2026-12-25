@@ -99,6 +99,13 @@ const variants = {
     ['similar','64','Vorhaltsauflösung durch gerade Bewegung verdoppelt','Suspension resolution doubled by similar motion'],
     ['disturbed','64','Vorhaltsauflösung durch harmoniefremden Ton gestört','Suspension resolution disturbed by non-chord tone'],
   ],
+  Y61_DISSONANCE: [
+    ['parallel','61','Dissonanzen in gerader Bewegung nacheinander','Successive dissonances in similar motion'],
+    ['leap','61','Dissonanz im Sprung erreicht','Dissonance reached by leap'],
+    ['attack','61','Dissonanz von zwei Stimmen gleichzeitig angeschlagen','Dissonance struck by two voices together'],
+    ['loose','61','Dissonanz weder Durchgang noch vorbereiteter Vorhalt','Dissonance neither passing nor prepared suspension'],
+    ['harsh','63','Vorhalt als kleine Sekunde oder None','Suspension sounding a minor second or ninth'],
+  ],
   Y67_NCT_CLASH: [
     ['cluster','67','Gleichzeitige harmoniefremde Töne (Schlag 3 / Dissonanzballung)','Simultaneous non-chord tones (beat 3 / dissonant cluster)'],
     ['bass','67','Scharfer oder unverankerter harmoniefremder Basston','Harsh or unanchored bass non-chord tone'],

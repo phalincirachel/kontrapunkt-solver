@@ -144,7 +144,7 @@ function* reharmonizations(state,locks,preview) {
 
 // Rhythm-preserving repair operates directly on the displayed score. There
 // is no regeneration, octave retry, or fallback that can bypass the locks.
-export async function repairScore(piece,{reference=validatePiece(piece),profile=null,locks=[],
+export async function repairScore(piece,{dissonance,reference=validatePiece(piece,{dissonance}),profile=null,locks=[],
   manual=true,budget=1500,shouldCancel,onProgress,onPreview}={}) {
   const preview = scorePreview(onPreview, 'repair');
   const before=describe(piece,reference,profile);
@@ -155,6 +155,7 @@ export async function repairScore(piece,{reference=validatePiece(piece),profile=
       includeStrictNotes: false,
       includeInputWarnings: false,
       skipDetails: true,
+      dissonance,
       maxRedCount: profile ? Infinity : best.validation.redCount,
     });
     if (!profile && (ref.redCount>best.validation.redCount || ref.yellowCount>best.validation.yellowCount ||
@@ -225,7 +226,7 @@ export async function repairScore(piece,{reference=validatePiece(piece),profile=
   }
   assertLocks(piece,best.piece,locks);
   if (best!==before) {
-    const fullRef=validatePiece(best.piece);
+    const fullRef=validatePiece(best.piece,{dissonance});
     best={...best,reference:fullRef,validation:evaluateProfile(fullRef,profile)};
   }
   return {...best,changed:best!==before,tested,before};

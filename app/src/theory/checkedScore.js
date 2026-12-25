@@ -5,7 +5,7 @@ import { validatePiece } from '../validator/validator.js';
 import { exportMidiBytes, exportMusicXML } from '../io/musicxml.js';
 
 // Editor history retains the musical state only. Produce each download on demand.
-export function checkedResult(piece, metadata = {}, bpm = 96, reference = validatePiece(piece)) {
+export function checkedResult(piece, metadata = {}, bpm = 96, reference = validatePiece(piece, { dissonance: true })) {
   const validation = { ...reference, nctByVoice: Object.fromEntries(reference.nctMap) };
   return {
     piece, validation, reference:validation, locks:metadata.locks ?? [],
@@ -121,7 +121,7 @@ export function inferHarmonies(piece, measures = null) {
     return {...h, source:'estimated', chord:suggestChord(piece,h.startStep,h.endStep)};
   });
   const result = buildPiece({...piece,harmonies});
-  return {piece:result,validation:validatePiece(result)};
+  return {piece:result,validation:validatePiece(result,{dissonance:true})};
 }
 
 // Reinterpret barlines without inserting time, deleting rests or rearticulating ties.

@@ -17,6 +17,19 @@ import { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, me
 import { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } from '../theory/key.js';
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } from './nct.js';
 import { heldPastBar, isChoraleSong, isSongLine, phraseEndNotes } from '../theory/phrase.js';
+import { createDissonanceJudge } from '../theory/dissonance.js';
+
+// Rules that already report a vertical clash; Y61 stays silent on the same step.
+const VERTICAL_CLASH_RULES = new Set(['R06_NCT', 'R47_SIM_2ND', 'R54_FOURTH', 'R55_TRITONE', 'R67_VERT_DISS',
+  'Y46_DISS_MOTION', 'Y66_SP5_DOWNBEAT', 'Y67_NCT_CLASH', 'Y70_PDD']);
+const DISSONANCE_KINDS = {
+  parallel: 'Zwei Dissonanzen folgen in gerader Bewegung aufeinander',
+  leap: 'Eine Dissonanz wird im Sprung erreicht',
+  attack: 'Zwei Stimmen schlagen eine Dissonanz gleichzeitig an',
+  loose: 'Eine Dissonanz ist weder als Durchgang oder Wechselnote noch als vorbereiteter Vorhalt geführt',
+  harsh: 'Ein Vorhalt reibt sich als kleine Sekunde oder None',
+};
+const DISSONANCE_ORDER = Object.keys(DISSONANCE_KINDS);
 
 export const ARTINFUSER_RULES = Object.freeze({
   // RED — Strictly Prohibited (Core Contrapuntal & Harmonic Laws)
@@ -59,6 +72,7 @@ export const ARTINFUSER_RULES = Object.freeze({
   Y21_SP5_WHOLE:  { sec: '§21',       severity: 'green',  cost: 24,  title: 'Ganze Note im floriden Binnentakt' },
   Y21_SP5_QUAVERS:{ sec: '§21/§25',   severity: 'yellow', cost: 360, title: 'Achtel außerhalb eines schrittweise geführten Paars' },
   Y23_SP5_REPEAT: { sec: '§23A',      severity: 'green',  cost: 26,  title: 'Gleicher Rhythmus in benachbarten Takten' },
+  Y61_DISSONANCE: { sec: '§61-§67',   severity: 'yellow', cost: 340, title: 'Dissonanz weder Durchgang noch vorbereiteter Vorhalt' },
   Y63_SP5_RES:    { sec: '§63/§64',   severity: 'yellow', cost: 260, title: 'Kurze oder mit Achteln verzierte Vorhaltsauflösung' },
   Y66_HALF_NEIGHBOR:{ sec: '§66',     severity: 'yellow', cost: 320, title: 'Wechselnote als halbe Note (nur Durchgang als Halbe)' },
   Y66_SP5_DOWNBEAT:{ sec: '§66',      severity: 'yellow', cost: 320, title: 'Durchgangs- oder Wechselnote auf der schweren Zählzeit' },
@@ -116,6 +130,7 @@ export const SUBRULE_OVERRIDES = Object.freeze({
   'Y32_MELODY.frequency':      { severity: 'green',  cost: 26 },
   'Y57_MOD_CAD.cadence':       { severity: 'green',  cost: 28 },
   'Y59_HARM_RHYTHM.soft':      { severity: 'green',  cost: 28 },
+  'Y61_DISSONANCE.harsh':      { severity: 'green',  cost: 30 },
 });
 
 function formatLoc(step, quarter, barSteps) {
@@ -124,6 +139,20 @@ function formatLoc(step, quarter, barSteps) {
   const beat = (step % barSteps) / quarter + 1;
   if (!Number.isInteger(beat)) return `Takt ${bar}, Schlag ${Math.floor(beat)} und`;
   return `Takt ${bar}, Schlag ${beat}`;
+}
+
+// Whether a validation that does not say otherwise judges Y61.
+let judgeByDefault = false;
+
+/** Runs a search that should avoid badly treated dissonances as well. */
+export async function withDissonanceRule(work) {
+  const before = judgeByDefault;
+  judgeByDefault = true;
+  try {
+    return await work();
+  } finally {
+    judgeByDefault = before;
+  }
 }
 
 /**
@@ -140,6 +169,9 @@ export function validatePiece(piece, {
   collectViolations = true,
   frontierStep = null,
   maxRedCount = Infinity,
+  // Y61 is judged for the analyzer, the editor and recomposition. Fresh generation
+  // searches without it: there it traded dissonances for other findings.
+  dissonance = judgeByDefault,
 } = {}) {
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
@@ -159,11 +191,14 @@ export function validatePiece(piece, {
   let frontierPendingReds = 0;
   let beforeSplitRuleCost = 0;
   let aborted = false;
+  const clashSteps = new Set();
+  const dissonances = [];
   const addV = (code, step, detail, voiceIds = [], subrule = null, fromStepArg = null) => {
     if (aborted) return;
     if (scoreFromStep > 0 && step != null && step < scoreFromStep) return;
     const def = ARTINFUSER_RULES[code];
     if (!def) throw new Error(`Unknown rule code: ${code}`);
+    if (VERTICAL_CLASH_RULES.has(code)) clashSteps.add(step);
     const subDef = subrule ? SUBRULE_OVERRIDES[code + '.' + subrule] : null;
     const sev = subDef?.severity ?? def.severity;
     const costVal = subDef?.cost ?? def.cost;
@@ -1659,6 +1694,7 @@ export function validatePiece(piece, {
     nctByVoice[id] = nctMap.get(id);
   }
   const sounding = [];
+  const judgeDissonance = dissonance ? createDissonanceJudge(piece, { frontier: complete ? Infinity : throughStep }) : null;
 
   for (let s = fromStep; s < throughStep; s++) {
     if (aborted) return makeAborted();
@@ -1685,7 +1721,7 @@ export function validatePiece(piece, {
       const st = voices[vId].atStep[s];
       if (st) {
         const nct = nctByVoice[vId][st.noteIndex];
-        sounding.push({ vId, st, pitch: st.pitch, nct });
+        sounding.push({ vId, id: vId, st, pitch: st.pitch, nct });
       }
     }
     if (sounding.length < 2) continue;
@@ -1701,6 +1737,17 @@ export function validatePiece(piece, {
       if (cur.pitch < actualBass.pitch || (cur.pitch === actualBass.pitch && cur.vId > actualBass.vId)) {
         actualBass = cur;
       }
+    }
+    // §61-§67 by sounding intervals alone: the chord label cannot excuse a dissonance.
+    if (judgeDissonance && anySoundingOnset) {
+      let worst = null;
+      for (let i = 0; i < sounding.length; i++) {
+        for (let j = i + 1; j < sounding.length; j++) {
+          const fault = judgeDissonance(sounding[i], sounding[j], s, actualBass.pitch, { labels: nctMap, harmony: h });
+          if (fault && (!worst || DISSONANCE_ORDER.indexOf(fault.kind) < DISSONANCE_ORDER.indexOf(worst.kind))) worst = fault;
+        }
+      }
+      if (worst) dissonances.push({ ...worst, step: s });
     }
     const releasedPitch = fixedMelody && s > 0 && !fixedMelody.atStep[s] ? fixedMelody.atStep[s - 1]?.pitch : null;
     const melodyRelease = releasedPitch != null && releasedPitch < actualBass.pitch && activeVoiceIds.every(id => {
@@ -2257,6 +2304,13 @@ export function validatePiece(piece, {
         }
       }
     }
+  }
+
+  for (const fault of dissonances) {
+    if (clashSteps.has(fault.step)) continue;
+    addV('Y61_DISSONANCE', fault.step,
+      `${DISSONANCE_KINDS[fault.kind]} (${fault.voices.map(id => VOICE_NAMES_DE[id]).join('/')}, §61–§67).`,
+      fault.voices, fault.kind);
   }
 
   if (aborted) return makeAborted();

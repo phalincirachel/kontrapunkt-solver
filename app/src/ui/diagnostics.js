@@ -100,7 +100,7 @@ export function issueNoteKeys(piece, issue, validation) {
       if (detail.includes('2-Ton-Motivwiederholung')) markRange(-2,1);
       const repeat = detail.match(/Wiederholung einer (\d+)-Ton-Gruppe/);
       if (repeat) markRange(-2 * Number(repeat[1]), Number(repeat[1])-1);
-      if (issue.ruleId === 'R06_NCT.unresolved' || code === 'Y66_SP5_DOWNBEAT' || code === 'Y70_PDD') markRange(-1,1);
+      if (issue.ruleId === 'R06_NCT.unresolved' || code === 'Y66_SP5_DOWNBEAT' || code === 'Y70_PDD' || code === 'Y61_DISSONANCE') markRange(-1,1);
       if (code === 'Y68_SP5_LENGTH') markRange(-1,2);
       if (code === 'Y63_SP5_RES') {
         const labels = validation?.nctMap?.get?.(id) ?? validation?.nctByVoice?.[id];
@@ -230,6 +230,23 @@ function describeIssue(piece, issue, origin, lang) {
     if (issue.ruleId === 'R67_VERT_DISS.cluster') return tr(
       'Mehrere gleichzeitige harmoniefremde Töne erzeugen eine harte Dissonanz (kleine Sekunde, große Septime, kleine None oder Bass-Tritonus)',
       'Simultaneous non-chord tones create a harsh clash (minor second, major seventh, minor ninth, or bass tritone)');
+  }
+  if (code === 'Y61_DISSONANCE') {
+    if (issue.ruleId === 'Y61_DISSONANCE.parallel') return tr(
+      'Auf eine Dissonanz folgt in gerader Bewegung gleich die nächste. Dissonanzen sollten von Konsonanzen umgeben sein',
+      'One dissonance moves straight on to another in similar motion. Dissonances should be surrounded by consonances');
+    if (issue.ruleId === 'Y61_DISSONANCE.leap') return tr(
+      'Die Dissonanz wird im Sprung erreicht. Im Vokalsatz der Renaissance kommt sie schrittweise (Durchgang) oder liegt vorbereitet (Vorhalt)',
+      'The dissonance is reached by leap. In Renaissance vocal style it arrives by step (passing tone) or is prepared (suspension)');
+    if (issue.ruleId === 'Y61_DISSONANCE.attack') return tr(
+      'Zwei Stimmen setzen gleichzeitig neu an und bilden eine Dissonanz. Eine der beiden sollte liegen oder konsonant einsetzen',
+      'Two voices strike a new dissonance together. One of them should be held or enter on a consonance');
+    if (issue.ruleId === 'Y61_DISSONANCE.harsh') return tr(
+      'Der Vorhalt liegt nur eine kleine Sekunde oder None von der anderen Stimme entfernt und klingt scharf',
+      'The suspension lies only a minor second or ninth from the other voice and sounds harsh');
+    return tr(
+      'Die Dissonanz wird weder stufenweise als Durchgang oder Wechselnote weitergeführt noch als vorbereiteter Vorhalt stufenweise abwärts aufgelöst',
+      'The dissonance neither moves on by step as a passing or neighbour tone nor resolves downward as a prepared suspension');
   }
   if (code === 'Y67_NCT_CLASH') {
     if (issue.ruleId === 'Y67_NCT_CLASH.bass') return tr(

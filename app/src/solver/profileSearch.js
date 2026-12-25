@@ -22,9 +22,11 @@ function better(a,b) {
 export async function searchWithProfile(input, solve) {
   const preview = scorePreview(input.onPreview, 'profile');
   const profile=normalizeProfile(input.ruleProfile);
+  const dissonance=Object.keys(profile).some(id=>id.startsWith('Y61_')) || undefined;
   const started=Date.now();
   let best;
-  const consider=(reference,piece,music,shift,tier)=>{
+  const consider=(found,piece,music,shift,tier)=>{
+    const reference=dissonance ? validatePiece(piece,{dissonance}) : found;
     const validation=evaluateProfile(reference,profile);
     input.onCandidate?.(validation);
     const score=rank(validation,music,piece.harmonicRhythm==='half-bars');
@@ -39,7 +41,7 @@ export async function searchWithProfile(input, solve) {
   const ids=best.piece.activeVoiceIds.filter(id=>!['cantus','melody'].includes(best.piece.voices[id].role));
   const test=patch=>{
     const p=buildPiece({...best.piece,...patch});
-    const v=validatePiece(p);
+    const v=validatePiece(p,{dissonance});
     consider(v,p,computeMusicalityPenalty(p,v),best.cantusTranspositionSemitones,best.fallbackTier);
   };
   const passes=input.effort==='deep'?3:input.effort==='fast'?1:2;

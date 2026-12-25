@@ -3,6 +3,7 @@ import './test-checker.mjs';
 import './test-repair.mjs';
 import './test-recompose.mjs';
 import './test-compose-below.mjs';
+import './test-compose-around.mjs';
 import './test-validator.mjs';
 import './test-fixed-melody.mjs';
 import './test-melody-draft.mjs';

@@ -1,9 +1,10 @@
 import { solveCounterpoint } from './solver.js';
+import { composeAround } from './composeAround.js';
 import { repairScore } from './repair.js';
 import { timeBounds } from '../theory/meter.js';
 import { buildPiece } from '../theory/score.js';
 import { assertLocks, lockSteps } from '../theory/locks.js';
-import { validatePiece } from '../validator/validator.js';
+import { validatePiece, withDissonanceRule } from '../validator/validator.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { textureIssues } from './texture.js';
@@ -116,22 +117,33 @@ function signature(piece) {
     [n.pitch,n.startStep/q,n.durationSteps/q])));
 }
 
+// Badly treated dissonances, as far as the chosen rules count them.
+const dissonances = v => v.violations.filter(x=>x.code==='Y61_DISSONANCE' && x.severity!=='green').length;
+
 function assess(piece,profile,locks) {
-  const reference=validatePiece(piece), v=evaluateProfile(reference,profile);
+  const reference=validatePiece(piece,{dissonance:true}), v=evaluateProfile(reference,profile);
   const texture=textureIssues(piece,reference);
   const music=computeMusicalityPenalty(piece,reference);
   const allowHalfBars=piece.harmonicRhythm==='half-bars';
   const hardStyle=allowHalfBars ? 0 : (v.styleExceptions?.length??0);
   const softStyle=allowHalfBars ? (v.styleExceptions?.length??0)*55 : 0;
-  return {piece,reference,music,open:openBars(piece,locks),rank:[v.redCount,v.redCost,v.yellowCount,v.yellowCost,
-    texture.length,texture.reduce((sum,t)=>sum+t.cost,0),hardStyle,
-    music+GREEN_COST_WEIGHT*v.greenCost+softStyle]};
+  const overlaps=texture.reduce((sum,t)=>sum+t.cost,0);
+  // `plain` orders candidates as if the dissonance rule did not exist.
+  const extra=v.violations.filter(x=>x.code==='Y61_DISSONANCE');
+  const without=(severity,value)=>extra.reduce((sum,x)=>x.severity===severity ? sum-(value?x.cost:1) : sum,
+    value ? v[severity+'Cost'] : v[severity+'Count']);
+  return {piece,reference,music,open:openBars(piece,locks),
+    rank:[v.redCount,v.redCost,dissonances(v),v.yellowCount,v.yellowCost,texture.length,overlaps,hardStyle,
+      music+GREEN_COST_WEIGHT*v.greenCost+softStyle],
+    plain:[v.redCount,v.redCost,without('yellow'),without('yellow',true),texture.length,overlaps,hardStyle,
+      music+GREEN_COST_WEIGHT*without('green',true)+softStyle]};
 }
-function compare(x,y) {
+const ordered = key => (x,y) => {
   if (x.open!==y.open) return x.open-y.open;
-  for (let i=0;i<x.rank.length;i++) if (x.rank[i]!==y.rank[i]) return x.rank[i]-y.rank[i];
+  for (let i=0;i<x[key].length;i++) if (x[key][i]!==y[key][i]) return x[key][i]-y[key][i];
   return 0;
-}
+};
+const compare = ordered('rank'), comparePlain = ordered('plain');
 
 export async function recompose({piece,locks,profile,effort='standard',shouldCancel,onProgress,onPreview}) {
   assertLocks(piece,piece,locks);
@@ -149,33 +161,64 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
   const baseline=assess(piece,profile,locks), original=signature(piece);
   const show=onPreview && (frame=>onPreview(lockedPreview(frame,piece,locks)));
   const showMerge=scorePreview(onPreview,'splice');
+  // Locked notes or chords in the composed parts must be composed around.
+  const constrained=locks.some(l=>l.voice==='chord' || !fixed(piece.voices[l.voice]));
   if (shouldCancel?.()) throw new Error('Cancelled');
-  const pool=[], seen=new Set();
+  // Each source of candidates keeps its own list, so that a new one never crowds
+  // the others out of the seam and polishing passes.
+  const pool=[], own=[], aware=[], seen=new Set();
   let best=null;
   let alternateBest=null;
-  function collect(donor,at=null) {
+  // The list of the plain search is filled as before, so that its joins and
+  // polishing passes still find everything they used to find.
+  function collect(donor,at=null,list=pool,size=limit) {
     if (!donor || shouldCancel?.()) return;
     const candidate=combineScores(piece,donor,locks);
     const notes=signature(candidate);
     if (notes===original) return;
-    const key=notes+JSON.stringify(candidate.harmonies.map(h=>[h.startStep,h.chord.id]));
+    const key=(list===pool ? 0 : list===aware ? 1 : 2)+notes+JSON.stringify(candidate.harmonies.map(h=>[h.startStep,h.chord.id]));
     if (seen.has(key)) return;
     seen.add(key);
     if (at!=null) showMerge?.(candidate,at*candidate.totalSteps/candidate.measures);
     const assessed=assess(candidate,profile,locks);
     consider(assessed);
-    pool.push(assessed);
-    pool.sort(compare);
-    if (pool.length>limit) pool.pop();
+    list.push(assessed);
+    list.sort(list===pool ? comparePlain : compare);
+    if (list.length>size) list.pop();
   }
-  const solved=await solveCounterpoint({...input,effort,shouldCancel,meter:piece.meter,
-    voiceRoles:Object.fromEntries(ids.map(id=>[id,piece.voices[id].role])),
-    vocalRanges:piece.vocalRanges,mode:piece.keyCtx.mode,tonic:piece.keyCtx.root,
-    musicaFicta:Boolean(piece.keyCtx.musicaFicta),
-    autoTransposeCf:false,ruleProfile:profile,onPreview:show,
-    onProgress:info=>onProgress?.(Math.round(info.percent*0.7)),
-    onCandidate:(_,donor)=>collect(donor)});
-  collect(solved.piece);
+  const composedShare=constrained ? 30 : 0;
+  if (constrained) {
+    try {
+      const composed=await composeAround({piece,locks,effort,shouldCancel,
+        onPreview:scorePreview(show,'recompose'),
+        onProgress:percent=>onProgress?.(Math.round(percent*composedShare/100))});
+      for (const candidate of composed) collect(candidate,null,own,2);
+    } catch (error) {
+      if (shouldCancel?.() || error.message==='Cancelled') throw error;
+      console.warn('composeAround failed, using the harmony solver only',error);
+    }
+  }
+  // The harmony solver invents its own bass and chords. Its results, spliced
+  // around the locks, are a second source of candidates.
+  async function harmonize(list,from,to) {
+    try {
+      const solved=await solveCounterpoint({...input,effort,shouldCancel,meter:piece.meter,
+        voiceRoles:Object.fromEntries(ids.map(id=>[id,piece.voices[id].role])),
+        vocalRanges:piece.vocalRanges,mode:piece.keyCtx.mode,tonic:piece.keyCtx.root,
+        musicaFicta:Boolean(piece.keyCtx.musicaFicta),
+        autoTransposeCf:false,ruleProfile:profile,onPreview:show,
+        onProgress:info=>onProgress?.(from+Math.round(info.percent*(to-from)/100)),
+        onCandidate:(_,donor)=>collect(donor,null,list)});
+      collect(solved.piece,null,list);
+    } catch (error) {
+      if (!pool.length && !own.length || shouldCancel?.()) throw error;
+    }
+  }
+  const settled=()=>best && !best.rank[2];
+  await harmonize(pool,composedShare,constrained ? 55 : 70);
+  // Around locks, also search while judging the dissonances, unless a clean
+  // version is already there.
+  if (constrained && !settled()) await withDissonanceRule(()=>harmonize(aware,55,70));
   // Preserve complete phrases on either side of a join. Only cross at
   // boundaries where no voice sustains a note and no harmony is split.
   const {start,end}=timeBounds(piece);
@@ -184,7 +227,7 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
     return score.harmonyAtStep[step]?.startStep<step ||
       ids.some(id=>score.voices[id].atStep[step]?.span.startStep<step);
   };
-  for (const {piece:donor} of pool.slice()) {
+  for (const list of [pool,aware]) for (const {piece:donor} of list.slice()) {
     const seams=[start];
     for (let m=1;m<piece.measures;m++) {
       if (!slices(piece,m) && !slices(donor,m)) seams.push(m*bar);
@@ -201,7 +244,7 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
           if (start<from) keep.push({voice,start:0,end:(from-start)*2/q});
           if (to<end) keep.push({voice,start:(to-start)*2/q,end:(end-start)*2/q});
         }
-        if (keep.length) collect(combineScores(piece,donor,keep),Math.floor(from/bar));
+        if (keep.length) collect(combineScores(piece,donor,keep),Math.floor(from/bar),list);
       }
     }
   }
@@ -210,26 +253,31 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
     // A half-written score breaks few rules only because little sounds in it.
     // It is no yardstick for a version that fills the empty bars.
     const completes=candidate.open<baseline.open;
-    if (!completes && (
+    // Fewer errors or fewer badly treated dissonances make a version better even
+    // where lesser findings differ. Otherwise nothing may get worse.
+    const hard=[0,1,2].map(i=>candidate.rank[i]-baseline.rank[i]).find(x=>x) ?? 0;
+    if (!completes && (hard>0 || (!hard && (
         candidate.reference.yellowCost>baseline.reference.yellowCost ||
-        candidate.reference.redCost>baseline.reference.redCost ||
-        candidate.reference.redCount>baseline.reference.redCount ||
-        candidate.rank.slice(0, 7).some((x, i) => x > baseline.rank[i]))) return;
+        candidate.rank.slice(3, 8).some((x, i) => x > baseline.rank[i+3]))))) return;
     assertLocks(piece,candidate.piece,locks);
-    if (completes || candidate.rank[7] <= baseline.rank[7]) {
+    if (completes || hard<0 || candidate.rank[8] <= baseline.rank[8]) {
       if (!best || compare(candidate,best)<0) best=candidate;
     } else if (baseline.reference.redCount === 0
       && candidate.reference.greenCost <= Math.max(baseline.reference.greenCost, 60)) {
       if (!alternateBest || compare(candidate,alternateBest)<0) alternateBest=candidate;
     }
   }
-  for (const [i,c] of pool.entries()) {
+  const polish=[...pool.map(c=>({c,dissonance:false})),
+    ...[...aware,...own].map(c=>({c,dissonance:true}))];
+  async function improve(c,dissonance,i,count) {
     if (shouldCancel?.()) throw new Error('Cancelled');
-    const polished=await repairScore(c.piece,{reference:c.reference,locks,profile,shouldCancel,
-      budget:Math.ceil(budget/pool.length),onPreview:show,
-      onProgress:(n,max)=>onProgress?.(70+Math.floor(30*(i+n/max)/pool.length))});
+    const polished=await repairScore(c.piece,{dissonance,reference:dissonance ? c.reference : undefined,
+      locks,profile,shouldCancel,budget:Math.ceil(budget/Math.max(1,pool.length)),onPreview:show,
+      onProgress:(n,max)=>onProgress?.(70+Math.floor(30*(i+n/max)/count))});
     if (polished.changed) consider(assess(polished.piece,profile,locks));
   }
+  for (const [i,{c,dissonance}] of polish.entries()) await improve(c,dissonance,i,polish.length+1);
+  if (best?.rank[2]) await improve(best,true,polish.length,polish.length+1);
   if (shouldCancel?.()) throw new Error("Cancelled");
   return best ?? alternateBest;
 }

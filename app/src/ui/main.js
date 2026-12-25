@@ -895,7 +895,7 @@ export function initApp() {
         return;
       }
       const r=await repairScore(cur.piece,{
-        reference:cur.reference,locks:cur.locks,profile,
+        dissonance:true,reference:cur.reference,locks:cur.locks,profile,
         budget:({fast:500,standard:1500,thorough:3500,deep:6500})[effortSelect.value]??1500,
         shouldCancel:()=>stopped || stale(),
         onProgress:count=>{repairStatus.textContent=count+uiText(' Varianten geprüft',' alternatives checked');},

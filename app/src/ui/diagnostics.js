@@ -88,7 +88,9 @@ export function issueNoteKeys(piece, issue, validation) {
       const markRange = (first, last) => {
         for (let j = first; j <= last; j++) markOffset(j);
       };
-      if (origin != null && issue.fromStep == null) markRange(voice.atStep[origin].noteIndex - i, -1);
+      if (origin != null && issue.fromStep == null && voice.atStep[origin]?.noteIndex != null) {
+        markRange(voice.atStep[origin].noteIndex - i, -1);
+      }
       const steps = detail.match(/mehr als (\d+) (?:Schritte|Stufenbewegungen)/);
       if (steps) markRange(-Number(steps[1])-1, 0);
       const window = detail.match(/Sprünge in (\d+) Noten|Stagnation – (\d+)/);
@@ -100,9 +102,7 @@ export function issueNoteKeys(piece, issue, validation) {
       if (repeat) markRange(-2 * Number(repeat[1]), Number(repeat[1])-1);
       if (issue.ruleId === 'R06_NCT.unresolved' || code === 'Y66_SP5_DOWNBEAT' || code === 'Y70_PDD') markRange(-1,1);
       if (code === 'Y68_SP5_LENGTH') markRange(-1,2);
-      if (code === 'Y68_SP5_LENGTH') return tr('Die Notenwerte der Doppelwechselnote oder Cambiata sind ungewöhnlich. Die beiden inneren Töne sollten höchstens eine Viertelnote dauern und nicht länger als die Rahmentöne sein',
-    'The double neighbor or cambiata has unusual note lengths. Each inner note should last at most a quarter note and be no longer than either outer note');
-  if (code === 'Y63_SP5_RES') {
+      if (code === 'Y63_SP5_RES') {
         const labels = validation?.nctMap?.get?.(id) ?? validation?.nctByVoice?.[id];
         markRange(0, (labels?.[i]?.resSpanIndex ?? i+1) - i);
       }

@@ -1,5 +1,6 @@
 import { buildPiece } from './score.js';
 import { timeBounds } from './meter.js';
+import { intersects, lockWindow, spliceLocks, spliceSpan } from './locks.js';
 import { validatePiece } from '../validator/validator.js';
 import { exportMidiBytes, exportMusicXML } from '../io/musicxml.js';
 
@@ -35,12 +36,57 @@ export function reviseScore(result, changes, bpm = 96, refreshEstimates = false)
   // buildPiece assigns indices to harmony spans. Isolate old revisions.
   next.harmonies = next.harmonies.map(h=>({...h}));
   const piece = buildPiece(next);
-  if (refreshEstimates && piece.harmonies.some(h=>h.source==='estimated')) {
-    const harmonies = piece.harmonies.map(h=>h.source==='estimated'
+  // Chords of hand-written bars ('sketch') always follow the notes, unless locked.
+  const held = h => (result.locks ?? []).some(l => intersects(l,lockWindow(piece,'chord',h.startStep,h.endStep)));
+  const stale = h => (h.source==='sketch' || (refreshEstimates && h.source==='estimated')) && !held(h);
+  if (piece.harmonies.some(stale)) {
+    const harmonies = piece.harmonies.map(h=>stale(h)
       ? {...h,chord:suggestChord(piece,h.startStep,h.endStep)} : h);
     return checkedResult(buildPiece({...piece,harmonies}), result, bpm);
   }
   return checkedResult(piece, result, bpm);
+}
+
+// The score below the input before anything is generated: the given melody in
+// its voice, every other part still to be written.
+export function sketchScore(score, bpm = 96) {
+  const {bar,start,end} = timeBounds(score);
+  const harmonies = Array.from({length:score.measures},(_,m)=>({
+    startStep:Math.max(start,m*bar), endStep:Math.min(end,(m+1)*bar), chord:score.keyCtx.chords[0], source:'sketch',
+  }));
+  const result = reviseScore({piece:buildPiece({...score,harmonies})},{},bpm);
+  result.revision = 0;
+  result.sketch = true;
+  return result;
+}
+
+// Insert or remove whole bars in every voice, together with chords and locks.
+export function spliceBars(result, at, removed, inserted, bpm = 96) {
+  const {piece} = result;
+  const {bar} = timeBounds(piece);
+  if (inserted && !at && piece.pickupSteps) at = 1;
+  const measures = piece.measures-removed+inserted;
+  if (measures < 1) throw new RangeError('Die Partitur braucht mindestens einen Takt.');
+  const pickupSteps = removed && !at ? 0 : piece.pickupSteps || 0;
+  // A bar appended behind a short final bar completes it.
+  const finalSteps = (removed ? at+removed >= piece.measures : at >= piece.measures) ? 0 : piece.finalSteps || 0;
+  const splice = events => events.flatMap(e => spliceSpan(e.startStep,e.endStep,at*bar,removed*bar,inserted*bar)
+    .map(([startStep,endStep]) => ({...e,startStep,endStep,durationSteps:endStep-startStep})));
+  const voices = {};
+  for (const id of piece.activeVoiceIds) {
+    voices[id] = {role:piece.voices[id].role,notes:splice(piece.voices[id].notes)};
+  }
+  const harmonies = splice(piece.harmonies);
+  if (inserted && piece.harmonies.length) {
+    if (piece.finalSteps && !finalSteps && !removed) harmonies.at(-1).endStep = piece.measures*bar;
+    const near = piece.harmonies.findLast(h => h.startStep < at*bar) ?? piece.harmonies[0];
+    for (let m=at; m<at+inserted; m++) {
+      harmonies.push({chord:near.chord,source:'sketch',startStep:m*bar,endStep:(m+1)*bar});
+    }
+  }
+  const after = {...piece,measures,pickupSteps,finalSteps};
+  const locks = spliceLocks(piece,after,result.locks ?? [],at,removed,inserted);
+  return reviseScore({...result,locks,piece},{voices,harmonies,measures,pickupSteps,finalSteps},bpm);
 }
 
 // Estimate from the actual sounding pitches. Never trade a manual chord for fewer warnings.

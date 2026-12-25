@@ -296,6 +296,7 @@ See §18.
 - Leaps of 3rd, 4th, 5th and above between measures should be particularly avoided.
   - **Exception:** Leaps are allowed between measures, if melody moves in an opposite direction before the leap^12.
   - **Exception:** Leaps are allowed between harmonies with the same root (except I or I6 → I64) and between I64 and V harmonies.
+  - **Exception:** [GREEN-BG] In a chorale setting of a song (see §31) the bass may leap between measures.
 - ^12 [YELLOW-BG] Leaps of a 3rd or 4th are allowed between measures in difficult cases, even if they are prepared by movement in the same direction.
 
 ### §27. Melodic intervals between two consecutive notes
@@ -351,6 +352,7 @@ See §18.
 - **Exception:** [GREEN-BG] Full measure length notes can be repeated or tied in first species, [YELLOW] but it should be used as seldom as possible (one repeat within 10 consecutive notes is allowed). Notes should not be simultaneously repeated in all parts.
 - **Exception:** [YELLOW-BG] Starting from three voices, a half note or quarter note can be repeated between penultimate and last measure^15. First note is called "anticipation" and can be non-harmonic even if it is approached by a leap. Second note (repeated note) is called "anticipation resolution". Anticipation should not be longer than half note and should not be longer than note before anticipation.
 - ^15 [YELLOW-BG] Anticipation can be allowed in two voices, but this is not recommended to make educational process more gradual.
+- **Exception (chorale setting of a song):** [GREEN-BG] A chorale setting of a song is a supplied melody (not a cantus firmus in whole measure notes) accompanied by at least two voices that are all in species 2. These chord parts may repeat a common tone, as long as the same pitch does not last longer than one measure [YELLOW]. All parts may repeat together while the melody repeats its note over the same chord.
 
 ### §32. Melody organization
 Melody should develop permanently without symmetry or repeats. The following should be avoided:
@@ -371,6 +373,7 @@ Melody should develop permanently without symmetry or repeats. The following sho
   1. [GREEN-BG] Allowed in species 3.
   2. [GREEN-BG] Allowed in species 5 if second note does not have same length as first note in the original fragment.
   3. [RED] Strictly prohibited in cantus firmus and species 1, 4.
+- **Exception:** [GREEN-BG] §32B, §32C and §32D do not apply to the chord parts of a chorale setting of a song (see §31): chord parts stay in a narrow range and the bass returns to the tonic often.
 
 ## Melodic Minor
 
@@ -582,8 +585,9 @@ Allowed.
   - **B.** [GREEN] In melodic minor ♭VII major chord (G–B–D in Am) in root position followed by III major chord (C–E–G in Am) in root position is not recommended.
   - **C.** [GREEN] In melodic minor and aeolian mode ♭5II (II°) diminished chord (B–D–F in Am) followed by III major chord (C–E–G in Am) in root position is not recommended.
 - [YELLOW] V–I cadential progression with bass melody going from note V in chord V (or V7) to note I in chord I on downbeat is allowed only between penultimate and last measure if note I also starts in the highest voice at the same moment when it starts in bass (because this pattern creates the sense of exercise finish in the wrong place).
+  - **Exception:** [GREEN-BG] In a song (a supplied melody that is not a cantus firmus in whole measure notes) this cadence is also allowed where a melodic phrase ends: on a melody note of at least a half note which is followed by a rest, is at least a dotted half note, or ends on a barline and is longer than the note before it.
 - ^37 **Exception:** [GREEN-BG] The first measure can be harmonized with any chord if there is no cantus firmus.
-- ^38 **Exception:** [GREEN-BG] Even if voice starts without syncopation, first note can be degree III in difficult cases.
+- ^38 **Exception:** [GREEN-BG] Even if voice starts without syncopation, first note can be degree III in difficult cases. The chord parts of a chorale setting of a song (see §31) may begin on degree III.
 - ^39 **Exception:** [GREEN-BG] Even outer voices can end with degree III or V in difficult cases.
 - ^40 **Exception:** [GREEN-BG] Leading tone can be omitted if note V in bass in penultimate chord resolves into note I in bass in the last chord.
 
@@ -598,6 +602,7 @@ Allowed.
 ### §59. Harmonic rhythm
 - [YELLOW] Same chord should not repeat in the next measure.
   - **Exception:** [GREEN] Chord can repeat once, if its inversion changes – but not twice.
+  - **Exception:** [GREEN-BG] Under a song (a supplied melody that is not a cantus firmus in whole measure notes) a chord may be held over the barline into the next measure, in any inversion. Only holding it into a third measure is [YELLOW]; a pickup measure does not count.
 - [YELLOW] There should not be more than one harmony in a single measure.
   - **Exception:** [GREEN-BG] Penultimate measure can include two harmonies if penultimate harmony follows §58 rules.
 

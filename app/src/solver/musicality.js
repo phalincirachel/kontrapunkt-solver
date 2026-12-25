@@ -14,6 +14,7 @@ import { analyzeInterval, mod12 } from '../theory/key.js';
 import { isChordToneAtStep } from '../validator/nct.js';
 import { overlapCost, lowerIntervalMaskingCost } from './texture.js';
 import { pitchRegisterCost } from './entryPlan.js';
+import { isChoraleSong, isSongLine, phraseCadenceCost, phraseEndNotes, songChordColorCost, upbeatChordCost } from '../theory/phrase.js';
 
 export const GREEN_COST_WEIGHT = 14;
 
@@ -52,6 +53,10 @@ export function computeMusicalityPenalty(piece, validation) {
   const topId = activeVoiceIds[0];
   const botId = activeVoiceIds[activeVoiceIds.length - 1];
   const hasFixedMelody = activeVoiceIds.some(id => voices[id].role === 'melody');
+  const songMelody = voices[activeVoiceIds.find(id => voices[id].role === 'melody')];
+  const songLine = Boolean(songMelody && isSongLine(songMelody.notes, barSteps));
+  const choraleSong = isChoraleSong(songLine, activeVoiceIds.map(id => voices[id].role).filter(role => role !== 'melody'));
+  const plainSetting = !activeVoiceIds.some(id => ['sp1', 'sp3', 'sp4', 'sp5'].includes(voices[id].role));
   const isModalB7 = keyCtx.isAncient && (keyCtx.mode === 'dorian' || keyCtx.mode === 'mixolydian' || keyCtx.mode === 'aeolian');
   const isPhrygian = keyCtx.mode === 'phrygian';
   const isLydian = keyCtx.mode === 'lydian';
@@ -108,6 +113,7 @@ export function computeMusicalityPenalty(piece, validation) {
         if (melAtSplit && !melAtSplit.isOnset) pen += 180;
       }
     }
+    if (songLine && !isLast) pen += songChordColorCost(ch, isPenult, activeVoiceIds.length, plainSetting);
     if (ch.rootDeg === 6 && !isPenult) {
       pen += (isModalB7 && ch.quality === 'major') ? -6 : 32;
     }
@@ -157,6 +163,15 @@ export function computeMusicalityPenalty(piece, validation) {
           if (!isPrimaryOsc) pen += 75;
         }
       }
+    }
+  }
+  if (songLine && hasTruePickup && harmonies[0]?.chord) pen += upbeatChordCost(harmonies[0].chord);
+  // A song breathes on a cadence: the chord under each phrase ending (before the final cadence)
+  if (songLine) {
+    const cadenceStart = harmonies.at(-2)?.startStep ?? 0;
+    for (const note of phraseEndNotes(songMelody.notes, barSteps, quarter)) {
+      const h = harmonies.find(item => note.startStep >= item.startStep && note.startStep < item.endStep);
+      if (h?.chord && h.startStep < cadenceStart) pen += phraseCadenceCost(h.chord, keyCtx);
     }
   }
   // Bass 1st-inversion corridor (ideal ~18-48% for CF; grounded <=35% for chorale/fixed melodies)
@@ -559,7 +574,7 @@ export function computeMusicalityPenalty(piece, validation) {
     }
 
     // Discourage pitch hammering (single pitch dominating > 20% of a florid line)
-    if ((track.role === 'sp2' || track.role === 'sp3' || track.role === 'sp5') && pitches.length >= 8) {
+    if (!choraleSong && (track.role === 'sp2' || track.role === 'sp3' || track.role === 'sp5') && pitches.length >= 8) {
       const pCounts = new Map();
       for (const p of pitches) pCounts.set(p, (pCounts.get(p) || 0) + 1);
       for (const c of pCounts.values()) {
@@ -569,7 +584,7 @@ export function computeMusicalityPenalty(piece, validation) {
     }
 
     // Discourage monotonous bar-to-bar identical motif repetition ANYWHERE in florid voices (SP2/SP3)
-    if (track.role === 'sp2' || track.role === 'sp3' || track.role === 'sp5') {
+    if (!choraleSong && (track.role === 'sp2' || track.role === 'sp3' || track.role === 'sp5')) {
       const barSigs = [];
       for (let m = 0; m < measures - 1; m++) {
         barSigs.push(notesByBar[m].map(n => n.pitch));

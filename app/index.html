@@ -258,6 +258,7 @@
     .editor-beat { stroke: #a4b0a7; stroke-width: 1px; }
     .editor-measure, .score-measure { fill: var(--muted); stroke: none; font: 11px system-ui, sans-serif; text-anchor: middle; }
     .editor-add-measure { fill: var(--accent); font-size: 15px; font-weight: 650; }
+    .score-add-bar { fill: var(--accent); font-size: 17px; font-weight: 700; cursor: pointer; }
     .editor-empty { fill: none; stroke: #9caf9f; stroke-dasharray: 4 3; pointer-events: none; }
     details.input-options { margin-top: 17px; border-top: 1px solid var(--border); }
     details.input-options summary { cursor: pointer; color: var(--accent); font-weight: 650; width: fit-content; padding: 9px 0; }
@@ -273,8 +274,15 @@
     .status-success { color: var(--green); }
     .status-error { color: var(--red); }
     .status-warn { color: var(--yellow); }
-    #resultSection, #searchPreview { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border); }
-    #searchPreview { overflow-anchor: none; }
+    #resultSection { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border); }
+    #searchPreview { overflow-anchor: none; margin-block: 10px; }
+    /* While the solver searches, its intermediate states take the place of the score. */
+    #resultSection[data-search] :is(.toolbar, .score-editor-drawer, #scoreAssignments, #scoreLocks, #textureReview,
+      #selectionLock, #voiceMuteBar, #scoreContainer, .rule-heading, .rule-pills, .rule-list, #resultKey, #referenceBtn) { display: none; }
+    #resultSection[data-search="solve"] #scoreRepair { display: none; }
+    #resultSection[data-blank] :is(#scoreAssignments, .rule-heading, .rule-pills, .rule-list) { display: none; }
+    #cameraBtn { position: fixed; right: 16px; bottom: 16px; z-index: 90; border-radius: 999px; padding-inline: 16px; box-shadow: 0 4px 16px #172a2440; }
+    #cameraBtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: white; }
     #searchPreviewScore { max-height: 76vh; scrollbar-gutter: stable; }
     .toolbar { margin-bottom: 12px; }
     #bpmSlider { width: 82px; }
@@ -332,7 +340,7 @@
       .workspace { grid-template-columns: minmax(0, 1fr); gap: 12px; }
       .settings { margin-top: 12px; padding: 18px 0 0; border-left: 0; border-top: 1px solid var(--border); }
       .voice-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: 24px; }
-      #resultSection, #searchPreview { margin-top: 12px; }
+      #resultSection { margin-top: 12px; }
     }
     @media (max-width: 500px) {
       .wrap { padding: 14px 12px 36px; }
@@ -584,15 +592,7 @@
       </section>
     </div>
 
-    <section class="card" id="searchPreview" aria-labelledby="searchPreviewTitle" hidden>
-      <div class="section-heading">
-        <h2 id="searchPreviewTitle">Live search</h2>
-        <p class="muted" id="searchPreviewCaption"></p>
-      </div>
-      <div class="notation-paper" id="searchPreviewScore" tabindex="0" role="group" aria-labelledby="searchPreviewTitle" hidden></div>
-    </section>
-
-    <section class="card" id="resultSection" aria-labelledby="resultTitle" hidden>
+    <section class="card" id="resultSection" aria-labelledby="resultTitle">
       <div class="section-heading">
         <h2 id="resultTitle">Score</h2>
         <p class="muted" id="resultKey"></p>
@@ -674,6 +674,13 @@
       </div>
       <details id="scoreLocks" hidden></details>
       <details id="textureReview" hidden></details>
+      <div id="searchPreview" role="region" aria-labelledby="searchPreviewTitle" hidden>
+        <div class="section-heading">
+          <h3 id="searchPreviewTitle">Live search</h3>
+          <p class="muted" id="searchPreviewCaption"></p>
+        </div>
+        <div class="notation-paper" id="searchPreviewScore" tabindex="0" role="group" aria-labelledby="searchPreviewTitle" hidden></div>
+      </div>
       <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Playback voice toggles"></div>
       <div class="notation-paper" id="scoreContainer" tabindex="0"></div>
       <h3 class="rule-heading" id="ruleHeading">Rule check</h3>
@@ -690,6 +697,7 @@
         </table>
       </div>
     </section>
+    <button type="button" class="btn-sm" id="cameraBtn" aria-pressed="false" hidden></button>
   </main>
   <script src="./vendor/vexflow-bravura.js"></script>
   <script type="module">

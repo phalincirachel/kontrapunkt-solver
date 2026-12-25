@@ -7,6 +7,7 @@ import { validatePiece } from '../validator/validator.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { textureIssues } from './texture.js';
+import { scorePreview } from './preview.js';
 
 const resolution = piece => piece.stepsPerQuarter ?? 1;
 const fixed = track => ['cantus','melody'].includes(track.role);
@@ -60,29 +61,79 @@ export function combineScores(piece, donor, locks) {
   return result;
 }
 
+// A composed voice may rest before it enters. Any other silent bar, unless it
+// was locked as a rest, has not been written yet.
+export function openBars(piece, locks=[]) {
+  const {bar,start,end}=timeBounds(piece);
+  const given=piece.activeVoiceIds.map(id=>piece.voices[id]).find(fixed);
+  const sounds=(track,a,b)=>track.notes.some(n=>n.startStep<b && n.endStep>a);
+  let open=0;
+  for (const id of piece.activeVoiceIds) {
+    const track=piece.voices[id];
+    if (fixed(track)) continue;
+    const held=locks.filter(l=>l.voice===id).map(l=>lockSteps(piece,l)).sort((a,b)=>a[0]-b[0]);
+    const entry=track.notes[0]?.startStep;
+    for (let m=Math.floor(start/bar);m<piece.measures;m++) {
+      const from=Math.max(start,m*bar), to=Math.min(end,(m+1)*bar);
+      if (from>=to || sounds(track,from,to) || (m<2 && to<=entry)) continue;
+      // An isorhythmic voice has nothing to say where the given melody rests.
+      if (track.role==='iso' && given && !sounds(given,from,to)) continue;
+      if (held.reduce((at,[a,b])=>a<=at && b>at ? b : at,from)<to) open++;
+    }
+  }
+  return open;
+}
+
+// Intermediate states come from a solver that knows nothing about the locks.
+// Show them the way they would be merged: locked passages stay where they are.
+export function lockedPreview(frame,piece,locks) {
+  const from=frame.piece;
+  const stepsPerQuarter=Math.max(resolution(piece),resolution(from));
+  const a=stepsPerQuarter/resolution(piece), b=stepsPerQuarter/resolution(from);
+  const windows=id=>locks.filter(l=>l.voice===id).map(l=>lockSteps(piece,l).map(s=>s*a));
+  const voices={};
+  for (const id of piece.activeVoiceIds) {
+    const track=piece.voices[id], notes=scaled(track.notes,a), held=windows(id);
+    const fresh=from.voices[id];
+    voices[id]={role:track.role,
+      notes:fixed(track) ? notes : spliceEvents(notes,scaled(fresh?.notes??[],b),held),
+      availableMeasures:fixed(track) || held.length ? piece.measures : fresh?.availableMeasures};
+  }
+  const chords=windows('chord');
+  const inside=step=>chords.some(([x,y])=>step>=x && step<y);
+  const harmonies=from.harmonies.map(h=>({startStep:h.startStep*b,label:h.label}))
+    .filter(h=>!inside(h.startStep))
+    .concat(piece.harmonies.filter(h=>inside(h.startStep*a))
+      .map(h=>({startStep:h.startStep*a,label:h.chord.label})));
+  return {...frame,piece:{stepsPerQuarter,meter:piece.meter,measures:piece.measures,
+    pickupSteps:piece.pickupSteps*a||0,finalSteps:piece.finalSteps*a||0,
+    activeVoiceIds:piece.activeVoiceIds,keyCtx:piece.keyCtx,voices,harmonies}};
+}
+
 function signature(piece) {
   const q=resolution(piece);
   return JSON.stringify(piece.activeVoiceIds.map(id=>piece.voices[id].notes.map(n=>
     [n.pitch,n.startStep/q,n.durationSteps/q])));
 }
 
-function assess(piece,profile) {
+function assess(piece,profile,locks) {
   const reference=validatePiece(piece), v=evaluateProfile(reference,profile);
   const texture=textureIssues(piece,reference);
   const music=computeMusicalityPenalty(piece,reference);
   const allowHalfBars=piece.harmonicRhythm==='half-bars';
   const hardStyle=allowHalfBars ? 0 : (v.styleExceptions?.length??0);
   const softStyle=allowHalfBars ? (v.styleExceptions?.length??0)*55 : 0;
-  return {piece,reference,music,rank:[v.redCount,v.redCost,v.yellowCount,v.yellowCost,
+  return {piece,reference,music,open:openBars(piece,locks),rank:[v.redCount,v.redCost,v.yellowCount,v.yellowCost,
     texture.length,texture.reduce((sum,t)=>sum+t.cost,0),hardStyle,
     music+GREEN_COST_WEIGHT*v.greenCost+softStyle]};
 }
 function compare(x,y) {
+  if (x.open!==y.open) return x.open-y.open;
   for (let i=0;i<x.rank.length;i++) if (x.rank[i]!==y.rank[i]) return x.rank[i]-y.rank[i];
   return 0;
 }
 
-export async function recompose({piece,locks,profile,effort='standard',shouldCancel,onProgress}) {
+export async function recompose({piece,locks,profile,effort='standard',shouldCancel,onProgress,onPreview}) {
   assertLocks(piece,piece,locks);
   const ids=piece.activeVoiceIds, anchors=ids.filter(id=>fixed(piece.voices[id]));
   if (anchors.length!==1 || piece.measures<3 || ids.length<2) throw new Error('Invalid cantus');
@@ -95,12 +146,14 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
       pickupSteps:piece.pickupSteps,finalSteps:piece.finalSteps,notes:anchor.notes},
       harmonicRhythm:piece.harmonicRhythm};
   const [limit,budget]=({fast:[2,500],standard:[3,1500],thorough:[5,3500],deep:[7,6500]})[effort];
-  const baseline=assess(piece,profile), original=signature(piece);
+  const baseline=assess(piece,profile,locks), original=signature(piece);
+  const show=onPreview && (frame=>onPreview(lockedPreview(frame,piece,locks)));
+  const showMerge=scorePreview(onPreview,'splice');
   if (shouldCancel?.()) throw new Error('Cancelled');
   const pool=[], seen=new Set();
   let best=null;
   let alternateBest=null;
-  function collect(donor) {
+  function collect(donor,at=null) {
     if (!donor || shouldCancel?.()) return;
     const candidate=combineScores(piece,donor,locks);
     const notes=signature(candidate);
@@ -108,7 +161,8 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
     const key=notes+JSON.stringify(candidate.harmonies.map(h=>[h.startStep,h.chord.id]));
     if (seen.has(key)) return;
     seen.add(key);
-    const assessed=assess(candidate,profile);
+    if (at!=null) showMerge?.(candidate,at*candidate.totalSteps/candidate.measures);
+    const assessed=assess(candidate,profile,locks);
     consider(assessed);
     pool.push(assessed);
     pool.sort(compare);
@@ -118,7 +172,7 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
     voiceRoles:Object.fromEntries(ids.map(id=>[id,piece.voices[id].role])),
     vocalRanges:piece.vocalRanges,mode:piece.keyCtx.mode,tonic:piece.keyCtx.root,
     musicaFicta:Boolean(piece.keyCtx.musicaFicta),
-    autoTransposeCf:false,ruleProfile:profile,
+    autoTransposeCf:false,ruleProfile:profile,onPreview:show,
     onProgress:info=>onProgress?.(Math.round(info.percent*0.7)),
     onCandidate:(_,donor)=>collect(donor)});
   collect(solved.piece);
@@ -147,19 +201,22 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
           if (start<from) keep.push({voice,start:0,end:(from-start)*2/q});
           if (to<end) keep.push({voice,start:(to-start)*2/q,end:(end-start)*2/q});
         }
-        if (keep.length) collect(combineScores(piece,donor,keep));
+        if (keep.length) collect(combineScores(piece,donor,keep),Math.floor(from/bar));
       }
     }
   }
   function consider(candidate) {
-    if (signature(candidate.piece)===original ||
+    if (signature(candidate.piece)===original || candidate.open>baseline.open) return;
+    // A half-written score breaks few rules only because little sounds in it.
+    // It is no yardstick for a version that fills the empty bars.
+    const completes=candidate.open<baseline.open;
+    if (!completes && (
         candidate.reference.yellowCost>baseline.reference.yellowCost ||
         candidate.reference.redCost>baseline.reference.redCost ||
-        candidate.reference.redCount>baseline.reference.redCount) return;
-    const ruleOk = !candidate.rank.slice(0, 7).some((x, i) => x > baseline.rank[i]);
-    if (!ruleOk) return;
+        candidate.reference.redCount>baseline.reference.redCount ||
+        candidate.rank.slice(0, 7).some((x, i) => x > baseline.rank[i]))) return;
     assertLocks(piece,candidate.piece,locks);
-    if (candidate.rank[7] <= baseline.rank[7]) {
+    if (completes || candidate.rank[7] <= baseline.rank[7]) {
       if (!best || compare(candidate,best)<0) best=candidate;
     } else if (baseline.reference.redCount === 0
       && candidate.reference.greenCost <= Math.max(baseline.reference.greenCost, 60)) {
@@ -169,9 +226,9 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
   for (const [i,c] of pool.entries()) {
     if (shouldCancel?.()) throw new Error('Cancelled');
     const polished=await repairScore(c.piece,{reference:c.reference,locks,profile,shouldCancel,
-      budget:Math.ceil(budget/pool.length),
+      budget:Math.ceil(budget/pool.length),onPreview:show,
       onProgress:(n,max)=>onProgress?.(70+Math.floor(30*(i+n/max)/pool.length))});
-    if (polished.changed) consider(assess(polished.piece,profile));
+    if (polished.changed) consider(assess(polished.piece,profile,locks));
   }
   if (shouldCancel?.()) throw new Error("Cancelled");
   return best ?? alternateBest;

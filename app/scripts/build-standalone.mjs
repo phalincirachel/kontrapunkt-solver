@@ -18,6 +18,7 @@ const ALL_MODULES = [
   'src/theory/key.js',
   'src/theory/score.js',
   'src/theory/barLeap.js',
+  'src/theory/phrase.js',
   'src/theory/locks.js',
   'src/theory/checkedScore.js',
   'src/theory/harmonyEdit.js',

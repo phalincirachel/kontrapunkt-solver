@@ -57,6 +57,21 @@ function prepareMeasures(piece, key, nctByVoice, lang) {
   });
 }
 
+// The empty "+" bar behind the score: writing into it appends a bar.
+function placeholderMeasure(piece) {
+  const [events] = sliceVoiceIntoMeasures({ notes: [] }, 1, piece.stepsPerQuarter ?? 1, piece.meter || '4/4');
+  let beat = 0;
+  const rests = events.map(event => {
+    const start = beat;
+    beat += event.dur;
+    return { event, start };
+  });
+  return {
+    index: piece.measures, placeholder: true, voices: piece.activeVoiceIds.map(() => rests),
+    width: 52 + rests.length * 21, contentWidth: rests.length * 20,
+  };
+}
+
 function wrapMeasures(measures, width, headerWidth) {
   const systems = [];
   let line = [];
@@ -83,7 +98,7 @@ function moveCursor(cursor, x) {
   cursor.removeAttribute('visibility');
 }
 
-export function renderScore(container, piece, validation, onSelectIssue = null, preview = null, openRule = null, editChord = null, locks = []) {
+export function renderScore(container, piece, validation, onSelectIssue = null, preview = null, openRule = null, editChord = null, locks = [], addBar = null) {
   if (!preview) closeIssuePopup();
   let selectedIssue;
   const marker = (node, list) => bindIssueMarker(node, piece, list, onSelectIssue, openRule,
@@ -95,6 +110,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   const barSteps = barStepsFor(meterId, quarter);
   const key = { ...piece.keyCtx, pcToDegreeInfo: new Map(piece.keyCtx.pcToDegreeInfo) };
   const measures = prepareMeasures(piece, key, validation?.nctByVoice || {}, lang);
+  if (!preview && addBar) measures.push(placeholderMeasure(piece));
   const issuesAtStep = new Map();
   const noteColors = new Map();
   const noteGroups = [];
@@ -233,6 +249,9 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
         new StaveConnector(staves[0], staves.at(-1)).setType(StaveConnector.type.SINGLE_LEFT).setContext(context).draw();
       }
       const notes = measure.voices.map((events, i) => events.map(({ event, pitch, accidental }) => createStaveNote(CLEFS[voiceIds[i]], event, pitch, accidental)));
+      if (measure.placeholder) {
+        for (const note of notes.flat()) note.setStyle({ fillStyle: '#9aa59f', strokeStyle: '#9aa59f' });
+      }
       const voices = [];
       const stavesWithNotes = [];
       notes.forEach((tickables, i) => {
@@ -297,7 +316,22 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
       });
       const firstBeat = measure.index ? 0 : bounds.start;
       const firstNote = beatPositions.get(firstBeat);
-      if (!(piece.pickupSteps && measure.index === 0)) {
+      if (measure.placeholder) {
+        const add = svgElement('text', { x: firstNote + 6, y: 16, class: 'score-measure score-add-bar',
+          role: 'button', tabindex: '0', 'aria-label': t('addBar', {}, lang) }, '+');
+        add.onpointerdown = e => e.stopPropagation();
+        add.onclick = e => { e.stopPropagation(); addBar(); };
+        add.onkeydown = e => {
+          e.stopPropagation();
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addBar(); }
+        };
+        svg.append(add);
+        for (const stave of staves) {
+          const left = stave.getNoteStartX() - 3;
+          svg.append(svgElement('rect', { x: left, y: stave.getYForLine(0) - 7, width: x + width - left - 4,
+            height: 54, rx: 5, class: 'editor-empty' }));
+        }
+      } else if (!(piece.pickupSteps && measure.index === 0)) {
         addText(svg, firstNote + 6, 14, barLabel(piece, measure.index, lang), 'score-measure');
       }
       // A sustained texture may have no glyph at a beat. Interpolate between engraved onsets for the cursor.
@@ -440,8 +474,9 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
       }
     });
     while (container.children.length > previewSystems.length) container.lastElementChild.remove();
-    // Follow the active bar inside the preview without moving the page.
-    if (activeMarker) {
+    // Follow the active bar inside the preview without moving the page,
+    // unless the viewer has released the camera.
+    if (activeMarker && preview.follow !== false) {
       const area = container.getBoundingClientRect();
       const bar = activeMarker.getBoundingClientRect();
       const height = container.clientHeight;
@@ -500,7 +535,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
     const scale = 2/quarter;
     const base = cell.measure*barSteps;
     const lo = Math.max(0,bounds.start-base)*scale;
-    const hi = Math.min(barSteps,bounds.end-base)*scale;
+    const hi = Math.min(barSteps,(cell.measure>=piece.measures ? base+barSteps : bounds.end)-base)*scale;
     const editorOffset = nearestGrid(cell.editorX,pt.x,lo,hi);
     const offset = hitNote?.step ?? Math.floor(editorOffset/scale);
     return {systemGeom:sys,cell,voiceRow,voiceId:voiceRow.voiceId,measure:cell.measure,offset,

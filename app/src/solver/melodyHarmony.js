@@ -1,9 +1,11 @@
 import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
 import { mod12 } from '../theory/key.js';
+import { phraseCadenceCost, phraseEndNotes } from '../theory/phrase.js';
 import { classifyAllVoiceNotes, isChordToneAtStep } from '../validator/nct.js';
 
 /** Index the supplied line once, then classify it in the harmony window used by the search. */
-export function createMelodyHarmonyEvaluator(track, measures, quarter, keyCtx, bassId, meter = '4/4', timing = null) {
+export function createMelodyHarmonyEvaluator(track, measures, quarter, keyCtx, bassId, meter = '4/4', timing = null,
+  { anyDeparture = false } = {}) {
   const barSteps = barStepsFor(meter, quarter);
   const pickupSteps = timing?.pickupSteps || 0;
   const finalSteps = timing?.finalSteps || 0;
@@ -56,8 +58,10 @@ export function createMelodyHarmonyEvaluator(track, measures, quarter, keyCtx, b
         if (!keyCtx.allowedPcs.has(mod12(note.pitch))) continue;
         const prevNote = track.notes[note.index - 1];
         const nextOnset = track.notes[note.index + 1]?.startStep;
+        // A repeated tone or a large leap cannot resolve a dissonance in any figure.
+        const departure = Math.abs((track.notes[note.index + 1]?.pitch ?? note.pitch) - note.pitch);
         const canResolveNextBar = note.endStep > end
-          || ((note.endStep === end || nextOnset === end)
+          || ((note.endStep === end || nextOnset === end) && (anyDeparture || (departure >= 1 && departure <= 4))
             && (!prevNote || Math.abs(note.pitch - prevNote.pitch) <= 2
               || (Math.abs(note.pitch - prevNote.pitch) <= 4 && note.durationSteps <= quarter)));
         // A passing figure or suspension can still acquire its resolution in the next bar.
@@ -114,6 +118,8 @@ export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, 
   const finalDownbeat = track.atStep[(measures - 1) * barSteps];
   const finalNeedsCadentialSplit = Boolean(finalDownbeat && !tonicRootChords.some(c => c.pcsSet.has(mod12(finalDownbeat.pitch))));
 
+  const phraseSteps = phraseEndNotes(track.notes, barSteps, quarter).map(note => note.startStep);
+
   return Array.from({ length: measures }, (_, measure) => {
     const rawStart = measure * barSteps;
     const startStep = measure === 0 && hasTruePickup ? actualStart : rawStart;
@@ -135,10 +141,20 @@ export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, 
       if (enforceOpeningTonic && !openingTonicChords.includes(harmonies[0].chord)) {
         cadenceCost += harmonies[0].chord.rootDeg === 0 ? 350 : 1100;
       }
+      // The final and penultimate bar already follow the cadence rules above.
+      let phraseCost = 0;
+      if (!isLast && !isPenult) {
+        for (const harmony of harmonies) {
+          for (const step of phraseSteps) {
+            if (step >= harmony.startStep && step < harmony.endStep) phraseCost += phraseCadenceCost(harmony.chord, keyCtx);
+          }
+        }
+      }
       return {
         key: harmonies.map(harmony => `${harmony.startStep - rawStart}:${harmony.chord.id}`).join('+'),
         harmonies,
-        cadenceCost,
+        cadenceCost: cadenceCost + phraseCost,
+        phraseCost,
       };
     };
     const plans = isLast && finalNeedsCadentialSplit && !broad ? [] : singleChords.map(chord => makePlan([{ startStep, endStep, chord }]));

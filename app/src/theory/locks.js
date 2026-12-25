@@ -15,6 +15,26 @@ export function lockSteps(piece,lock) {
 export function intersects(lock,span) {
   return lock.voice===span.voice && lock.start<span.end && span.start<lock.end;
 }
+// The parts of [start,end) left after removing `removed` steps at `cut` and
+// inserting `inserted` steps there. An insertion splits whatever sounds across it.
+export function spliceSpan(start,end,cut,removed,inserted) {
+  const before=Math.min(end,cut)-start, after=end-Math.max(start,cut+removed);
+  const shift=inserted-removed;
+  if (before>0 && after>0) return inserted ? [[start,cut],[cut+inserted,end+shift]] : [[start,end+shift]];
+  if (before>0) return [[start,start+before]];
+  if (after>0) return [[Math.max(start,cut+removed)+shift,end+shift]];
+  return [];
+}
+// Locks stay on their music when whole bars are inserted or removed.
+export function spliceLocks(before,after,locks,at,removed,inserted) {
+  const eighths=score=>2/(score.stepsPerQuarter??1);
+  const bar=timeBounds(before).bar*eighths(before);
+  const oldOrigin=timeBounds(before).start*eighths(before);
+  const origin=timeBounds(after).start*eighths(after), end=timeBounds(after).end*eighths(after);
+  return locks.flatMap(lock=>spliceSpan(oldOrigin+lock.start,oldOrigin+lock.end,at*bar,removed*bar,inserted*bar)
+    .map(([a,b])=>({voice:lock.voice,start:Math.max(origin,a)-origin,end:Math.min(end,b)-origin}))
+    .filter(l=>l.end>l.start));
+}
 export function toggleLock(locks,span) {
   const rest=locks.filter(l=>!intersects(l,span));
   return rest.length===locks.length ? [...locks,span] : rest;

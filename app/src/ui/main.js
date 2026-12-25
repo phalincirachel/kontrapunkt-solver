@@ -3,6 +3,7 @@
  * Supports GitHub Pages (ES Module Worker) AND local standalone file:// execution.
  */
 import { barLabel } from '../theory/meter.js';
+import { fitMelodyToVoiceRange } from '../theory/score.js';
 import { buildVocalRange, shiftVocalRanges, VOCAL_RANGES, VOICE_IDS, VOICE_NAMES } from '../theory/constants.js';
 import { buildKeyContext, detectKey, detectKeyFromMelody, mod12, spellPitch } from '../theory/key.js';
 import {
@@ -13,7 +14,7 @@ import { importMidi, importAbc } from '../io/timedImport.js';
 import { importMusicXML } from '../io/musicxmlImport.js';
 import { initRuleMenu } from './ruleMenu.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
-import { checkedResult } from '../theory/checkedScore.js';
+import { checkedResult, sketchScore } from '../theory/checkedScore.js';
 import { recompose } from '../solver/recompose.js';
 import { assertLocks } from '../theory/locks.js';
 import { repairScore } from '../solver/repair.js';
@@ -80,6 +81,12 @@ let resultEditor = null;
 let importedPolyphonyTracks = null;
 let lastPlaybackStep = -1;
 let followPlayback = false;
+let followSearch = true;
+let playbackActive = false;
+let lastPreviewFrame = null;
+let scoreWidth;
+// Rebuilds the untouched score below the input; assigned once the app is running.
+let refreshSketch = () => {};
 let focusedIssue = null;
 let ruleMenu, showReference = false;
 let pendingPreview = null;
@@ -269,6 +276,7 @@ export function initApp() {
     melodyTransposeDown.disabled = !draft.notes.length;
     melodyTransposeUp.disabled = !draft.notes.length;
     updateVoiceRangeHints(lastAdaptedRanges);
+    refreshSketch();
   };
 
   const editor = initMelodyEditor(draft => {
@@ -587,7 +595,7 @@ export function initApp() {
     resultEditor?.close();
     resultEditor?.clearHistory();
     lastResult = scoreView = focusedIssue = null;
-    setResultVisible(false);
+    refreshSketch();
     setStatus('', 'info');
   }
   melodyFile.addEventListener('change', async () => {
@@ -695,6 +703,8 @@ export function initApp() {
       },
     });
     melodyPlayingState = true;
+    playbackActive = false;
+    syncFollowButtons();
     melodyPlay.textContent = t('melodyStop');
     playBtn.disabled = !lastResult;
     pauseAudioBtn.disabled = true;
@@ -712,11 +722,17 @@ export function initApp() {
     pauseAudioBtn.disabled = false;
     pauseAudioBtn.textContent = t('pauseBtn');
     stopAudioBtn.disabled = false;
+    playbackActive = true;
+    syncFollowButtons();
     player.play(lastResult.piece, parseInt(bpmSlider.value, 10), {
       startStep: startAtStep,
       mutedVoices,
       onStepChange: (step) => {
         lastPlaybackStep = step;
+        if (step < 0) {
+          playbackActive = false;
+          syncFollowButtons();
+        }
         scoreView?.setPlayback(step, followPlayback);
         resultEditor?.paint();
       },
@@ -774,10 +790,16 @@ export function initApp() {
     resultEditor?.paint();
   });
 
-  followPlaybackBtn.addEventListener('click', () => {
-    followPlayback = !followPlayback;
-    followPlaybackBtn.setAttribute('aria-pressed', String(followPlayback));
-    if (followPlayback) scoreView?.setPlayback(lastPlaybackStep, true);
+  followPlaybackBtn.addEventListener('click', () => setFollowPlayback(!followPlayback));
+  // The floating button stays in sight, so the camera can always be released.
+  document.getElementById('cameraBtn').addEventListener('click', () => {
+    if (document.getElementById('searchPreview').hidden) {
+      setFollowPlayback(!followPlayback);
+      return;
+    }
+    followSearch = !followSearch;
+    syncFollowButtons();
+    if (followSearch && lastPreviewFrame) queueSearchPreview(lastPreviewFrame);
   });
 
   resultEditor = initResultEditor({
@@ -832,10 +854,13 @@ export function initApp() {
     other.disabled=true;
     button.textContent=uiText('Abbrechen','Cancel');
     repairStatus.textContent=uiText('Suche läuft …','Searching …');
+    const live=document.getElementById('livePreviewCheck').checked;
+    const watch=live ? queueSearchPreview : null;
+    if (live) showSearchPreview(full?'recompose':'repair');
     let job=null;
     try {
       if (full) {
-        const payload={piece:cur.piece,locks:cur.locks,effort:effortSelect.value,profile};
+        const payload={piece:cur.piece,locks:cur.locks,effort:effortSelect.value,profile,livePreview:live};
         const progress=n=>{
           if (stale()) rejectJob?.(new Error('Cancelled'));
           else repairStatus.textContent=uiText('Komponiere … ','Composing … ')+n+' %';
@@ -848,12 +873,15 @@ export function initApp() {
           job.onerror=()=>reject(new Error('Worker error'));
           job.onmessage=({data})=>{
             if (data.type==='progress') progress(data.percent);
+            else if (data.type==='preview') { if (!stopped && !stale()) watch?.(data.frame); }
             else if (data.type==='result') resolve(data.data);
             else reject(new Error(data.error));
           };
           job.postMessage({type:'recompose',payload});
-        }) : await recompose({...payload,onProgress:progress,shouldCancel:()=>stopped || stale()});
+        }) : await recompose({...payload,onProgress:progress,onPreview:watch,shouldCancel:()=>stopped || stale()});
         if (stopped || stale()) return;
+        // Bring the score back before it is engraved again.
+        clearSearchPreview();
         if (!result) {
           repairStatus.textContent=uiText('Keine gleichwertige oder bessere neue Fassung gefunden.','No new version of equal or better quality found.');
           return;
@@ -871,8 +899,10 @@ export function initApp() {
         budget:({fast:500,standard:1500,thorough:3500,deep:6500})[effortSelect.value]??1500,
         shouldCancel:()=>stopped || stale(),
         onProgress:count=>{repairStatus.textContent=count+uiText(' Varianten geprüft',' alternatives checked');},
+        onPreview:watch,
       });
       if (stopped || stale()) return;
+      clearSearchPreview();
       if (r.changed) {
         const next=checkedResult(r.piece,cur,parseInt(bpmSlider.value,10)||96,r.reference);
         next.musicalityPenalty=r.music;
@@ -890,6 +920,7 @@ export function initApp() {
       job?.terminate();
       rejectJob=null;
       activeSearch=null;
+      clearSearchPreview();
       repairBtn.disabled=false;
       updateRecomposeControl(lastResult);
       composeBtn.textContent=composeLabel();
@@ -1086,6 +1117,7 @@ export function initApp() {
     pauseAudioBtn.textContent = t(player.isPaused ? 'resumeBtn' : 'pauseBtn');
     stopAudioBtn.textContent = t('stopBtn');
     followPlaybackBtn.textContent = t('followPlaybackBtn');
+    syncFollowButtons();
     const seClose = document.querySelector('[data-se-action="close"]');
     if (seClose) {
       seClose.setAttribute('aria-label', t('closeEditorLabel'));
@@ -1119,6 +1151,71 @@ export function initApp() {
 
   musicaFictaCheck?.addEventListener('change', () => syncEditorContext(editor.draft));
 
+  // The score below the input is there from the start. Until something is written
+  // in it, it mirrors the melody and ensemble above.
+  function buildSketch() {
+    const draft = detectAutoPickup(editor.draft);
+    const roles = {};
+    for (const v of VOICE_IDS) roles[v] = voiceSelects[v].value;
+    const ids = VOICE_IDS.filter(v => roles[v] !== 'off');
+    if (!ids.length) return null;
+    const musicaFicta = musicaFictaCheck ? musicaFictaCheck.checked : true;
+    const keyCtx = resolvePreviewKeyCtx(draft) ?? buildKeyContext(
+      tonicSelect.value === 'auto' ? 0 : Number(tonicSelect.value),
+      modeSelect.value === 'auto' ? 'major' : modeSelect.value, { musicaFicta });
+    const ranges = computeAdaptedVocalRanges(editor.draft, lastCantusVoice);
+    const whole = isWholeNoteCantus(draft);
+    const voices = {};
+    let shift = 0;
+    for (const v of ids) {
+      if (roles[v] !== 'cantus') {
+        voices[v] = { role: roles[v], notes: [] };
+        continue;
+      }
+      const fit = fitMelodyToVoiceRange(draft.notes, v, autoTransposeCheck.checked, roles, ranges ?? VOCAL_RANGES);
+      shift = fit.shiftSemitones;
+      voices[v] = { role: whole ? 'cantus' : 'melody', notes: fit.notes.map(note => note.spelling
+        ? { ...note, spelling: { ...note.spelling, octave: note.spelling.octave + shift / 12 } } : note) };
+    }
+    const next = sketchScore({
+      measures: draft.measures || 4,
+      meter: draft.meter || '4/4',
+      stepsPerQuarter: EDITOR_QUARTER,
+      pickupSteps: draft.pickupSteps,
+      finalSteps: draft.finalSteps,
+      harmonicRhythm: whole ? undefined : halfBarHarmony.checked ? 'half-bars' : 'strict',
+      keyCtx, voices, vocalRanges: ranges,
+    }, Number(bpmSlider.value));
+    next.cantusTranspositionSemitones = shift;
+    return next;
+  }
+
+  let sketchSignature = '';
+  refreshSketch = () => {
+    if (isSolving || activeSearch || (lastResult && !lastResult.sketch)) return;
+    let next;
+    try { next = buildSketch(); } catch (err) { console.error('Sketch failed:', err); return; }
+    if (!next) return;
+    const { piece } = next;
+    const signature = JSON.stringify([piece.measures, piece.meter, piece.pickupSteps, piece.finalSteps,
+      piece.keyCtx.root, piece.keyCtx.mode, piece.keyCtx.musicaFicta, piece.vocalRanges, piece.harmonicRhythm,
+      piece.activeVoiceIds.map(id => [id, piece.voices[id].role,
+        piece.voices[id].notes.map(n => [n.pitch, n.startStep, n.durationSteps, n.spelling?.step])])]);
+    if (lastResult && signature === sketchSignature) return;
+    sketchSignature = signature;
+    const voicesChanged = lastResult && String(lastResult.piece.activeVoiceIds) !== String(piece.activeVoiceIds);
+    if (playbackActive) player.stop();
+    closeIssuePopup();
+    if (voicesChanged) resultEditor.close();
+    resultEditor.clearHistory();
+    lastResult = next;
+    showReference = false;
+    focusedIssue = null;
+    resetTransport();
+    refreshLocalizedResult(next);
+  };
+  halfBarHarmony.addEventListener('change', () => refreshSketch());
+
   // Initial setup
   for (const id of ['badgeRed', 'badgeYellow', 'badgeGreen', 'badgeStrict']) {
     const btn = document.getElementById(id);
@@ -1134,12 +1231,34 @@ export function initApp() {
   applyI18n();
   applyPreset(PRESET_MELODIES[0].id);
   const scoreContainer = document.getElementById('scoreContainer');
-  let scoreWidth;
   new ResizeObserver(() => {
     if (!lastResult || !scoreContainer.clientWidth || scoreWidth === scoreContainer.clientWidth) return;
-    scoreWidth = scoreContainer.clientWidth;
     updateScore();
   }).observe(scoreContainer);
+}
+
+function resetTransport() {
+  document.getElementById('playBtn').disabled = false;
+  const pauseBtn = document.getElementById('pauseAudioBtn');
+  pauseBtn.disabled = true;
+  pauseBtn.textContent = t('pauseBtn');
+  document.getElementById('stopAudioBtn').disabled = true;
+}
+
+function syncFollowButtons() {
+  const searching = !document.getElementById('searchPreview').hidden;
+  const following = searching ? followSearch : followPlayback;
+  const camera = document.getElementById('cameraBtn');
+  camera.hidden = !(searching || playbackActive);
+  camera.setAttribute('aria-pressed', String(following));
+  camera.textContent = t(following ? 'cameraRelease' : 'cameraFollow');
+  document.getElementById('followPlaybackBtn').setAttribute('aria-pressed', String(followPlayback));
+}
+
+function setFollowPlayback(follow) {
+  followPlayback = follow;
+  if (follow) scoreView?.setPlayback(lastPlaybackStep, true);
+  syncFollowButtons();
 }
 
 function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
@@ -1177,11 +1296,7 @@ function startSolve(payload) {
 
   payload.livePreview = Boolean(worker && document.getElementById('livePreviewCheck').checked);
   updatePreviewControl();
-  if (payload.livePreview) {
-    document.getElementById('searchPreview').hidden = false;
-    document.getElementById('searchPreviewCaption').textContent = t('searchWaiting');
-    setResultVisible(false);
-  }
+  if (payload.livePreview) showSearchPreview('solve');
 
   if (worker) {
     const activeWorker = worker;
@@ -1207,6 +1322,7 @@ function cancelSolve() {
     initWorker();
   }
   finishSolvingUI();
+  refreshSketch();
   setStatus(t('statusCanceled'), 'warn');
 }
 
@@ -1225,6 +1341,7 @@ async function runOnMainThread(runId, payload) {
   } catch (err) {
     if (runId === currentRunId) {
       finishSolvingUI();
+      refreshSketch();
       setStatus(`${t('errorPrefix')}${translateDiagnosticDetail(err.message)}`, 'error');
     }
   }
@@ -1242,6 +1359,7 @@ function handleWorkerMessage(event) {
     presentResult(checkedResult(msg.data.piece,msg.data));
   } else if (msg.type === 'error') {
     finishSolvingUI();
+    refreshSketch();
     setStatus(`${t('solverNoticePrefix')}${translateDiagnosticDetail(msg.error)}`, 'error');
   }
 }
@@ -1261,8 +1379,15 @@ function updatePreviewControl() {
   document.getElementById('livePreviewOption').title = worker ? '' : t('livePreviewNoWorker');
 }
 
-function setResultVisible(visible) {
-  document.getElementById('resultSection').hidden = !visible;
+// The search is shown inside the score window, in place of the score.
+function showSearchPreview(kind) {
+  followSearch = true;
+  lastPreviewFrame = null;
+  previewSystems = [];
+  document.getElementById('searchPreview').hidden = false;
+  document.getElementById('searchPreviewCaption').textContent = t('searchWaiting');
+  document.getElementById('resultSection').dataset.search = kind;
+  syncFollowButtons();
 }
 
 function clearSearchPreview() {
@@ -1276,17 +1401,19 @@ function clearSearchPreview() {
   const score = document.getElementById('searchPreviewScore');
   score.hidden = true;
   score.replaceChildren();
-  setResultVisible(Boolean(lastResult));
+  lastPreviewFrame = null;
+  delete document.getElementById('resultSection').dataset.search;
+  syncFollowButtons();
 }
 
 function queueSearchPreview(frame) {
   if (document.getElementById('searchPreview').hidden) return;
-  pendingPreview = frame;
+  pendingPreview = lastPreviewFrame = frame;
   if (previewAnimation) return;
   previewAnimation = requestAnimationFrame(() => {
     previewAnimation = 0;
     const { piece, phase, outcome, focus, foundation } = pendingPreview;
-    const phaseKeys = { skeleton: 'phaseSkeleton', florid: 'phaseFlorid', lns: 'phaseLns', profile: 'phaseProfile', repair: 'phaseRepair' };
+    const phaseKeys = { skeleton: 'phaseSkeleton', florid: 'phaseFlorid', lns: 'phaseLns', profile: 'phaseProfile', repair: 'phaseRepair', splice: 'phaseSplice' };
     const outcomeKeys = { searching: 'outcomeSearching', discarded: 'outcomeDiscarded', accepted: 'outcomeAccepted' };
     const first = barLabel(piece, focus[0], getLang());
     const last = barLabel(piece, focus[1], getLang());
@@ -1295,7 +1422,7 @@ function queueSearchPreview(frame) {
     document.getElementById('searchPreviewCaption').textContent = `${stage} · ${t(outcomeKeys[outcome] || outcome)} · ${position}`;
     const score = document.getElementById('searchPreviewScore');
     score.hidden = false;
-    previewSystems = renderScore(score, piece, null, null, { focus, outcome, systems: previewSystems });
+    previewSystems = renderScore(score, piece, null, null, { focus, outcome, follow: followSearch, systems: previewSystems });
     pendingPreview = null;
   });
 }
@@ -1328,10 +1455,20 @@ function selectIssue(issue, scrollTable = false) {
   }
 }
 
+// While only the given melody is there, rule findings and guessed chords are noise.
+function isUnwritten({ piece, imported }) {
+  return !imported && piece.activeVoiceIds.every(id =>
+    ['cantus', 'melody'].includes(piece.voices[id].role) || !piece.voices[id].notes.length);
+}
+
 function updateScore() {
   const { piece, validation } = lastResult;
+  const blank = isUnwritten(lastResult);
+  const container = document.getElementById('scoreContainer');
+  // A score engraved while hidden is engraved again as soon as it has a width.
+  scoreWidth = container.clientWidth;
   try {
-    scoreView = renderScore(document.getElementById('scoreContainer'), piece, validation, issue => {
+    scoreView = renderScore(container, blank ? { ...piece, harmonies: [] } : piece, blank ? null : validation, issue => {
       visibleSeverities.add(issue.severity);
       document.querySelector('[data-sev="'+issue.severity+'"]')?.setAttribute('aria-pressed','true');
       renderViolationTable(piece,validation);
@@ -1339,8 +1476,8 @@ function updateScore() {
     }, null, ruleMenu.open, step=>{
       player.stop();
       openChordDialog(lastResult,step,next=>resultEditor.commitResult(next));
-    },lastResult.locks);
-    scoreView.setPlayback(lastPlaybackStep, followPlayback);
+    },lastResult.locks,()=>resultEditor.addBar());
+    scoreView.setPlayback(lastPlaybackStep, followPlayback && playbackActive);
     scoreView.showIssue(focusedIssue, false);
   } catch (err) {
     console.error('Score rendering failed:', err);
@@ -1354,13 +1491,21 @@ function updateRecomposeControl(data) {
   const button = document.getElementById('recomposeBtn');
   const piece = data?.piece;
   const hasLocks = Boolean(data?.locks?.length);
-  const supported = piece && piece.measures>=3 && piece.activeVoiceIds.length>=2 &&
-    piece.activeVoiceIds.filter(id=>['melody','cantus'].includes(piece.voices[id].role)).length===1;
-  button.disabled = !supported || !hasLocks;
+  const given = piece?.activeVoiceIds.filter(id=>['melody','cantus'].includes(piece.voices[id].role)) ?? [];
+  const supported = piece && piece.measures>=3 && piece.activeVoiceIds.length>=2 && given.length===1;
+  const hasMelody = supported && piece.voices[given[0]].notes.length>0;
+  const written = supported && piece.activeVoiceIds.some(id=>id!==given[0] && piece.voices[id].notes.length);
+  // Without locks there is nothing to lose only while no other part is written.
+  const ready = hasMelody && (hasLocks || (!written && !data.sketch));
+  button.disabled = !ready;
   hint.textContent = !supported
     ? uiText('Erfordert mindestens drei Takte, eine Vorgabestimme und eine weitere Stimme.',
       'Requires at least three bars, one given voice and at least one other voice.')
-    : hasLocks ? '' : uiText('Noten auswählen und fixieren.', 'Select and lock notes.');
+    : !hasMelody ? uiText('Die Vorgabestimme braucht Noten.', 'The given voice needs notes.')
+    : ready ? ''
+    : data.sketch ? uiText('Hier kannst du selbst schreiben: Noten setzen, auswählen und fixieren – den Rest komponiert die Maschine.',
+      'You can write here: enter notes, select and lock them – the machine composes the rest.')
+    : uiText('Noten auswählen und fixieren.', 'Select and lock notes.');
   hint.hidden = !hint.textContent;
 }
 
@@ -1370,6 +1515,8 @@ function refreshLocalizedResult(data) {
   const custom = Object.keys(ruleMenu.current()).length>0;
   data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());
   const { piece, validation, cantusTranspositionSemitones, elapsedMs, fallbackTier } = data;
+  const blank = isUnwritten(data);
+  document.getElementById('resultSection').toggleAttribute('data-blank', blank);
   const toggle = document.getElementById('referenceBtn');
   const label = showReference ? uiText('Referenz','Reference') : ruleMenu.label();
   toggle.textContent = custom ? label + ' · ' + (showReference ? uiText('Persönlich anzeigen','View custom') : uiText('Referenz anzeigen','View reference'))
@@ -1394,7 +1541,8 @@ function refreshLocalizedResult(data) {
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
   if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
-  setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length ? 'warn' : 'success');
+  if (blank) document.getElementById('statusBanner').hidden = true;
+  else setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length ? 'warn' : 'success');
 
   document.getElementById('resultKey').textContent = `${formatKeyLabel(piece.keyCtx, lang)}${shiftTxt}`;
 
@@ -1453,14 +1601,7 @@ function presentResult(data) {
   focusedIssue = null;
   mutedVoices.clear();
 
-  setResultVisible(true);
-  document.getElementById('playBtn').disabled = false;
-  const pauseBtn = document.getElementById('pauseAudioBtn');
-  if (pauseBtn) {
-    pauseBtn.disabled = true;
-    pauseBtn.textContent = t('pauseBtn');
-  }
-  document.getElementById('stopAudioBtn').disabled = true;
+  resetTransport();
 
   visibleSeverities.clear();
   visibleSeverities.add('red');

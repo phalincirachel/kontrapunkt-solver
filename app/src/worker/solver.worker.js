@@ -51,7 +51,8 @@ self.onmessage = async (event) => {
   if (msg.type === 'recompose') {
     try {
       const data=await recompose({...msg.payload,
-        onProgress:percent=>self.postMessage({type:'progress',percent})});
+        onProgress:percent=>self.postMessage({type:'progress',percent}),
+        onPreview:msg.payload.livePreview ? frame=>self.postMessage({type:'preview',frame}) : null});
       self.postMessage({type:'result',data});
     } catch (err) {
       self.postMessage({type:'error',error:err.message});

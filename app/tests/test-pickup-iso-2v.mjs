@@ -3,6 +3,7 @@ import { PRESET_CANTUS_FIRMI, PRESET_MELODIES, parseTextMelody } from '../src/io
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { mod12 } from '../src/theory/key.js';
 import { isChordToneAtStep } from '../src/validator/nct.js';
+import { issueNoteKeys, issueText } from '../src/ui/diagnostics.js';
 import { changePickup, detectAutoPickup, formatPickupLength, makeMelodyInput, parseMelodyDraft } from '../src/ui/melodyDraft.js';
 
 // 1. Automatic Auftakt Detection — Positive & Negative Cases
@@ -122,6 +123,12 @@ import { changePickup, detectAutoPickup, formatPickupLength, makeMelodyInput, pa
   assert.equal(innsRes.piece.finalSteps, undefined);
   assert.equal(innsRes.piece.voices[3].firstOnsetStep, 2, 'Innsbruck 4v iso bass enters on half-note pickup');
   assert.equal(innsRes.piece.harmonyAtStep[6].chord.rootDeg, 0, 'Innsbruck Bar 1 Beat 1 should open on Tonic I');
+  // Every diagnostic (including Y68_SP5_LENGTH) must compute note keys & text without throwing
+  for (const issue of [...innsRes.validation.violations, ...(innsRes.validation.strictNotes || [])]) {
+    const keys = issueNoteKeys(innsRes.piece, issue, innsRes.validation);
+    assert.ok(keys instanceof Set, `issueNoteKeys must return Set for ${issue.code}`);
+    assert.equal(typeof issueText(innsRes.piece, issue, 'de'), 'string');
+  }
 }
 
 // 3. Isorhythmic Variant on Pickup Melody & Whole-Note Cantus Firmus

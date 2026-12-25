@@ -6,6 +6,7 @@ import { shortBars, timeBounds } from '../theory/meter.js';
 import { buildPiece, buildVoiceTrack, fitMelodyToVoiceRange, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { isChordToneAtStep } from '../validator/nct.js';
 import { validatePiece } from '../validator/validator.js';
+import { isChoraleSong, isSongLine, songChordColorCost, upbeatChordCost } from '../theory/phrase.js';
 import { computeEntrySteps, computeMelodyEntrySteps, getAllScalePitchesInRange, getPitchesInRangeForPcs,
   hasRegisterDisbalance, isLegalMelodicStepOrLeap, pitchRegisterCost } from './entryPlan.js';
 import { createMelodyHarmonyEvaluator, melodyHarmonyPlans } from './melodyHarmony.js';
@@ -132,7 +133,9 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
     activeIds.forEach((id, idx) => { activeIndexById[id] = idx; });
     const ivLookup = getIntervalLookup(keyCtx);
     return { timing, bounds, onCandidate, measures, meterId, barSteps, qPerBar, ranges, customRanges, track, keyCtx, ivLookup, shift, voiceRoles, activeIds, activeIndexById, companionIds, melodyId, bassId, harmonicRhythm, allowHalfBars, tonicFitsBar0, hasPickup, hasTruePickup, tonicFitsBar1,
-      entrySteps, scalePitches, pitchDomains, evaluateHarmony };
+      entrySteps, scalePitches, pitchDomains, evaluateHarmony, songLine: isSongLine(track.notes, barSteps),
+      choraleSong: isChoraleSong(isSongLine(track.notes, barSteps), companionIds.map(id => voiceRoles[id])),
+      floridSong: isSongLine(track.notes, barSteps) && companionIds.some(id => ['sp1', 'sp3', 'sp4', 'sp5'].includes(voiceRoles[id])) };
   };
 
   const publish = (phase, measure, outcome, piece, melodyNotes = piece.voices[melodyId].notes) => {
@@ -159,8 +162,12 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
       alreadyPolished = true;
       if (best.validation.redCount === 0) break;
     }
-    const attempts = tier === 'strict' ? contexts : tier === 'expanded'
+    const attempts = tier === 'strict' ? [...contexts] : tier === 'expanded'
       ? contexts.flatMap(context => [context, ...alternateEntries(context)]) : contexts.slice(0, 1);
+    // Held and plain chords suit a chorale, but they can block the suspensions or whole-note bass
+    // of a florid setting. Those also get a search with free chord choice.
+    let freeSearchPending = contexts[0].floridSong;
+    if (freeSearchPending) attempts.splice(1, 0, freeChordContext(contexts[0]));
     for (const context of attempts) {
       checkCancelled();
       report('skeleton', 5, `Harmonien für die Vorgabemelodie in ${context.keyCtx.labelDe} …`);
@@ -182,12 +189,17 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
         }
         if (bestPolished) candidate = bestPolished;
       }
+      if (context.freeChordChoice) {
+        freeSearchPending = false;
+        // With violations left, only a saved red finding tells before polishing which search is better.
+        if (best && candidate && best.validation.redCount > 0 && candidate.validation.redCount >= best.validation.redCount) candidate = null;
+      }
       if (candidate && betterCandidate(candidate, best, context.allowHalfBars)) {
         best = { ...candidate, context, tier };
         alreadyPolished = false;
       }
-      if (best?.validation.redCount === 0 && (best.validation.yellowCount === 0 || effort === 'fast'
-        || (tier === 'expanded' && (effort !== 'deep' || best.validation.yellowCount <= 2)))) break;
+      if (best?.validation.redCount === 0 && (best.validation.yellowCount === 0 || (!freeSearchPending
+        && (effort === 'fast' || (tier === 'expanded' && (effort !== 'deep' || best.validation.yellowCount <= 2)))))) break;
     }
     if (tier === 'strict' && best?.validation.redCount === 0 && best.validation.yellowCount > 0 && effort !== 'fast') {
       best = await polishMelodyAccompaniment(best, 1, checkCancelled, showPolish, { deadlineMs: Date.now() + 900 });
@@ -208,6 +220,14 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
   report('done', 100, `Fertig · Rot: ${validation.redCount} · Gelb: ${validation.yellowCount}`);
   return { piece, validation, keyCtx: piece.keyCtx, elapsedMs, musicalityPenalty: music,
     cantusTranspositionSemitones: context.shift, fallbackTier: validation.redCount ? 'best_effort' : tier === 'strict' ? tier : 'expanded' };
+}
+
+/** A wider harmony search: no preference for held or plain chords, and a lenient look at dissonances
+ *  that might resolve in the next bar. The validator still judges the result. */
+function freeChordContext(context) {
+  const { track, measures, keyCtx, bassId, meterId, timing } = context;
+  return { ...context, freeChordChoice: true,
+    evaluateHarmony: createMelodyHarmonyEvaluator(track, measures, QUARTER, keyCtx, bassId, meterId, timing, { anyDeparture: true }) };
 }
 
 function alternateEntries(context) {
@@ -255,6 +275,12 @@ function scoreMelodyHarmonyProgression(prevChord, prevChord2, chord, m, context,
     if (sameRoot && !fromTruePickup) {
       if (isWithinBarSplit) {
         cost += prevChord.inversion === chord.inversion ? 220 : 20;
+      } else if (context.songLine && !context.freeChordChoice) {
+        // Songs hold a harmony over the barline all the time. A heavy penalty here pushed the
+        // search into iii6, IV6 and vi6 just to change chord.
+        const primary = chord.rootDeg === 0 || chord.rootDeg === 3 || chord.rootDeg === 4;
+        cost += primary ? 10 : 80;
+        if (prevChord2 && prevChord2.rootPc === chord.rootPc) cost += 70;
       } else if (prevChord.inversion === chord.inversion) {
         cost += (m === 1 ? 520 : 420);
       } else if (prevChord2 && prevChord2.rootPc === chord.rootPc) {
@@ -326,6 +352,8 @@ function scoreMelodyHarmonyProgression(prevChord, prevChord2, chord, m, context,
     if (prevChord?.inversion === 1) cost += 28;
     if (prevChord?.inversion === 1 && prevChord2?.inversion === 1) cost += 45;
   }
+
+  if (context.songLine && !context.freeChordChoice && !isLast) cost += songChordColorCost(chord, isPenult, context.activeIds.length, !context.floridSong);
 
   // Penultimate & final cadence preference
   if (isPenult) {
@@ -470,6 +498,7 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       bounds: context.bounds,
       keySpec: { root: keyCtx.root, mode: keyCtx.mode, musicaFicta: keyCtx.musicaFicta },
       voiceRoles: context.voiceRoles,
+      freeChordChoice: Boolean(context.freeChordChoice),
       activeIds,
       companionIds,
       melodyId,
@@ -715,7 +744,7 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
 function harmonyProgressionCost(plan, previous, previousPrevious, measure, context) {
   const { measures, allowHalfBars, tonicFitsBar0, hasPickup, tonicFitsBar1 } = context;
   const first = plan.harmonies[0].chord;
-  let cost = plan.cadenceCost;
+  let cost = context.freeChordChoice ? plan.cadenceCost - (plan.phraseCost ?? 0) : plan.cadenceCost;
   if (previous) {
     const prior = previous.harmonies;
     const prevChord = prior.at(-1).chord;
@@ -725,7 +754,9 @@ function harmonyProgressionCost(plan, previous, previousPrevious, measure, conte
   } else {
     // Bar 0 opening Tonic preference is already carried by plan.cadenceCost when tonicFitsBar0; avoid double-counting.
     if (!tonicFitsBar0) {
-      if (hasPickup) {
+      if (hasPickup && context.songLine && !context.freeChordChoice) {
+        cost += upbeatChordCost(first);
+      } else if (hasPickup) {
         cost += first.rootDeg === 0 || first.rootDeg === 4 ? 0 : 110;
       } else {
         cost += first.rootDeg === 0 && first.inversion === 0 ? 0 : 90;
@@ -981,7 +1012,7 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
       const motion = pitch - last.pitch;
       const distance = Math.abs(motion);
       const isoSameHarmony = isIso && last.startStep >= harmony.startStep;
-      const allowRepeat = isIso || (role === 'sp1' && !final);
+      const allowRepeat = isIso || context.choraleSong || (role === 'sp1' && !final);
       const legal = isLegalMelodicStepOrLeap(last.pitch, pitch, keyCtx, allowRepeat);
       if (!legal && strict) continue;
       if (!legal) cost += 2000;
@@ -1031,6 +1062,14 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
             }
             cost += isInnerVoice ? 130 : 210;
           }
+        } else if (context.choraleSong) {
+          let heldFrom = step;
+          for (let note = last; note && note.pitch === pitch; note = note.previous) heldFrom = note.startStep;
+          if (step + unit - heldFrom > barSteps) {
+            if (strict) continue;
+            cost += 2000;
+          }
+          cost += isInnerVoice ? 14 : 70; // inner voices keep the common tone; the bass prefers to move
         } else if (last.previous?.pitch === pitch) {
           if (strict) continue;
           cost += 2000; // 3x hammering = RED
@@ -1686,6 +1725,31 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
       onPreview(measure, piece, 'accepted');
     }
   };
+  // Songs: replace weak or unusual chords where a recomposed bar passes the rules at least as well.
+  if (context.songLine && !onlyMeasures) {
+    for (let measure = 1; measure < measures - 1 && Date.now() <= deadlineMs; measure++) {
+      checkCancelled();
+      const current = barHarmonyCost(context, best.plans, measure, best.plans[measure]);
+      const stronger = harmonyOptions[measure]
+        .filter(plan => plan.key !== best.plans[measure].key
+          && context.evaluateHarmony(measure, best.plans[measure - 1], plan, best.plans[measure + 1]).cost < 10000)
+        .map(plan => ({ plan, cost: barHarmonyCost(context, best.plans, measure, plan) }))
+        .filter(item => item.cost < current - 40)
+        .sort((a, b) => a.cost - b.cost)
+        .slice(0, 5);
+      for (const { plan } of stronger) {
+        const before = best;
+        const plans = before.plans.slice();
+        plans[measure] = plan;
+        const harmonies = clipHarmonies(context, plans.flatMap(p => p.harmonies.map(h => ({ ...h }))));
+        for (const updates of recomposeBar(context, before, measure, plan)) {
+          attemptPiece(replaceVoicesInPiece(before.piece, updates, harmonies), plans, measure);
+        }
+        if (best !== before) break;
+      }
+      await nextTick();
+    }
+  }
   for (let pass = 0; pass < passes; pass++) {
     if (pass > 0 && best.validation.redCount === 0 && Date.now() > deadlineMs) break;
     const before = best;
@@ -1780,6 +1844,69 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
     if (best === before) break;
   }
   return best;
+}
+
+/** How well a bar's harmony sits between its neighbours, independent of the voices. */
+function barHarmonyCost(context, plans, measure, plan) {
+  const previous = plans[measure - 1];
+  const next = plans[measure + 1];
+  return harmonyProgressionCost(plan, previous, plans[measure - 2], measure, context)
+    + (next ? scoreMelodyHarmonyProgression(plan.harmonies.at(-1).chord, null, next.harmonies[0].chord, measure + 1, context) : 0);
+}
+
+/**
+ * New accompaniments for a bar over another harmony, the rest of the piece unchanged.
+ * The following bar is written again too, so the voices can lead out of the new chord.
+ * Snapping single notes rarely survives the voice-leading rules; fresh bars often do.
+ */
+function recomposeBar(context, best, measure, plan) {
+  const { companionIds, barSteps, track, melodyId, measures } = context;
+  const start = measure * barSteps;
+  const bars = measure + 1 < measures - 1 ? 2 : 1;
+  const end = start + bars * barSteps;
+  const piece = best.piece;
+  const crosses = companionIds.some(id => piece.voices[id].notes.some(note =>
+    (note.startStep < start && note.startStep + note.durationSteps > start)
+    || (note.startStep < end && note.startStep + note.durationSteps > end)));
+  if (crosses) return [];
+
+  const pitches = Array(5).fill(null);
+  const barOpening = Array(5).fill(null);
+  const lines = companionIds.map(id => {
+    let line = null;
+    for (const note of piece.voices[id].notes) {
+      if (note.startStep >= start) break;
+      line = { pitch: note.pitch, startStep: note.startStep, endStep: note.startStep + note.durationSteps, previous: line,
+        isChordTone: Boolean(piece.harmonyAtStep[note.startStep]?.chord.pcsSet.has(mod12(note.pitch))) };
+    }
+    pitches[id] = line?.pitch ?? null;
+    barOpening[id] = piece.voices[id].atStep[start - barSteps]?.pitch ?? null;
+    return line;
+  });
+  pitches[melodyId] = track.atStep[start - 1]?.pitch ?? null;
+  barOpening[melodyId] = track.atStep[start - barSteps]?.pitch ?? null;
+
+  const plans = best.plans.slice(0, measure);
+  let beam = [{ lines, pitches, plans, cost: 0, ruleCost: 0, guideCost: 0, disbalance: 0, barOpening }];
+  for (let bar = measure; bar < measure + bars; bar++) {
+    const barPlan = bar === measure ? plan : best.plans[bar];
+    const states = beam.slice(0, 24).map(state => ({ ...state, plans: [...state.plans, barPlan],
+      analysis: context.evaluateHarmony(bar, state.plans.at(-1), barPlan, best.plans[bar + 1]) }));
+    beam = searchMeasure(context, bar, barPlan, states, 'strict', 48);
+    if (!beam.length) return [];
+  }
+  return beam.slice(0, 32).map(arrival => {
+    const updates = {};
+    for (const [index, id] of companionIds.entries()) {
+      const fresh = [];
+      for (let line = arrival.lines[index]; line && line.startStep >= start; line = line.previous) {
+        fresh.push({ pitch: line.pitch, startStep: line.startStep, durationSteps: line.endStep - line.startStep });
+      }
+      const notes = piece.voices[id].notes;
+      updates[id] = [...notes.filter(note => note.startStep < start), ...fresh.reverse(), ...notes.filter(note => note.startStep >= end)];
+    }
+    return updates;
+  });
 }
 
 /** A preparation and its resolution, or two voices at a conflict, may need to change together. */
@@ -1888,7 +2015,8 @@ export function createFixedMeasureWorkerContext(init) {
     domains.set(chord.id, init.companionIds.map(id => getPitchesInRangeForPcs(id, chord.pcsSet, ranges)));
     return domains;
   }, new Map());
-  const evaluateHarmony = createMelodyHarmonyEvaluator(track, init.measures, QUARTER, keyCtx, init.bassId, init.meterId, init.timing);
+  const evaluateHarmony = createMelodyHarmonyEvaluator(track, init.measures, QUARTER, keyCtx, init.bassId, init.meterId, init.timing,
+    { anyDeparture: init.freeChordChoice });
   const activeIndexById = Array(5).fill(-1);
   init.activeIds.forEach((id, idx) => { activeIndexById[id] = idx; });
   const ivLookup = getIntervalLookup(keyCtx);
@@ -1932,6 +2060,8 @@ export function createFixedMeasureWorkerContext(init) {
     scalePitches,
     pitchDomains,
     evaluateHarmony,
+    songLine: isSongLine(track.notes, init.barSteps),
+    choraleSong: isChoraleSong(isSongLine(track.notes, init.barSteps), init.companionIds.map(id => init.voiceRoles[id])),
   };
   return { context, planLookupByMeasure, melodyTrackByMeasure: new Map() };
 }

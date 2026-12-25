@@ -16,6 +16,7 @@ import { resolveMeter } from '../theory/meter.js';
 import { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
 import { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } from '../theory/key.js';
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } from './nct.js';
+import { heldPastBar, isChoraleSong, isSongLine, phraseEndNotes } from '../theory/phrase.js';
 
 export const ARTINFUSER_RULES = Object.freeze({
   // RED — Strictly Prohibited (Core Contrapuntal & Harmonic Laws)
@@ -231,6 +232,10 @@ export function validatePiece(piece, {
   const actualStart = piece.pickupSteps ? barSteps-piece.pickupSteps : 0;
   const actualEnd = piece.finalSteps ? totalSteps-barSteps+piece.finalSteps : totalSteps;
   const hasFloridVoice = hasSpeciesFive || fixedMelody != null;
+  // A supplied song (not a whole-note cantus firmus) may hold chords and cadence where it breathes.
+  const songLine = Boolean(fixedMelody && isSongLine(fixedMelody.notes, barSteps));
+  const phraseEndSteps = new Set(songLine ? phraseEndNotes(fixedMelody.notes, barSteps, quarter).map(n => n.startStep) : []);
+  const choraleSong = isChoraleSong(songLine, activeVoiceIds.filter(id => id !== melodyId).map(id => voices[id].role));
   const complete = throughStep === totalSteps;
   const harmonyAtStep = ensurePieceHarmonies(piece);
   const harmonies = piece.harmonies && piece.harmonies.length > 0
@@ -758,7 +763,14 @@ export function validatePiece(piece, {
         const fromPickupBar = Boolean(piece.pickupSteps && prevH.startStep < barSteps);
         const sameRoot = prevH.chord.rootPc === chord.rootPc && prevH.chord.quality === chord.quality;
         const crossesBar = Math.floor(prevH.startStep / barSteps) !== Math.floor(h.startStep / barSteps);
-        if (sameRoot && crossesBar && !fromPickupBar) {
+        if (sameRoot && crossesBar && !fromPickupBar && songLine) {
+          let first = hIdx - 1;
+          while (first > 0 && harmonies[first - 1].chord?.rootPc === chord.rootPc && harmonies[first - 1].chord?.quality === chord.quality) first--;
+          const heldFrom = Math.max(harmonies[first].startStep, piece.pickupSteps ? barSteps : 0);
+          if (Math.floor(h.startStep / barSteps) - Math.floor(heldFrom / barSteps) >= 2) {
+            addV('Y59_HARM_RHYTHM', h.startStep, `Gleiche Harmonie (${chord.label}) über drei Takte gehalten (§59).`, [], 'soft');
+          }
+        } else if (sameRoot && crossesBar && !fromPickupBar) {
           if (prevH.chord.inversion === chord.inversion) {
             addV('Y59_HARM_RHYTHM', h.startStep, `Gleicher Akkord (${chord.label}) über den Taktstrich wiederholt (§59).`, [], fixedMelody ? 'soft' : 'repeat');
           } else if (hIdx >= 2 && harmonies[hIdx - 2]?.chord?.rootPc === chord.rootPc) {
@@ -790,6 +802,7 @@ export function validatePiece(piece, {
           const botSt = voices[botId].atStep[h.startStep];
           const prevBotSt = h.startStep > 0 ? voices[botId].atStep[h.startStep - 1] : null;
           if (
+            !phraseEndSteps.has(h.startStep) &&
             topSt?.isOnset && botSt?.isOnset &&
             mod12(topSt.pitch) === keyCtx.root && mod12(botSt.pitch) === keyCtx.root &&
             (!prevBotSt || mod12(prevBotSt.pitch) === prevH.chord.rootPc)
@@ -827,7 +840,8 @@ export function validatePiece(piece, {
           const isIorV = pc1 === keyCtx.root || pc1 === hFirst.chord.fifthPc;
           const isIII = pc1 === hFirst.chord.thirdPc;
           if (!isIorV && !(first.crossesBarline && isIII)) {
-            if (isIII) {
+            // Chorale parts of a song start as one chord, so one of them carries the third.
+            if (isIII && !choraleSong) {
               addV('G57_ENTRY', first.startStep, `${VOICE_NAMES_DE[vId]}: Beginn mit Terz statt Grundton/Quinte nur im Ausnahmefall (§57A Fn. 38).`, [vId]);
             }
           }
@@ -854,6 +868,8 @@ export function validatePiece(piece, {
     const track = voices[vId];
     const role = track.role;
     const notes = track.notes;
+    // Chorale parts of a song are chord parts: narrow ranges and common tones are good writing there.
+    const homophonic = choraleSong && vId !== melodyId;
     const ncts = nctMap.get(vId);
     const vName = VOICE_NAMES_DE[vId];
     const isCF = role === 'cantus';
@@ -959,7 +975,11 @@ export function validatePiece(piece, {
         } else {
           const tripleRepeat = i > 0 && notes[i - 1].pitch === a.pitch;
           const hardRepeat = numVoices === 2 || tripleRepeat;
-          addV('R31_REPEAT_RED', b.startStep, `${vName} (${role.toUpperCase()}): unmittelbare Tonwiederholung ${pitchName(b.pitch, keyCtx)} (§31).`, [vId], hardRepeat ? 'all' : 'voice');
+          // Chorale setting of a song: a common tone may be held for up to a bar.
+          if (!choraleSong) addV('R31_REPEAT_RED', b.startStep, `${vName} (${role.toUpperCase()}): unmittelbare Tonwiederholung ${pitchName(b.pitch, keyCtx)} (§31).`, [vId], hardRepeat ? 'all' : 'voice');
+          else if (heldPastBar(notes, i, b.pitch, b.startStep + b.durationSteps, barSteps)) {
+            addV('R31_REPEAT_RED', b.startStep, `${vName}: derselbe Ton ${pitchName(b.pitch, keyCtx)} liegt länger als einen Takt (§31).`, [vId], 'voice');
+          }
         }
       }
 
@@ -1008,8 +1028,8 @@ export function validatePiece(piece, {
             const prevDir = Math.sign(notes[i].pitch - notes[i - 1].pitch);
             const currDir = Math.sign(b.pitch - a.pitch);
             const preparedOpposite = prevDir !== 0 && prevDir === -currDir;
-            if (!preparedOpposite) {
-              const isBassVoice = vId === activeVoiceIds[activeVoiceIds.length - 1];
+            const isBassVoice = vId === activeVoiceIds[activeVoiceIds.length - 1];
+            if (!preparedOpposite && !(homophonic && isBassVoice)) {
               const barLeapSub = (iv.genericInterval >= 5 && !isBassVoice) ? 'large' : 'small';
               addV('Y26_BAR_LEAP', b.startStep,
                 `${vName}: unvorbereiteter Sprung über den Taktstrich (${pitchName(a.pitch, keyCtx)}→${pitchName(b.pitch, keyCtx)}, §26).`, [vId], barLeapSub, a.startStep);
@@ -1459,7 +1479,7 @@ export function validatePiece(piece, {
     }
 
     // §32Ca & §32Cb: Many tonic notes in highest or lowest part (excluding last note!)
-    if ((vId === activeVoiceIds[0] || vId === activeVoiceIds[activeVoiceIds.length - 1]) && notes.length > 1) {
+    if ((vId === activeVoiceIds[0] || vId === activeVoiceIds[activeVoiceIds.length - 1]) && notes.length > 1 && !homophonic) {
       const nonFinalLen = notes.length - 1;
       let inTonic6 = false;
       for (let i = 0; i + 6 <= nonFinalLen; i++) {
@@ -1505,7 +1525,7 @@ export function validatePiece(piece, {
         if (p < minP) minP = p;
         else if (p > maxP) maxP = p;
       }
-      if (maxP - minP <= 2 && !(role === 'iso' && (notes[i + 4].endStep - notes[i].startStep) < 2 * barSteps)) {
+      if (!homophonic && maxP - minP <= 2 && !(role === 'iso' && (notes[i + 4].endStep - notes[i].startStep) < 2 * barSteps)) {
         if (!inStag2) {
           addV('R32_MOTIF_RED', notes[i + 4].startStep, `${vName}: Stagnation – 5 aufeinanderfolgende Noten innerhalb einer Sekunde (§32Da).`, [vId], 'stagnation');
           inStag2 = true;
@@ -1526,7 +1546,7 @@ export function validatePiece(piece, {
         if (p < minP) minP = p;
         else if (p > maxP) maxP = p;
       }
-      if (maxP - minP <= 4) {
+      if (!homophonic && maxP - minP <= 4) {
         if (!inStag3) {
           addV('Y32_MELODY', notes[i + stag3Len - 1].startStep, `${vName}: Stagnation – ${stag3Len} Noten innerhalb einer Terz (§32Db).`, [vId], 'stagnation');
           inStag3 = true;
@@ -1547,7 +1567,7 @@ export function validatePiece(piece, {
         if (p < minP) minP = p;
         else if (p > maxP) maxP = p;
       }
-      if (maxP - minP <= 5) {
+      if (!homophonic && maxP - minP <= 5) {
         if (!inStag4) {
           addV('Y32_MELODY', notes[i + stag4Len - 1].startStep, `${vName}: Stagnation – ${stag4Len} Noten innerhalb einer Quarte (§32Dc).`, [vId], 'stagnation');
           inStag4 = true;
@@ -1569,7 +1589,7 @@ export function validatePiece(piece, {
         }
         if (cnt >= 5) { hit5 = true; break; }
       }
-      if (hit5) {
+      if (hit5 && !homophonic) {
         if (!inPitch9) {
           addV('Y32_MELODY', notes[i + 8].startStep, `${vName}: derselbe Ton 5-mal innerhalb von 9 Noten (§32B).`, [vId], 'frequency');
           inPitch9 = true;
@@ -1615,7 +1635,7 @@ export function validatePiece(piece, {
         }
       }
       if (allArticulateSamePitch) {
-        const isoSyllabicRepeat = hasIso && fixedMelody
+        const isoSyllabicRepeat = (hasIso || choraleSong) && fixedMelody
           && harmonyAtStep[s - 1] === harmonyAtStep[s]
           && fixedMelody.atStep[s]?.isOnset
           && fixedMelody.atStep[s - 1]?.pitch === fixedMelody.atStep[s]?.pitch;

@@ -6,7 +6,7 @@ import { defaultKeySigAlter } from '../io/musicxml.js';
 import { assertLocks, intersects, lockWindow } from '../theory/locks.js';
 import { buildKeyContext, spellPitch } from '../theory/key.js';
 import { barStepsFor, timeBounds, shortBars, barLabel } from '../theory/meter.js';
-import { reviseScore, inferHarmonies } from '../theory/checkedScore.js';
+import { reviseScore, inferHarmonies, spliceBars } from '../theory/checkedScore.js';
 import { formatSpelling, getLang, t } from './i18n.js';
 import {
   clearDraftRange, EDITOR_DURATIONS, EDITOR_QUARTER, editTie, endStep, extractDraftRange,
@@ -60,7 +60,7 @@ export function applyEditorDrafts(result, drafts, bpm) {
   }));
   const bar = barStepsFor(piece.meter,quarter);
   for (let m=piece.measures;m<measures && harmonies.length;m++) {
-    harmonies.push({chord:harmonies.at(-1).chord,source:'estimated',startStep:m*bar,endStep:(m+1)*bar});
+    harmonies.push({chord:harmonies.at(-1).chord,source:'sketch',startStep:m*bar,endStep:(m+1)*bar});
   }
   return reviseScore({...extrasMetadata(result),piece}, {
     voices,measures,harmonies,stepsPerQuarter:quarter,...shortBars(piece,scale),
@@ -115,8 +115,7 @@ export function initResultEditor({
   const supportsDot = name => name === 'half' || name === 'quarter';
   const duration = () => EDITOR_DURATIONS[value] * (dotted ? 1.5 : 1);
 
-  function getPieceDraft(id = activeVoiceId) {
-    const res = getResult();
+  function getPieceDraft(id = activeVoiceId, res = getResult()) {
     if (!res?.piece || id == null) return null;
     const piece = res.piece;
     const tr = piece.voices[id];
@@ -201,6 +200,52 @@ export function initResultEditor({
       lockWindow(draft,voice,Math.max(start,bounds.start),Math.min(end,bounds.end)));
   }
 
+  // Keep the state before an edit for undo.
+  function remember(data) {
+    past.push({ data, voiceId: activeVoiceId, step, selStart, selEnd, selAnchor, picks });
+    if (past.length > 80) past.shift();
+    future.length = 0;
+  }
+
+  // The cursor may move on into the "+" bar behind the last one. The unused rest
+  // of a short final bar is skipped.
+  function clampStep(draft, at, backwards = false) {
+    const {bar,start,end} = timeBounds(draft);
+    const next = draft.measures*bar;
+    if (at >= end && at < next) return backwards ? end-1 : next;
+    return Math.max(start, Math.min(next+bar-1, at));
+  }
+
+  // Bars are added or removed in every voice at once.
+  function spliceMeasures(at, removed, inserted, nextStep) {
+    const cur = getResult();
+    const next = spliceBars(cur, at, removed, inserted, getBpm());
+    remember(cur);
+    clearRange();
+    keyboardPosition = null;
+    errorMsg = '';
+    step = clampStep(getPieceDraft(activeVoiceId, next), nextStep);
+    onApplyResult(next);
+    paint();
+  }
+
+  function insertBar() {
+    const draft = getPieceDraft();
+    const bar = barStepsFor(draft.meter, EDITOR_QUARTER);
+    // Nothing goes in front of a pickup: there the new bar becomes the first full one.
+    const at = Math.max(draft.pickupSteps ? 1 : 0, Math.min(Math.floor(step/bar), draft.measures));
+    spliceMeasures(at, 0, 1, at*bar);
+  }
+
+  function deleteBars() {
+    const draft = getPieceDraft();
+    const bar = barStepsFor(draft.meter, EDITOR_QUARTER);
+    const first = Math.floor((hasRange() ? selStart : step)/bar);
+    if (first >= draft.measures) return;
+    const last = Math.min(draft.measures-1, hasRange() ? Math.floor((selEnd-1)/bar) : first);
+    spliceMeasures(first, last-first+1, 0, first*bar);
+  }
+
   lockButton.onclick=()=>act(()=>{
     const cur=getResult(), spans=selectionLocks();
     if (!cur || !spans.length || isPlaying()) return;
@@ -208,9 +253,7 @@ export function initResultEditor({
     const next=reviseScore(cur,{},getBpm());
     next.locks=unlocked.length ? [...cur.locks,...unlocked]
       : cur.locks.filter(lock=>!spans.some(span=>intersects(lock,span)));
-    past.push({data:cur,voiceId:activeVoiceId,step,selStart,selEnd,selAnchor,picks});
-    if (past.length>80) past.shift();
-    future.length=0;
+    remember(cur);
     errorMsg='';
     onApplyResult(next);
     paint();
@@ -332,18 +375,16 @@ export function initResultEditor({
     paint();
   }
 
-  function commitNotes(nextDraft, nextStep = step, keepRange = false) {
+  // `base` differs from the current result when a bar was appended for this edit.
+  function commitNotes(nextDraft, nextStep = step, keepRange = false, base = getResult()) {
     const curResult = getResult();
     if (!curResult) return;
     const drafts = nextDraft instanceof Map ? nextDraft : new Map([[activeVoiceId,nextDraft]]);
-    nextDraft = drafts.get(activeVoiceId);
-    const nextData = applyEditorDrafts(curResult,drafts,getBpm());
-    assertLocks(curResult.piece,nextData.piece,curResult.locks);
-    past.push({ data: curResult, voiceId: activeVoiceId, step, selStart, selEnd, selAnchor, picks });
-    if (past.length > 80) past.shift();
-    future.length = 0;
+    const nextData = applyEditorDrafts(base,drafts,getBpm());
+    assertLocks(base.piece,nextData.piece,base.locks);
+    remember(curResult);
     if (!keepRange) clearRange();
-    step = Math.max(timeBounds(nextDraft).start, Math.min(timeBounds(nextDraft).end - 1,nextStep));
+    step = clampStep(getPieceDraft(activeVoiceId, nextData), nextStep);
     keyboardPosition = null;
     errorMsg = '';
     onApplyResult(nextData);
@@ -396,14 +437,20 @@ export function initResultEditor({
   }
 
   function writePitch(pitchObj, advancing = true) {
-    const draft = getPieceDraft();
+    let draft = getPieceDraft();
     if (!draft) return;
     const note = mode === 'select' ? noteAtStep(draft.notes,step) : null;
     const at = note?.startStep ?? step;
     const len = note?.durationSteps ?? duration();
+    // Writing into the "+" bar appends it first.
+    let base = getResult();
+    if (at >= timeBounds(draft).end) {
+      base = spliceBars(base, base.piece.measures, 0, 1, getBpm());
+      draft = getPieceDraft(activeVoiceId, base);
+    }
     const next = overwriteEvent(draft,at,len,pitchObj);
     inputAlter = null;
-    commitNotes(next,advancing ? at+len : at);
+    commitNotes(next,advancing ? at+len : at, false, base);
   }
 
   function setValue(next, useDot = false) {
@@ -586,9 +633,17 @@ export function initResultEditor({
       act(() => {
         const sameVoice = activeVoiceId === hit.voiceId;
         activeVoiceId = hit.voiceId;
-        const draft = getPieceDraft();
         const additive = event.ctrlKey || event.metaKey;
-        if (mode === 'write' && !additive && !event.shiftKey) {
+        const writing = mode === 'write' && !additive && !event.shiftKey;
+        // Clicking into the "+" bar adds it; in write mode the note below does.
+        if (hit.measure >= res.piece.measures && !writing) {
+          spliceMeasures(res.piece.measures, 0, 1, base);
+          setRange(base, base+bar);
+          openDrawerFor(hit.voiceId, base);
+          return;
+        }
+        const draft = getPieceDraft();
+        if (writing) {
           clearRange();
           openDrawerFor(hit.voiceId,base+hit.editorOffset);
           const accidental = inputAlter ?? defaultKeySigAlter((hit.position%7+7)%7,draft.keyCtx.fifths);
@@ -676,10 +731,12 @@ export function initResultEditor({
         act(() => transposeRangeOrNote(key === 'arrowup' ? 12 : -12));
         return;
       }
+      if (key === 'b') { event.preventDefault(); act(insertBar); return; }
+      if (key === 'delete' || key === 'backspace') { event.preventDefault(); act(deleteBars); return; }
       if (key === 'arrowleft' || key === 'arrowright') {
         event.preventDefault();
         clearRange();
-        step = Math.max(timeBounds(draft).start, Math.min(timeBounds(draft).end - 1, step + (key === 'arrowleft' ? -bar : bar)));
+        step = clampStep(draft, step + (key === 'arrowleft' ? -bar : bar), key === 'arrowleft');
         syncToolsFromSelection();
         paint();
         return;
@@ -694,6 +751,7 @@ export function initResultEditor({
     }
 
     if (key === ' ') { event.preventDefault(); onTogglePlay?.(); return; }
+    if (key === 'insert' && !event.altKey) { event.preventDefault(); act(insertBar); return; }
     if (key === 'n' && !event.altKey) {
       event.preventDefault();
       setMode(mode === 'write' ? 'select' : 'write');
@@ -747,7 +805,7 @@ export function initResultEditor({
           if (item) choose([item]);
         } else {
           clearRange();
-          step = Math.max(timeBounds(draft).start, Math.min(timeBounds(draft).end - 1, step + delta));
+          step = clampStep(draft, step + delta, delta < 0);
           syncToolsFromSelection();
           paint();
         }
@@ -813,9 +871,7 @@ export function initResultEditor({
       assertLocks(getResult().piece,nextData.piece,getResult().locks);
       errorMsg='';
       if (activeVoiceId==null) openDrawerFor(getResult().piece.activeVoiceIds[0],0);
-      past.push({data:getResult(), voiceId:activeVoiceId, step, selStart, selEnd, selAnchor});
-      if (past.length>80) past.shift();
-      future.length=0;
+      remember(getResult());
       const origin = p => timeBounds(p).start * EDITOR_QUARTER / (p.stepsPerQuarter ?? 1);
       const offset = Math.max(0,step - origin(getResult().piece));
       step = origin(nextData.piece) + offset;
@@ -825,6 +881,16 @@ export function initResultEditor({
       paint();
     },
     close: closeDrawer,
+    addBar() {
+      const piece = getResult()?.piece;
+      if (!piece || isPlaying()) return;
+      act(() => {
+        activeVoiceId ??= piece.activeVoiceIds[0];
+        const at = piece.measures*barStepsFor(piece.meter, EDITOR_QUARTER);
+        spliceMeasures(piece.measures, 0, 1, at);
+        openDrawerFor(activeVoiceId, at);
+      });
+    },
     clearHistory() { past.length = 0; future.length = 0; },
     isOpen() { return drawer.classList.contains('open'); },
   };

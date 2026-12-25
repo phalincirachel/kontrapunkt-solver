@@ -1,6 +1,6 @@
 import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
 import { mod12 } from '../theory/key.js';
-import { phraseCadenceCost, phraseEndNotes } from '../theory/phrase.js';
+import { phraseCadenceCost, phraseEndNotes, songChordColorCost, stressedToneCost } from '../theory/phrase.js';
 import { classifyAllVoiceNotes, isChordToneAtStep } from '../validator/nct.js';
 
 /** Index the supplied line once, then classify it in the harmony window used by the search. */
@@ -88,7 +88,7 @@ export function createMelodyHarmonyEvaluator(track, measures, quarter, keyCtx, b
   };
 }
 
-export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, harmonicRhythm, broad, meter = '4/4', timing = null) {
+export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, harmonicRhythm, broad, meter = '4/4', timing = null, { tieOffsets = null, plainSong = false } = {}) {
   const qPerBar = quartersPerMeasure(meter);
   const barSteps = barStepsFor(meter, quarter);
   const pickupSteps = timing?.pickupSteps || 0;
@@ -150,6 +150,10 @@ export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, 
           }
         }
       }
+      if (plainSong) {
+        for (const harmony of harmonies) cadenceCost += stressedToneCost(harmony, track.atStep, barSteps, quarter);
+        if (isLast && harmonies.length > 1) cadenceCost += songChordColorCost(harmonies[0].chord, true, numVoices, true);
+      }
       return {
         key: harmonies.map(harmony => `${harmony.startStep - rawStart}:${harmony.chord.id}`).join('+'),
         harmonies,
@@ -202,7 +206,7 @@ export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, 
     const splitOffsets = qPerBar === 3
       ? [2 * quarter, quarter]
       : (enforcePenultCadence ? [2 * quarter, 3 * quarter] : [2 * quarter]);
-    for (const offset of splitOffsets) {
+    for (const offset of new Set([...splitOffsets, ...(tieOffsets?.[measure] ?? [])])) {
       const split = startStep + offset;
       const ranked = (domain, start, end) => [...domain].sort((a, b) => affinity(a, start, end) - affinity(b, start, end));
       const firstPool = enforceOpeningTonic && !broad ? openingTonicChords : chords;

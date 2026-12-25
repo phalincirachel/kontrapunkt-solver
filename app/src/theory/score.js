@@ -169,7 +169,7 @@ export function replaceVoicesInPiece(piece, updatedNotesByVoice, harmonies = nul
  * @param {Array}  params.harmonies - Array of HarmonySpan { startStep, endStep, chord } on the same grid as notes
  * @param {number} params.stepsPerQuarter - 1 for the quarter grid, 2 for the eighth grid
  */
-export function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm, meter = '4/4', vocalRanges = null }) {
+export function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm, foundation = false, meter = '4/4', vocalRanges = null }) {
   const meterId = resolveMeter(meter).id;
   const totalSteps = measures * quartersPerMeasure(meterId) * stepsPerQuarter;
   const voiceTracks = {};
@@ -203,6 +203,8 @@ export function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, 
     ...(stepsPerQuarter !== 1 ? { stepsPerQuarter } : {}),
     ...(meterId !== '4/4' ? { meter: meterId } : {}),
     ...(harmonicRhythm ? { harmonicRhythm } : {}),
+    // The groundwork of a florid setting (species 5) already keeps to the rules of the finished one.
+    ...(foundation ? { foundation } : {}),
     ...(vocalRanges && vocalRanges !== VOCAL_RANGES ? { vocalRanges } : {}),
     keyCtx,
     voices: voiceTracks,

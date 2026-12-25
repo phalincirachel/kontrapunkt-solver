@@ -14,9 +14,10 @@ import { analyzeInterval, mod12 } from '../theory/key.js';
 import { isChordToneAtStep } from '../validator/nct.js';
 import { overlapCost, lowerIntervalMaskingCost } from './texture.js';
 import { pitchRegisterCost } from './entryPlan.js';
-import { isChoraleSong, isSongLine, phraseCadenceCost, phraseEndNotes, songChordColorCost, upbeatChordCost } from '../theory/phrase.js';
+import { isChoraleSong, isPlainSong, isSongLine, notesHeldOverBars, phraseCadenceCost, phraseEndNotes, songChordColorCost, stressedToneCost, upbeatChordCost } from '../theory/phrase.js';
 
 export const GREEN_COST_WEIGHT = 14;
+const PLAIN_SONG_HARMONY_WEIGHT = 3;
 
 function diminishingIdiomReward(count) {
   const curve = [0, 14, 22, 25];
@@ -55,7 +56,10 @@ export function computeMusicalityPenalty(piece, validation) {
   const hasFixedMelody = activeVoiceIds.some(id => voices[id].role === 'melody');
   const songMelody = voices[activeVoiceIds.find(id => voices[id].role === 'melody')];
   const songLine = Boolean(songMelody && isSongLine(songMelody.notes, barSteps));
-  const choraleSong = isChoraleSong(songLine, activeVoiceIds.map(id => voices[id].role).filter(role => role !== 'melody'));
+  const companionRoles = activeVoiceIds.map(id => voices[id].role).filter(role => role !== 'melody');
+  const choraleSong = !piece.foundation && isChoraleSong(songLine, companionRoles);
+  const plainSong = isPlainSong(songLine, companionRoles);
+  const heldBars = choraleSong ? notesHeldOverBars(songMelody.notes, measures, barSteps) : [];
   const plainSetting = !activeVoiceIds.some(id => ['sp1', 'sp3', 'sp4', 'sp5'].includes(voices[id].role));
   const isModalB7 = keyCtx.isAncient && (keyCtx.mode === 'dorian' || keyCtx.mode === 'mixolydian' || keyCtx.mode === 'aeolian');
   const isPhrygian = keyCtx.mode === 'phrygian';
@@ -93,7 +97,10 @@ export function computeMusicalityPenalty(piece, validation) {
       }
     }
     if (hasFixedMelody && !isLast) {
-      if (ch.rootDeg === 0 || ch.rootDeg === 3 || ch.rootDeg === 4) {
+      const sameRoot = i > 0 && harmonies[i - 1].chord?.rootPc === ch.rootPc;
+      if (plainSong && sameRoot) {
+        // Another position of the same chord is no second chord.
+      } else if (ch.rootDeg === 0 || ch.rootDeg === 3 || ch.rootDeg === 4) {
         pen += ch.inversion === 0 ? -30 : -4;
       } else if (ch.rootDeg === 5 || (ch.rootDeg === 1 && ch.inversion === 1)) {
         pen -= 8;
@@ -111,6 +118,10 @@ export function computeMusicalityPenalty(piece, validation) {
         const melId = activeVoiceIds.find(id => voices[id].role === 'melody');
         const melAtSplit = melId != null ? voices[melId].atStep[harmonies[i].startStep] : null;
         if (melAtSplit && !melAtSplit.isOnset) pen += 180;
+        // Nor should a bar be divided just to collect good chords. Chords tied over a barline are exempt.
+        const bar = Math.floor(harmonies[i].startStep / barSteps) * barSteps;
+        const carried = harmonies[i].endStep > bar + barSteps || harmonies[i - 1]?.startStep < bar;
+        if (plainSong && !carried) pen += qPerBar === 3 ? 60 : 30;
       }
     }
     if (songLine && !isLast) pen += songChordColorCost(ch, isPenult, activeVoiceIds.length, plainSetting);
@@ -165,7 +176,8 @@ export function computeMusicalityPenalty(piece, validation) {
       }
     }
   }
-  if (songLine && hasTruePickup && harmonies[0]?.chord) pen += upbeatChordCost(harmonies[0].chord);
+  const firstOnset = songLine ? songMelody.notes[0].startStep : 0;
+  if (songLine && (hasTruePickup || (firstOnset > 0 && firstOnset < barSteps)) && harmonies[0]?.chord) pen += upbeatChordCost(harmonies[0].chord);
   // A song breathes on a cadence: the chord under each phrase ending (before the final cadence)
   if (songLine) {
     const cadenceStart = harmonies.at(-2)?.startStep ?? 0;
@@ -173,6 +185,11 @@ export function computeMusicalityPenalty(piece, validation) {
       const h = harmonies.find(item => note.startStep >= item.startStep && note.startStep < item.endStep);
       if (h?.chord && h.startStep < cadenceStart) pen += phraseCadenceCost(h.chord, keyCtx);
     }
+  }
+  // In a plain setting the chords are the music; small hints on single notes must not outweigh them.
+  if (plainSong) {
+    for (const harmony of harmonies) if (harmony.chord) pen += stressedToneCost(harmony, songMelody.atStep, barSteps, quarter);
+    pen *= PLAIN_SONG_HARMONY_WEIGHT;
   }
   // Bass 1st-inversion corridor (ideal ~18-48% for CF; grounded <=35% for chorale/fixed melodies)
   if (measures >= 6 && interiorHarmonyCount >= 4) {
@@ -580,6 +597,19 @@ export function computeMusicalityPenalty(piece, validation) {
       for (const c of pCounts.values()) {
         const excess = c - Math.max(3, Math.floor(pitches.length * 0.2));
         if (excess > 0) pen += excess * 26;
+      }
+    }
+
+    // Chord parts strike a tone again only with the song; otherwise the common tone lies.
+    if (choraleSong) {
+      // Under a tied note of the song the whole chord lies over the barline.
+      for (const [m, held] of heldBars.entries()) {
+        const barline = m * barSteps;
+        if (held && track.atStep[barline]?.isOnset && piece.harmonyAtStep[barline]?.startStep < barline) pen += vId === botId ? 120 : 60;
+      }
+      for (let i = 1; i < notes.length; i++) {
+        if (notes[i].pitch === notes[i - 1].pitch && notes[i].startStep % barSteps !== 0
+          && !songMelody.atStep[notes[i].startStep]?.isOnset) pen += 40;
       }
     }
 

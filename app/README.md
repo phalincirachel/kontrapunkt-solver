@@ -72,6 +72,7 @@ node tests/test-repair.mjs # Kurzer Test der Fixierungen, Regelprofile und Disso
 npm run test:presets # Alle Cantus-Vorlagen mit allen Besetzungen für Spezies 1–4
 npm run test:sp5     # Spezies 5 in verschiedenen Lagen und Modi
 npm run test:melody  # Floride Vorgaben in sieben Modi und wechselnder Besetzung
+npm run test:songs   # Alle Liedvorlagen als Choral, mit musikalischen Kennzahlen (test:songs -- tenor,duo standard für andere Besetzungen)
 npm run compare -- smoke 2 fixed # zwei kurze Paare mit simulierter Solver-Uhr
 npm run benchmark   # 110-Läufe-Benchmark über 15 Cantus Firmi (Dur, Melodisch Moll, Kirchentonarten)
 npm run bundle      # Aktualisiert standalone.html aus index.html + src/

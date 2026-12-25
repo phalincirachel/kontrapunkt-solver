@@ -8,12 +8,38 @@ export function isSongLine(notes, barSteps) {
   return notes.some(note => note.durationSteps !== barSteps);
 }
 
+/** All companions go along with the song, as chord parts in species 2 or in its own rhythm. */
+export function isPlainSong(songLine, companionRoles) {
+  return songLine && companionRoles.every(role => role === 'sp2' || role === 'iso');
+}
+
 /**
- * Homophonic song setting: at least two companions, all in species 2. Such voices may hold a
- * common tone for up to a bar, as Renaissance homophony does.
+ * Homophonic song setting: a plain song with at least two companions. Such chord parts keep common
+ * tones and the bass moves from root to root, as Renaissance homophony does.
  */
 export function isChoraleSong(songLine, companionRoles) {
-  return songLine && companionRoles.length >= 2 && companionRoles.every(role => role === 'sp2');
+  return isPlainSong(songLine, companionRoles) && companionRoles.length >= 2;
+}
+
+/**
+ * A song written with ties over the barline (Isaac's "Innsbruck" in 3/4) moves against its bars:
+ * the harmony belongs to the tone, not to the barline. Lists for every bar the melody note that
+ * sounds on into it, or null. Notes longer than a bar are pedal tones and follow the bars; the
+ * last bar belongs to the final chord.
+ */
+export function notesHeldOverBars(notes, measures, barSteps) {
+  const held = Array(measures).fill(null);
+  for (const note of notes) {
+    const next = Math.floor(note.startStep / barSteps) + 1;
+    const barline = next * barSteps;
+    if (next < measures - 1 && note.startStep + note.durationSteps > barline && note.durationSteps <= barSteps) held[next] = note;
+  }
+  return held;
+}
+
+/** Companions that go along with such ties. Species 1, 4 and 5 have a rhythm of their own against the bar. */
+export function followsHeldNotes(songLine, companionRoles) {
+  return songLine && companionRoles.every(role => role === 'sp2' || role === 'sp3' || role === 'iso');
 }
 
 /** Whether `pitch` following `notes[0..index]` would hold one tone for longer than a bar. */
@@ -57,7 +83,11 @@ export function phraseCadenceCost(chord, keyCtx) {
  * reads as a tonic with an added sixth, and a sixth-chord dominant gives a weak close.
  */
 export function songChordColorCost(chord, isPenult, numVoices, plainSetting) {
-  if (isPenult) return numVoices >= 3 && chord.rootDeg === 4 && chord.inversion === 0 ? -30 : 0;
+  if (isPenult) {
+    if (numVoices < 3) return 0;
+    if (chord.rootDeg === 4 && chord.inversion === 0) return -30;
+    return plainSetting && (chord.inversion !== 0 || chord.quality === 'dim') ? 50 : 0;
+  }
   // Diminished triads and the minor mediant are the least settled chords of a plain song. Florid
   // settings need them more often to prepare and resolve dissonances.
   if (plainSetting && chord.quality === 'dim') return 100;
@@ -66,6 +96,20 @@ export function songChordColorCost(chord, isPenult, numVoices, plainSetting) {
   if (chord.rootDeg === 5) return 60;
   // Sixth chords serve the bass line; they should not replace the plain triad by default.
   return chord.rootDeg === 0 || chord.rootDeg === 3 || chord.rootDeg === 4 ? 26 : 0;
+}
+
+/**
+ * In a plain setting the tones of the song that are struck on a strong beat, or together with a new
+ * chord, belong to that chord. Suspensions are tied over and therefore never struck there.
+ */
+export function stressedToneCost({ chord, startStep, endStep }, melodyAtStep, barSteps, quarter) {
+  const strong = barSteps === 4 * quarter ? 2 * quarter : barSteps;
+  let cost = 0;
+  for (let step = startStep; step < endStep; step++) {
+    const tone = melodyAtStep[step];
+    if (tone?.isOnset && (step === startStep || step % strong === 0) && !chord.pcsSet.has(tone.pitch % 12)) cost += 110;
+  }
+  return cost;
 }
 
 /** An upbeat belongs to the tonic; the root-position dominant is the other usual choice. */

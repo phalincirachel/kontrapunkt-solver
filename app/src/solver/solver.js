@@ -20,6 +20,7 @@ import { validatePiece } from '../validator/validator.js';
 import { canDelaySp3Opening, computeEntrySteps, getPitchesInRangeWithFallback, openingHighNoteCost } from './entryPlan.js';
 import { solveStructuralSkeletons } from './skeleton.js';
 import { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } from './figures.js';
+import { normalizeProfile } from '../validator/ruleProfile.js';
 import { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { lowerIntervalMaskingCost } from './texture.js';
 import { solveSpeciesFive } from './speciesFive.js';
@@ -102,11 +103,12 @@ function makeFeedbackPenalty({ piece, validation }, allowYellowFeedback = true) 
 export async function solveCounterpoint(options, plannedEntries = null) {
   if (plannedEntries) return solveBase(options,plannedEntries);
   const started=Date.now();
-  const custom=options.ruleProfile && Object.keys(options.ruleProfile).length;
+  const profile=options.ruleProfile ? normalizeProfile(options.ruleProfile) : {};
+  const custom=Object.keys(profile).length>0;
   const input={...options,onProgress:info=>{if(info.phase!=='done') options.onProgress?.(info);}};
   const result=custom ? await searchWithProfile(input, solveBase) : await solveBase(input);
   const polished=await repairScore(result.piece,{
-    reference:result.reference??result.validation,profile:custom?options.ruleProfile:null,
+    reference:result.reference??result.validation,profile:custom?profile:null,
     manual:false,budget:({fast:110,standard:210,thorough:310,deep:460})[options.effort]??120,
     shouldCancel:options.shouldCancel, onPreview:options.onPreview,
   });
@@ -140,6 +142,7 @@ async function solveBase({
   shouldCancel = null,
   onCandidate = null,
   workerPool = null,
+  foundation = false,
 }, plannedEntries = null) {
   const startTimeMs = Date.now();
   const report = (phase, percent, message) => {
@@ -178,7 +181,7 @@ async function solveBase({
     }
     const options = { fixedMelody, voiceRoles: { ...voiceRoles, [cantusVoiceId]: 'melody' }, harmonicRhythm,
       meter: fixedMelody.meter || meterId, vocalRanges: ranges, mode, tonic, musicaFicta,
-      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool };
+      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool, foundation };
     return activeVoiceIds.some(id => voiceRoles[id] === 'sp5')
       ? solveSpeciesFive(options, solveCounterpoint) : solveFixedMelody({ ...options, melodyId: cantusVoiceId });
   }

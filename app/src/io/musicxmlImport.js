@@ -9,6 +9,7 @@ import { buildKeyContext, detectKeyFromMelody, mod12, spellPitch } from '../theo
 import { buildPiece } from '../theory/score.js';
 import { checkedResult, inferHarmonies } from '../theory/checkedScore.js';
 import { changeHarmony, XML_KINDS, makeChord } from '../theory/harmonyEdit.js';
+import { notesHeldOverBars } from '../theory/phrase.js';
 
 const PC_MAP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const LETTERS = 'CDEFGAB';
@@ -713,6 +714,7 @@ export function assembleImport({rawStreams, meterId, maxBarCount, barLengths, ke
     const name = tr.rawPartName;
     if (/\b(melodie|melody|solo)\b/i.test(name)) return 'melody';
     if (/\b(cantus|c\.?\s*f)\b/i.test(name)) return 'cantus';
+    if (/\biso\b/i.test(name)) return 'iso';
     const sp = /\b(?:sp|species|spezies)\s*([1-5])\b/i.exec(name);
     return sp ? 'sp'+sp[1] : null;
   });
@@ -732,7 +734,7 @@ export function assembleImport({rawStreams, meterId, maxBarCount, barLengths, ke
   quantizedBySlot.forEach((tr, idx) => {
     const isCf = idx === cantusIdx;
     const role = isCf ? (explicitRoles[idx] || (whole(tr) ? 'cantus' : 'melody'))
-      : explicitRoles[idx]?.startsWith('sp') ? explicitRoles[idx]
+      : /^(sp|iso)/.test(explicitRoles[idx] ?? '') ? explicitRoles[idx]
       : detectVoiceRole({ notes: tr.qNotes },barSteps,maxBarCount,false,anyMoving);
     voices[tr.voiceId] = { role, notes: tr.qNotes };
   });
@@ -751,14 +753,21 @@ export function assembleImport({rawStreams, meterId, maxBarCount, barLengths, ke
     const chord = makeChord(keyCtx,rootDeg>=0 ? degree : (degree-keyCtx.tonicLetterIdx+7)%7,c.quality,c.inversion,c.rootPc);
     if (step < end) byTime.set(step,chord);
   }
+  // A chord that begins with a tied note of the song lies over the barline with it.
+  const song = voices[refTr.voiceId].role === 'melody' ? refTr.qNotes : [];
+  const held = notesHeldOverBars(song,maxBarCount,barSteps);
   const spans = [];
   for (let m=0;m<maxBarCount;m++) {
     const lo = Math.max(start,m*barSteps), hi = Math.min(end,(m+1)*barSteps);
     const times = [lo,...[...byTime.keys()].filter(s=>s>lo&&s<hi).sort((a,b)=>a-b)];
-    for (const [i,t] of times.entries()) spans.push({startStep:t,endStep:times[i+1]??hi,
-      source:byTime.has(t)?'file':'estimated',chord:byTime.get(t)});
+    for (const [i,t] of times.entries()) {
+      const endStep = times[i+1]??hi;
+      if (held[m] && t===lo && !byTime.has(t) && spans.at(-1)?.source==='file') spans.at(-1).endStep = endStep;
+      else spans.push({startStep:t,endStep,source:byTime.has(t)?'file':'estimated',chord:byTime.get(t)});
+    }
   }
-  const {piece,validation} = inferPieceHarmonies({...initialPiece,harmonies:spans});
+  const halfBars = song.length && [...byTime.keys()].some(step=>step!==start && step%barSteps);
+  const {piece,validation} = inferPieceHarmonies({...initialPiece,harmonies:spans,...(halfBars ? {harmonicRhythm:'half-bars'} : {})});
   const toEditorDraft = (tr) => {
     const scale = 2 / grid;
     const notes = tr.qNotes.map(n => ({

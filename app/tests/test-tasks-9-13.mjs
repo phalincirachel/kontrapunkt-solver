@@ -226,8 +226,8 @@ function makeMxlBuffer(entries) {
 
 // 6. Task 12: MusicXML & MXL import pipeline
 {
-  // A. Real counterpoint_piano(38).musicxml
-  const pianoXml = fs.readFileSync(path.join(appRoot, 'counterpoint_piano(38).musicxml'), 'utf8');
+  // A. A real piano export
+  const pianoXml = fs.readFileSync(path.join(appRoot, 'tests/fixtures/piano-38.musicxml'), 'utf8');
   const impPiano = await importMusicXML(pianoXml, 'counterpoint_piano(38).musicxml');
   assert.equal(impPiano.kind, 'polyphony');
   assert.equal(impPiano.data.piece.activeVoiceIds.length, 4);

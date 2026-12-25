@@ -9,6 +9,7 @@
     "test:presets": "node tests/preset-matrix.mjs",
     "test:sp5": "node tests/species-five-matrix.mjs",
     "test:melody": "node tests/fixed-melody-matrix.mjs",
+    "test:songs": "node tests/song-matrix.mjs",
     "quality": "node tests/quality-loop.mjs",
     "loop": "node tests/smart-loop.mjs",
     "compare": "node tests/short-comparison.mjs",

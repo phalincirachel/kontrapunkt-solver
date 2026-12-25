@@ -1,17 +1,3 @@
-import './test-theory.mjs';
-import './test-checker.mjs';
-import './test-repair.mjs';
-import './test-recompose.mjs';
-import './test-compose-below.mjs';
-import './test-compose-around.mjs';
-import './test-validator.mjs';
-import './test-fixed-melody.mjs';
-import './test-melody-draft.mjs';
-import './test-tasks-1-5.mjs';
-import './test-tasks-6-8.mjs';
-import './test-tasks-9-13.mjs';
-import './test-improvements.mjs';
-import './test-pickup-iso-2v.mjs';
 import assert from 'node:assert/strict';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { solveSpeciesFive } from '../src/solver/speciesFive.js';
@@ -19,6 +5,25 @@ import { canDelaySp3Opening, computeEntrySteps } from '../src/solver/entryPlan.j
 import { generateVoiceMeasureFigures } from '../src/solver/figures.js';
 import { PRESET_CANTUS_FIRMI } from '../src/io/parsers.js';
 import { buildKeyContext, mod12 } from '../src/theory/key.js';
+
+// One file after the other: static imports would interleave the tests, and their time budgets with them.
+for (const file of [
+  'test-theory.mjs',
+  'test-checker.mjs',
+  'test-repair.mjs',
+  'test-recompose.mjs',
+  'test-compose-below.mjs',
+  'test-compose-around.mjs',
+  'test-validator.mjs',
+  'test-fixed-melody.mjs',
+  'test-songs.mjs',
+  'test-melody-draft.mjs',
+  'test-tasks-1-5.mjs',
+  'test-tasks-6-8.mjs',
+  'test-tasks-9-13.mjs',
+  'test-improvements.mjs',
+  'test-pickup-iso-2v.mjs',
+]) await import(`./${file}`);
 
 // Both §18 openings must reach the same next downbeat, with no collision
 // when another moving voice already has the late entry.

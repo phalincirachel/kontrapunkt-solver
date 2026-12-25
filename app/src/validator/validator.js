@@ -16,7 +16,7 @@ import { resolveMeter } from '../theory/meter.js';
 import { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
 import { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } from '../theory/key.js';
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } from './nct.js';
-import { heldPastBar, isChoraleSong, isSongLine, phraseEndNotes } from '../theory/phrase.js';
+import { heldPastBar, isChoraleSong, isSongLine, notesHeldOverBars, phraseEndNotes } from '../theory/phrase.js';
 import { createDissonanceJudge } from '../theory/dissonance.js';
 
 // Rules that already report a vertical clash; Y61 stays silent on the same step.
@@ -270,7 +270,10 @@ export function validatePiece(piece, {
   // A supplied song (not a whole-note cantus firmus) may hold chords and cadence where it breathes.
   const songLine = Boolean(fixedMelody && isSongLine(fixedMelody.notes, barSteps));
   const phraseEndSteps = new Set(songLine ? phraseEndNotes(fixedMelody.notes, barSteps, quarter).map(n => n.startStep) : []);
-  const choraleSong = isChoraleSong(songLine, activeVoiceIds.filter(id => id !== melodyId).map(id => voices[id].role));
+  const choraleSong = !piece.foundation && isChoraleSong(songLine, activeVoiceIds.filter(id => id !== melodyId).map(id => voices[id].role));
+  // Under a melody note tied over the barline a chord may begin with that note and last as long.
+  const heldBars = songLine ? notesHeldOverBars(fixedMelody.notes, measures, barSteps) : [];
+  const tieSteps = new Set(heldBars.flatMap(note => note ? [note.startStep, note.endStep] : []));
   const complete = throughStep === totalSteps;
   const harmonyAtStep = ensurePieceHarmonies(piece);
   const harmonies = piece.harmonies && piece.harmonies.length > 0
@@ -301,6 +304,11 @@ export function validatePiece(piece, {
   // 1. RHYTHM, ENTRY RESTS, LAST MEASURE & VOCAL RANGES (§11, §17–§20)
   // =========================================================================
   const nonWholeEntries = [];
+  // Chord parts of a chorale setting may hold a common tone instead of repeating it, over a barline
+  // together with a tied note of the song (§31).
+  const holdsInChorale = (note, unit) => choraleSong && note.startStep % unit === 0
+    && note.durationSteps % unit === 0 && note.durationSteps <= barSteps
+    && (!note.crossesBarline || Boolean(heldBars[Math.floor((note.endStep - 1) / barSteps)]));
 
   for (const vId of activeVoiceIds) {
     const track = voices[vId];
@@ -337,19 +345,7 @@ export function validatePiece(piece, {
     const validIsoFinal = role === 'iso' && lastNote.endStep === actualEnd
       && (!fixedMelody || lastNote.startStep === fixedMelody.notes.at(-1)?.startStep || lastNote.startStep === lastBarStart);
     if (complete && !validSongFinal && !validIsoFinal && (lastNote.startStep !== lastBarStart || lastNote.durationSteps !== finalBarLen)) {
-      if (role === 'iso') {
-      const refTrack = fixedMelody || voices[activeVoiceIds.find(id => voices[id].role === 'cantus')];
-      for (const sp of notes) {
-        if (sp.startStep === actualStart) continue;
-        const alignsRef = refTrack ? Boolean(refTrack.atStep[sp.startStep]?.isOnset) : (sp.startStep % barSteps === 0);
-        const alignsHarm = harmonyAtStep[sp.startStep]?.startStep === sp.startStep;
-        if (!alignsRef && !alignsHarm) {
-          addV('R17_RHYTHM', sp.startStep, `${vName} (ISO): Einsatz muss am Rhythmus des Cantus oder an einem Harmoniewechsel ausgerichtet sein (§17).`, [vId]);
-        }
-      }
-    }
-
-    if (role === 'sp5') {
+      if (role === 'sp5') {
         addV('Y19_SP5_END', lastBarStart, `${vName}: eine Ganze im Schlusstakt wird bevorzugt (§19).`, [vId]);
       } else {
         addV('R17_RHYTHM', lastBarStart, `${vName}: Schlusstakt muss eine Ganze Note sein (§19).`, [vId]);
@@ -389,7 +385,7 @@ export function validatePiece(piece, {
             && keyCtx.hasLeadingTone
             && notes[i + 1]
             && mod12(notes[i + 1].pitch) === keyCtx.leadingTonePc;
-          if (isPenultLeadingTie) continue;
+          if (isPenultLeadingTie || holdsInChorale(sp, quarter)) continue;
           if (sp.durationSteps !== quarter || (sp.startStep % quarter) !== 0) {
             addV('R17_RHYTHM', sp.startStep, `${vName} (SP2): in 3/4 sind nur Viertelnoten erlaubt (§17).`, [vId]);
           }
@@ -409,7 +405,7 @@ export function validatePiece(piece, {
             && keyCtx.hasLeadingTone
             && notes[i + 1]
             && mod12(notes[i + 1].pitch) === keyCtx.leadingTonePc;
-          if (isPenultLeadingTie) continue;
+          if (isPenultLeadingTie || holdsInChorale(sp, half)) continue;
           if (sp.durationSteps !== half || (sp.startStep % half) !== 0) {
             addV('R17_RHYTHM', sp.startStep, `${vName} (SP2): nur Halbe Noten erlaubt (§17).`, [vId]);
           }
@@ -621,9 +617,12 @@ export function validatePiece(piece, {
     const hStartMeas = Math.floor(h.startStep / barSteps);
     const hEndMeas = Math.floor((h.endStep - 1) / barSteps);
     const harmonyOffset = h.startStep % barSteps;
-    if (hasFloridVoice && harmonyOffset !== 0 && h.startStep !== actualStart) {
+    const staysInBar = hEndMeas === hStartMeas || (hEndMeas === hStartMeas + 1 && Boolean(heldBars[hEndMeas]));
+    const withTiedNote = staysInBar && tieSteps.has(h.startStep);
+    if (hasFloridVoice && harmonyOffset !== 0 && h.startStep !== actualStart && !withTiedNote) {
       const previous = harmonies[hIdx - 1];
-      const firstInBar = previous?.startStep === hStartMeas * barSteps && previous.endStep === h.startStep;
+      const heldIn = Boolean(heldBars[hStartMeas]) && previous?.startStep < hStartMeas * barSteps;
+      const firstInBar = previous?.endStep === h.startStep && (previous.startStep === hStartMeas * barSteps || heldIn);
       const penultimateSplit = hStartMeas === measures - 2 && allowedPenultSplits.includes(harmonyOffset);
       const songFinalSplit = finalBarSplit && hStartMeas === measures - 1 && firstInBar && allowedPenultSplits.includes(harmonyOffset);
       const suspensionSplit = activeVoiceIds.some(id => {
@@ -631,8 +630,8 @@ export function validatePiece(piece, {
         const analysis = held && nctMap.get(id)[held.noteIndex];
         return analysis?.consonantHarmonyChange && voices[id].notes[analysis.resSpanIndex]?.startStep === h.startStep;
       });
-      if (!firstInBar || (!penultimateSplit && !songFinalSplit && !suspensionSplit) || hEndMeas !== hStartMeas) {
-        if (fixedMelody && piece.harmonicRhythm === 'half-bars' && firstInBar && hEndMeas === hStartMeas
+      if (!firstInBar || (!penultimateSplit && !songFinalSplit && !suspensionSplit) || !staysInBar) {
+        if (fixedMelody && piece.harmonicRhythm === 'half-bars' && firstInBar && staysInBar
           && (harmonyOffset === half || (isThreeFour && allowedPenultSplits.includes(harmonyOffset)))
           && hStartMeas !== measures - 1) {
           if (scoreFromStep === 0 || h.startStep >= scoreFromStep) {
@@ -963,6 +962,7 @@ export function validatePiece(piece, {
 
     // Pairwise consecutive note checks (§27, §31, §26, §6 Leading Tone)
     const leapFlags = []; // per transition i -> i+1
+    const rootMotions = []; // chorale bass moving from root to root
     const intervals = [];
 
     for (let i = 0; i < notes.length - 1; i++) {
@@ -1003,7 +1003,7 @@ export function validatePiece(piece, {
             const tripleAcrossHarm = i > 0 && notes[i - 1].pitch === a.pitch && harmonyAtStep[notes[i - 1].startStep] !== hA;
             if (tripleAcrossHarm) {
               addV('R31_REPEAT_RED', b.startStep, `${vName} (ISO): dreifache Tonwiederholung über Harmoniewechsel (${pitchName(b.pitch, keyCtx)}, §31).`, [vId], numVoices >= 3 ? 'voice' : 'all');
-            } else {
+            } else if (!choraleSong) {
               addV('Y31_SP1_REPEAT', b.startStep, `${vName} (ISO): Tonwiederholung über Harmoniewechsel (${pitchName(b.pitch, keyCtx)}, §31).`, [vId]);
             }
           }
@@ -1045,7 +1045,11 @@ export function validatePiece(piece, {
       }
 
       const isLeap = iv.genericInterval >= 3;
-      leapFlags.push(isLeap);
+      // From root to root the bass of a chorale setting carries the harmony; that is no melodic leap (§25).
+      const rootMotion = homophonic && vId === activeVoiceIds.at(-1) && hA?.chord && hB?.chord && hA !== hB
+        && mod12(a.pitch) === hA.chord.rootPc && mod12(b.pitch) === hB.chord.rootPc;
+      leapFlags.push(isLeap && !rootMotion);
+      rootMotions.push(rootMotion);
 
       // §26 Leaps across measure boundary
       if (isLeap && (b.startStep % barSteps === 0) && a.endStep === b.startStep) {
@@ -1247,7 +1251,7 @@ export function validatePiece(piece, {
       }
     };
     for (let i = 0; i <= intervals.length; i++) {
-      const isL = i < intervals.length && intervals[i].genericInterval >= 3;
+      const isL = i < intervals.length && leapFlags[i];
       if (isL) {
         if (leapRunStart < 0) leapRunStart = i;
       } else if (leapRunStart >= 0) {
@@ -1454,7 +1458,8 @@ export function validatePiece(piece, {
         notes[i].pitch === notes[i + 2].pitch &&
         notes[i + 1].pitch === notes[i + 3].pitch &&
         notes[i].pitch !== notes[i + 1].pitch &&
-        notes[i].durationSteps === notes[i + 2].durationSteps
+        notes[i].durationSteps === notes[i + 2].durationSteps &&
+        !(rootMotions[i] && rootMotions[i + 1] && rootMotions[i + 2])
       ) {
         if (role === 'sp1' || role === 'sp4') {
           addV('R32_MOTIF_RED', notes[i + 2].startStep, `${vName}: unmittelbare 2-Ton-Motivwiederholung in ${role.toUpperCase()} verboten (§32Aa Fn. 16).`, [vId], 'repeat');

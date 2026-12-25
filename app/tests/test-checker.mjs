@@ -137,7 +137,7 @@ assert.deepEqual(signature(restored.data.piece),signature(next.piece));
 const abc=importAbc('X:1\nM:3/4\nL:1/4\nK:C\nV:S\nG|C3|D3|C3|\nV:B\nz|C,3|G,3|C,3|');
 assert.equal(abc.kind,'polyphony');
 assert.deepEqual(abc.cantusDraft.notes.map(n=>n.startStep),[4,6,12,18]);
-const sample=await importMusicXML(readFileSync(new URL('../counterpoint_piano(38).musicxml',import.meta.url)));
+const sample=await importMusicXML(readFileSync(new URL('./fixtures/piano-38.musicxml',import.meta.url)));
 assert.equal(sample.cantusVoiceId,null);
 assert.deepEqual(sample.importedTracks.map(t=>t.draft.notes.length),[20,21,19,17]);
 assert.deepEqual(signature((await importMusicXML(sample.data.xmlPiano)).data.piece),signature(sample.data.piece));
@@ -172,9 +172,12 @@ for (const meter of ['3/4','4/4']) {
     assert.equal(piece.harmonies[0].startStep,start);
   }
 }
+const ownRules={G37_SIMILAR:{severity:'red',cost:9000},R31_REPEAT_RED:{severity:'green',cost:1},G32_CLIMAX:{severity:'yellow',cost:300}};
 const proposal=await solveCounterpoint({cantusPitches:[60,64,62,60],voiceRoles:{0:'cantus',3:'sp2'},
-  mode:'major',tonic:0,effort:'fast',ruleProfile:{G37_SIMILAR:{severity:'red',cost:9000},R31_REPEAT_RED:{severity:'green',cost:1}}});
+  mode:'major',tonic:0,effort:'fast',ruleProfile:ownRules});
 assert.deepEqual(proposal.reference.violations,validatePiece(proposal.piece).violations);
-assert.ok(proposal.reference.redCount>proposal.validation.redCount);
+// The reference keeps the original rules; the validation is the profile's view of the same score.
+const viewed=evaluateProfile(proposal.reference,normalizeProfile(ownRules));
+for (const key of ['redCount','yellowCost','greenCost']) assert.equal(proposal.validation[key],viewed[key]);
 assert.deepEqual(proposal.piece.voices[0].notes.map(n=>n.pitch-proposal.cantusTranspositionSemitones),[60,64,62,60]);
 console.log('PASS: checker, pickup, ABC/MIDI/XML, parts, editing and reference profiles');

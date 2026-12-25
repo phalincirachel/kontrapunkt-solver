@@ -274,6 +274,7 @@ See §18.
 - [GREEN-BG] 3 consecutive leaps are allowed if they are not unidirectional and one of leaps is a 3rd leap in species 1, 2, 3, 4 or cantus firmus.
 - [GREEN-BG] 4 consecutive leaps are allowed if they are not unidirectional and two of leaps are 3rd leaps in species 1 or 4.
 - [GREEN-BG] 4 consecutive leaps are allowed if they are not unidirectional and one of leaps is a 3rd leap in species 5.
+- **Exception:** [GREEN-BG] In a chorale setting of a song (see §31) the bass carries the harmony: its movement from the root of one chord to the root of the next does not count as a leap when leaps are counted. Everything said here about single and unidirectional leaps still applies.
 - [RED] 5th, 6th and 8ve leaps should be prepared and left by opposite voice movement immediately:
   - **Exception:** Allowed in species 4.
   - **Exception:** 5th leap can have opposite voice movement after one note on one side if on the other side it has opposite voice movement immediately.
@@ -352,7 +353,7 @@ See §18.
 - **Exception:** [GREEN-BG] Full measure length notes can be repeated or tied in first species, [YELLOW] but it should be used as seldom as possible (one repeat within 10 consecutive notes is allowed). Notes should not be simultaneously repeated in all parts.
 - **Exception:** [YELLOW-BG] Starting from three voices, a half note or quarter note can be repeated between penultimate and last measure^15. First note is called "anticipation" and can be non-harmonic even if it is approached by a leap. Second note (repeated note) is called "anticipation resolution". Anticipation should not be longer than half note and should not be longer than note before anticipation.
 - ^15 [YELLOW-BG] Anticipation can be allowed in two voices, but this is not recommended to make educational process more gradual.
-- **Exception (chorale setting of a song):** [GREEN-BG] A chorale setting of a song is a supplied melody (not a cantus firmus in whole measure notes) accompanied by at least two voices that are all in species 2. These chord parts may repeat a common tone, as long as the same pitch does not last longer than one measure [YELLOW]. All parts may repeat together while the melody repeats its note over the same chord.
+- **Exception (chorale setting of a song):** [GREEN-BG] A chorale setting of a song is a supplied melody (not a cantus firmus in whole measure notes) accompanied by at least two voices that are all in species 2 or in the rhythm of the song. These chord parts may repeat or hold a common tone, as long as the same pitch does not last longer than one measure [YELLOW]. A held tone keeps to the beats of species 2 and crosses a barline only together with a tied note of the song. All parts may repeat together while the melody repeats its note over the same chord.
 
 ### §32. Melody organization
 Melody should develop permanently without symmetry or repeats. The following should be avoided:
@@ -373,7 +374,7 @@ Melody should develop permanently without symmetry or repeats. The following sho
   1. [GREEN-BG] Allowed in species 3.
   2. [GREEN-BG] Allowed in species 5 if second note does not have same length as first note in the original fragment.
   3. [RED] Strictly prohibited in cantus firmus and species 1, 4.
-- **Exception:** [GREEN-BG] §32B, §32C and §32D do not apply to the chord parts of a chorale setting of a song (see §31): chord parts stay in a narrow range and the bass returns to the tonic often.
+- **Exception:** [GREEN-BG] §32B, §32C and §32D do not apply to the chord parts of a chorale setting of a song (see §31): chord parts stay in a narrow range and the bass returns to the tonic often. For the same reason its bass may repeat two notes (§32A.a) if they are the roots of alternating chords.
 
 ## Melodic Minor
 
@@ -605,6 +606,7 @@ Allowed.
   - **Exception:** [GREEN-BG] Under a song (a supplied melody that is not a cantus firmus in whole measure notes) a chord may be held over the barline into the next measure, in any inversion. Only holding it into a third measure is [YELLOW]; a pickup measure does not count.
 - [YELLOW] There should not be more than one harmony in a single measure.
   - **Exception:** [GREEN-BG] Penultimate measure can include two harmonies if penultimate harmony follows §58 rules.
+  - **Exception:** [GREEN-BG] If a song ties a note over the barline (the note not being longer than one measure), a chord may begin together with this note, last over the barline and end with it.
 
 ### §60. Modulation
 - [GRAY] If all other counterpoint rules are followed, modulation will not occur.

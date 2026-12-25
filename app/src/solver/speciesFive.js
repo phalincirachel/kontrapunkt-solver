@@ -74,7 +74,7 @@ export async function solveSpeciesFive(options, solveFoundation) {
       autoTransposeCf: false,
     };
     const foundation = await solveFoundation({
-      ...options, ...registration, voiceRoles: foundationRoles,
+      ...options, ...registration, voiceRoles: foundationRoles, foundation: true,
       effort: primary ? effort : 'fast',
       onProgress: null, onCandidate: null,
       onPreview: preview && (frame => preview({ ...frame, foundation: true })),

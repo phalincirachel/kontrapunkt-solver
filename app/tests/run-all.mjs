@@ -17,6 +17,7 @@ for (const file of [
   'test-validator.mjs',
   'test-fixed-melody.mjs',
   'test-songs.mjs',
+  'test-song-species.mjs',
   'test-melody-draft.mjs',
   'test-tasks-1-5.mjs',
   'test-tasks-6-8.mjs',

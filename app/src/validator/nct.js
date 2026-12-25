@@ -113,7 +113,7 @@ export function ensurePieceHarmonies(piece) {
  *  - 'anticipation': Cadential anticipation before final tonic (§31, yellow)
  *  - 'invalid_nct': Unjustified non-chord tone (RED violation!)
  */
-export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPreparation = false } = {}) {
+export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPreparation = false, fromStep = 0 } = {}) {
   const { voices, activeVoiceIds, keyCtx, measures } = piece;
   const ivLookup = getIntervalLookup(keyCtx);
   const quarter = piece.stepsPerQuarter ?? 1;
@@ -129,6 +129,9 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
     const notes = track.notes;
     const n = notes.length;
     const labels = new Array(n).fill(null);
+    // Notes that end before `fromStep` stay without a label.
+    let first = 0;
+    while (first < n && notes[first].endStep <= fromStep) first++;
 
     // Helper: is notes[i] a chord tone at the end of its span (important for ties across harmonies)?
     const isChordAtStep = (pitch, step) => {
@@ -137,7 +140,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
     };
 
     // Pass 1: Identify chord tones AND ties that become suspensions on a new harmony (§61-64)
-    for (let i = 0; i < n; i++) {
+    for (let i = first; i < n; i++) {
       if (florid) {
         classifyFloridSuspension(piece, track, i, labels, harmonyAtStep, quarter, barSteps, isThreeFour, allowPotentialPreparation, ivLookup);
         continue;
@@ -239,7 +242,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
     }
 
     // Pass 2: 4-note figures — Double Neighbor Tones (§68) & Nota Cambiata (§69)
-    for (let i = 0; i + 3 < n; i++) {
+    for (let i = first; i + 3 < n; i++) {
       const c1 = notes[i];
       const n1 = notes[i + 1];
       const n2 = notes[i + 2];
@@ -257,7 +260,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
         || n2.durationSteps > Math.min(quarter, c1.durationSteps, c2.durationSteps)
         || c1.durationSteps < quarter || c2.durationSteps < quarter;
       if (!florid && (n1.durationSteps !== quarter || n2.durationSteps !== quarter || unusualFigureLengths)) continue;
-      if (n1OnDownbeat || n2OnDownbeat) continue;
+      if (n1OnDownbeat || (n2OnDownbeat && !(florid && labels[i + 2]?.type === 'chord'))) continue;
 
       const iv1 = ivLookup(c1.pitch, n1.pitch);
       const iv2 = ivLookup(n1.pitch, n2.pitch);
@@ -291,11 +294,24 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
       ) {
         labels[i + 1] = { type: 'cambiata', role: 'n1', ...(florid && unusualFigureLengths ? { unusualFigureLengths } : {}) };
         labels[i + 2] = { type: 'cambiata', role: 'n2' };
+        continue;
       }
+
+      // §69 The cambiata of Renaissance polyphony, whose third note is a chord tone: a light, short dissonance
+      // is left by a third in its own direction, and the line turns back by step.
+      if (
+        florid && !labels[i + 1] && labels[i + 2]?.type === 'chord' && n1.startStep % barSteps !== 0 &&
+        n1.durationSteps <= Math.min(quarter, c1.durationSteps, n2.durationSteps) &&
+        iv1.genericInterval === 2 &&
+        iv2.genericInterval === 3 &&
+        iv3.genericInterval === 2 &&
+        Math.sign(iv1.semiSigned) === Math.sign(iv2.semiSigned) &&
+        Math.sign(iv3.semiSigned) === -Math.sign(iv2.semiSigned)
+      ) labels[i + 1] = { type: 'cambiata', role: 'n1' };
     }
 
     // Pass 3: Passing tones (single & multiple unidirectional, §66), Neighbor tones (§66), PDD (§70), Anticipation (§31)
-    let i = 0;
+    let i = first;
     while (i < n) {
       if (labels[i]) {
         i++;
@@ -451,7 +467,7 @@ export function classifyAllVoiceNotes(piece, harmonyAtStep, { allowPotentialPrep
     if (!isFloridRole(track.role)) continue;
     const labels = result.get(id);
     for (let i = 1; i < track.notes.length - 1; i++) {
-      if (labels[i].type !== 'invalid_nct') continue;
+      if (labels[i]?.type !== 'invalid_nct') continue;
       const current = track.notes[i];
       const previous = track.notes[i - 1];
       const next = track.notes[i + 1];

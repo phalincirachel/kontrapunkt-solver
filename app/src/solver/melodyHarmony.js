@@ -1,6 +1,6 @@
 import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
 import { mod12 } from '../theory/key.js';
-import { phraseCadenceCost, phraseEndNotes, songChordColorCost, stressedToneCost } from '../theory/phrase.js';
+import { isSongLine, phraseCadenceCost, phraseEndNotes, songChordColorCost, stressedToneCost } from '../theory/phrase.js';
 import { classifyAllVoiceNotes, isChordToneAtStep } from '../validator/nct.js';
 
 /** Index the supplied line once, then classify it in the harmony window used by the search. */
@@ -103,7 +103,11 @@ export function melodyHarmonyPlans(track, measures, quarter, keyCtx, numVoices, 
     && (chord.rootDeg === 4 || (chord.rootDeg === 6
       && (chord.inversion === 1 || (keyCtx.mode === 'phrygian' && chord.quality !== 'dim')))));
   const finalSplitCadence = cadence.slice();
-  if (numVoices >= 4) cadence.push(...keyCtx.chords.filter(chord => chord.isSeventh && chord.rootDeg === 4 && chord.inversion < 2));
+  // Below four voices the closing dominant has its seventh only where the song sings it (§8).
+  const cadenceTones = track.notes.filter(note => note.endStep > (measures - 2) * barSteps);
+  const sungSeventh = chord => isSongLine(track.notes, barSteps) && cadenceTones.some(note => mod12(note.pitch) === chord.seventhPc);
+  cadence.push(...keyCtx.chords.filter(chord => chord.isSeventh && chord.rootDeg === 4 && chord.inversion < 2
+    && (numVoices >= 4 || sungSeventh(chord))));
 
   const tonicRootChords = keyCtx.chords.filter(chord => chord.rootDeg === 0 && chord.inversion === 0
     && (!chord.isMusicaFicta || (chord.fictaRole === 'final' && numVoices >= 3)));

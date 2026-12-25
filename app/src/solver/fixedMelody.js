@@ -1,7 +1,7 @@
 import { PREVIEW_INTERVAL_MS } from './preview.js';
 import { FLORID_STEPS_PER_QUARTER as QUARTER, VOCAL_RANGES, VOICE_IDS, isHigherVoice } from '../theory/constants.js';
 import { barStepsFor, quartersPerMeasure } from '../theory/meter.js';
-import { analyzeInterval, buildKeyContext, detectKeyFromMelody, getIntervalLookup, mod12, modulatingProgression } from '../theory/key.js';
+import { analyzeInterval, buildKeyContext, detectKeyFromMelody, expectedTritoneResolutionPcs, getIntervalLookup, mod12, modulatingProgression } from '../theory/key.js';
 import { shortBars, timeBounds } from '../theory/meter.js';
 import { buildPiece, buildVoiceTrack, fitMelodyToVoiceRange, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { isChordToneAtStep } from '../validator/nct.js';
@@ -1017,11 +1017,14 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
     }
     if (tier === 'strict' && options.length) return options;
   }
-  const isSongFinalSplit = final && event.finalSplitOffset > 0 && role !== 'sp1';
+  const isSongFinalSplit = final && event.finalSplitOffset > 0;
+  // The whole note of species 1 lasts as long as its chord: under a song it may divide with the bar's harmony.
+  const chordLong = role === 'sp1' && !final && context.songLine;
   let unit = isIso ? isoDurationAt(track, step, harmony, barEnd)
     : isPickupEntry ? context.timing.pickupSteps
     : isSongFinalSplit
       ? (offset === 0 ? event.finalSplitOffset : (offset === event.finalSplitOffset ? finalBarLen - event.finalSplitOffset : finalBarLen))
+      : chordLong ? Math.min(harmony.endStep, barEnd) - step
       : (role === 'sp1' || final ? finalBarLen
         : role === 'sp3' || (isThreeFour && (role === 'sp2' || role === 'sp4')) ? QUARTER : HALF);
   if (!isIso && !isPickupEntry && isThreeFour && role === 'sp4' && !final && measure === measures - 2 && offset === QUARTER) {
@@ -1036,10 +1039,10 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
         return [{ line: last, pitch: last?.pitch ?? null, onset: false, cost: 0 }];
       }
     } else {
-      if ((role === 'sp1' || final) && offset !== 0) {
+      if (chordLong ? !atHarmonyStart && offset !== 0 : (role === 'sp1' || final) && offset !== 0) {
         return [{ line: last, pitch: last?.pitch ?? null, onset: false, cost: 0 }];
       }
-      if (!isThreeFour && offset % unit !== 0) {
+      if (!isThreeFour && !chordLong && offset % unit !== 0) {
         return [{ line: last, pitch: last?.pitch ?? null, onset: false, cost: 0 }];
       }
     }
@@ -1047,7 +1050,7 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
 
   // Homophonic parts wait with the tied melody note, and chord parts hold a tone rather than repeat it.
   const holds = last && last.endStep === step && chord.pcsSet.has(mod12(last.pitch))
-    && (isIso ? event.chordContinues : context.choraleSong && !final && (offset > 0 || event.chordContinues))
+    && (isIso ? event.chordContinues : (context.choraleSong || chordLong) && !final && (offset > 0 || event.chordContinues))
     && (isIso || step + unit - soundingSince(last) <= barSteps);
   if (holds) {
     const cost = event.chordContinues ? 0 : (id === context.bassId ? 40 : 8) * unit / QUARTER / (isThreeFour ? 1 : 2);
@@ -1300,6 +1303,7 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
   } else if (qPerBar === 4 && offset === HALF && !final && step >= barSteps && nIds >= 3 && nonSusNctCount === 0 && activeSusCount === 0 && !hasThirdCt) {
     cost += 140; // avoid hollow Beat-3 open-5th hole
   }
+  if (atHarmonyStart) cost += unresolvedTritoneCost(context, state, event, pitches);
   if (activeSusCount >= 2) cost += 160;
   if (nonSusNctCount >= 3) cost += 280;
 
@@ -1619,6 +1623,21 @@ function scoreEvent(context, state, event, lines, pitches, onsets, fixedInfo, ti
     cost += movingHits * 9;
   }
   return { cost, disbalance };
+}
+
+/** §55C: the two tones of a tritone above the bass move on by step, where the new chord holds their goal. */
+function unresolvedTritoneCost({ keyCtx, activeIds, bassId }, state, event, pitches) {
+  const plan = event.offset === 0 ? state.plans.at(-2) : state.plans.at(-1);
+  const left = plan?.harmonies.findLast(harmony => harmony.startStep < event.step)?.chord;
+  if (!left || (left.quality !== 'dim' && !left.isSeventh) || (keyCtx.isAncient && !left.isMusicaFicta)) return 0;
+  const tones = left.isSeventh ? [left.thirdPc, left.seventhPc] : [left.rootPc, left.fifthPc];
+  const singers = activeIds.filter(id => id !== bassId && state.pitches[id] != null && tones.includes(mod12(state.pitches[id])));
+  if (!tones.every(tone => singers.some(id => mod12(state.pitches[id]) === tone))) return 0;
+  return singers.some(id => {
+    const goals = expectedTritoneResolutionPcs(mod12(state.pitches[id]), keyCtx).filter(pc => event.harmony.chord.pcsSet.has(pc));
+    return goals.length && pitches[id] !== state.pitches[id]
+      && !(goals.includes(mod12(pitches[id])) && Math.abs(pitches[id] - state.pitches[id]) <= 2);
+  }) ? 1200 : 0;
 }
 
 function pruneStates(states, width, keepHarmonyPrefixes = false) {

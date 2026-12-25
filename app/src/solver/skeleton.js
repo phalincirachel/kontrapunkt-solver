@@ -1398,8 +1398,15 @@ function evaluateMeasureCombination({
           return avail.length === 0 || (avail.includes(mod12(pTo)) && Math.abs(pTo - pFrom) <= 2);
         };
 
+        // Only the top voice owes the resolution in every case (R55_TRITONE); inner voices are Y55_TRITONE.
+        const innerFree = tier === 'expanded';
+        const failsAsInner = id => innerFree && id !== topVoiceId;
         if (b3Tritone) {
-          if ((!checkTritoneRes(prevU, currU) || !checkTritoneRes(prevL, currL)) && rejectOrPenalize(10000)) return null;
+          for (const [id, from, to] of [[uId, prevU, currU], [lId, prevL, currL]]) {
+            if (checkTritoneRes(from, to)) continue;
+            if (failsAsInner(id)) cost += 580;
+            else if (rejectOrPenalize(10000)) return null;
+          }
         }
         if (b1Tritone) {
           // If a fixed whole-note voice (CF/SP1) formed a tritone on beat 1, it continues to bar end and MUST resolve!
@@ -2098,6 +2105,16 @@ function bestFloridBridgeCostInPrevMeasure({
   });
   if (fixedIds.length === 0) return rawFigs[0].localCost;
 
+  // Many states and combinations share the fixed voices around this bridge:
+  // its cost follows from them alone and is worked out once.
+  let costKey = cacheKey;
+  for (const fId of fixedIds) {
+    const meta = state.chosenMeta?.[fId];
+    costKey += `|${state.beat1Pitches[fId]},${meta?.b2},${state.endPitches[fId]},${chosen[fId].b1},${meta?.isDissonantSus ? `${meta.b1}>${meta.resPitch}` : ''}`;
+  }
+  const knownCost = rawBridgeCache.get(costKey);
+  if (knownCost !== undefined) return knownCost;
+
   const vIdx = activeVoiceIds.indexOf(vId);
   const mStart = prevM * qPerBar;
 
@@ -2154,6 +2171,7 @@ function bestFloridBridgeCostInPrevMeasure({
     if (role === 'sp2' && prevM >= measures - 3 && (maxSemi >= 12 || lastSemi >= 8)) continue;
 
     let ok = true;
+    let figPen = 0;
 
     for (let b = 0; b < qPerBar && ok; b++) {
       const p = fig.pitchesByBeat[b];
@@ -2225,14 +2243,16 @@ function bestFloridBridgeCostInPrevMeasure({
             if (fContinuesToEnd && fNextP != null && fNextP !== fP) {
               const availF = expectedTritoneResolutionPcs(mod12(fP), keyCtx).filter(pc => nextChord.pcsSet.has(pc));
               if (availF.length > 0 && !(availF.includes(mod12(fNextP)) && Math.abs(fNextP - fP) <= 2)) {
-                ok = false; break;
+                if (!allowSoftLeaps || fId === activeVoiceIds[0]) { ok = false; break; }
+                figPen += 580; // Y55_TRITONE
               }
             }
             const vContinuesToEnd = (qPerBar === 4 && role === 'sp2' && b >= 2) || ((qPerBar === 3 || role === 'sp3') && b === qPerBar - 1);
             if (vContinuesToEnd && pNext != null && pNext !== p) {
               const availV = expectedTritoneResolutionPcs(mod12(p), keyCtx).filter(pc => nextChord.pcsSet.has(pc));
               if (availV.length > 0 && !(availV.includes(mod12(pNext)) && Math.abs(pNext - p) <= 2)) {
-                ok = false; break;
+                if (!allowSoftLeaps || vId === activeVoiceIds[0]) { ok = false; break; }
+                figPen += 580; // Y55_TRITONE
               }
             }
           }
@@ -2297,7 +2317,6 @@ function bestFloridBridgeCostInPrevMeasure({
     const vSeq = [...fig.pitchesByBeat, pNext];
     const topVoiceId = activeVoiceIds[0];
     const isNextLast = (prevM + 1) === (measures - 1);
-    let figPen = 0;
     for (const fId of fixedIds) {
       let prevV = null, prevF = null;
       let prevWasP5 = false, prevWasP8 = false;
@@ -2422,8 +2441,10 @@ function bestFloridBridgeCostInPrevMeasure({
     }
   }
 
-  if (bestOkCost === null) return null;
-  return bestOkCost + (hasSmoothBridge ? 0 : 520) + (survivingCount === 1 ? 75 : (survivingCount >= 3 ? -10 : 0));
+  const cost = bestOkCost === null ? null
+    : bestOkCost + (hasSmoothBridge ? 0 : 520) + (survivingCount === 1 ? 75 : (survivingCount >= 3 ? -10 : 0));
+  rawBridgeCache.set(costKey, cost);
+  return cost;
 }
 
 function diatonicPosInKey(pitch, keyCtx) {

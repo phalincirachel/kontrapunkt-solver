@@ -106,6 +106,7 @@ Only the following chords are allowed:
 - [YELLOW] Augmented chord III# (e.g. C–E–G♯ in A melodic minor) is prohibited (even if notes of augmented 5th interval do not sound simultaneously during this chord).
 - [YELLOW] 7th chords should be avoided in scholar counterpoint^6.
 - ^6 **Exception:** [GREEN-BG] Dominant 7th chord is allowed in penultimate measure in any species in 4 voices and above.
+  - **Exception:** [GREEN-BG] Under a song (a supplied melody that is not a cantus firmus in whole measure notes) it is also allowed there in fewer voices if the song itself sings the 7th.
 
 ### §9. Non-harmonic tones
 Non-harmonic tones can be used in the following cases, if they are resolved correctly:
@@ -178,6 +179,7 @@ Allowed rhythm inside each measure per species & time signature (`[YELLOW-BG]` =
 - `*` [YELLOW] This time signature is not recommended for this species (use 4/4 instead of 2/2 for species 3; use 2/2 instead of 4/4 for species 4; use 6/4 instead of 3/2 for species 3; use species 2 instead of species 3 for time signatures 2/4 and 3/4).
 - `**` [YELLOW] This combination of species with time signature is used rarely in scholar counterpoint.
 - **Species 1.** [RED] One note against one note. Counterpoint is written using full measure notes (e.g. whole note in time signature 4/4).
+  - **Exception:** [GREEN-BG] Under a song (a supplied melody that is not a cantus firmus in whole measure notes) the note lasts as long as its chord: where the harmony changes inside the measure, the full measure note may divide at the start of the new chord. A tone that belongs to both chords may be held.
 - **Species 2.** [RED] Two or three notes against one note. In time signature 2/2 counterpoint is written using half notes and starts with half note rest. [GREEN-BG] For more counterpoint endings diversity, suspension is allowed in penultimate measure if it resolves to a leading tone.
 - **Species 3.** [RED] Four or more notes against one note. Counterpoint in time signature 4/4 is written using quarter notes and starts with a quarter note rest.
 - **Species 4.** [RED] Syncopations should be used in this counterpoint species. In time signature 4/4 counterpoint is written using tied half notes and starts with a half note rest. [GREEN-BG] In difficult cases, one syncopation can be interrupted per 10 consecutive measures. [YELLOW] More interruptions of syncopation per 10 consecutive measures is not allowed.
@@ -700,6 +702,7 @@ Allowed.
 ### §69. Cambiata
 - [GREEN-BG] Cambiata is a melodic pattern of 4 consecutive notes (`chord tone, non-chord tone, non-chord tone, chord tone`) where melody steps from CT to NCT1, then skips by a 3rd in the same direction to NCT2, followed by stepwise motion in the opposite direction to CT2 (descending: e.g. `C–B–G–A` over Am; ascending: e.g. `C–D–F–E` over Am).
 - [YELLOW] The first and the last chord tones of cambiata should not be shorter than a quarter note. Non-chord tones should not be longer than a quarter note and should not be longer than the first and the last chord tones of cambiata.
+- **Exception:** [GREEN-BG] In species 5 and in a supplied melody the third note may also be a chord tone (the cambiata of Renaissance polyphony, e.g. `C–B–G` over C–E–G, then `A` over F–A–C): NCT1 is then not on a downbeat, not longer than a quarter note and not longer than the notes around it.
 
 ### §70. Passing downbeat dissonance
 - Passing downbeat dissonance (PDD) is a passing tone on the first beat of any harmony. [YELLOW-BG] It is allowed in species 1, 3, 5. In species 2, 4 PDD is allowed in difficult cases (usually not used in strict counterpoint exercises).

@@ -479,7 +479,15 @@ function findChord(keyCtx, label) {
   pieceTri.voices[0].notes[2].pitch = 72; // C5 (resolves B4->C5), while Alto F4->G4 FAILS to resolve to E4 in I!
   for (let s = 8; s < 12; s++) pieceTri.voices[0].atStep[s].pitch = 72;
   const rTri = validatePiece(pieceTri);
-  assert.ok(rTri.violations.some(v => v.code === 'R55_TRITONE'), 'Must catch unresolved sustained whole-note harmonic tritone (§55C)');
+  // §55C is a yellow rule: the inner voice F4->G4 is reported, but does not forbid the setting.
+  assert.ok(rTri.violations.some(v => v.code === 'Y55_TRITONE' && v.step === 8), 'Must catch unresolved sustained whole-note harmonic tritone in an inner voice (§55C)');
+  assert.ok(!rTri.violations.some(v => v.code === 'R55_TRITONE'), 'An inner voice may lead a tritone note on freely (§55C yellow)');
+
+  // In the top voice the same omission stays red: B4 leaps down to G4 instead of rising to C5.
+  pieceTri.voices[0].notes[2].pitch = 67;
+  for (let s = 8; s < 12; s++) pieceTri.voices[0].atStep[s].pitch = 67;
+  const rTriTop = validatePiece(pieceTri);
+  assert.ok(rTriTop.violations.some(v => v.code === 'R55_TRITONE' && v.step === 8), 'The top voice owes the resolution of a harmonic tritone (§55C)');
 }
 
 // 5c. §64 [RED] Suspension resolution doubling via similar motion to 8ve MUST be caught!

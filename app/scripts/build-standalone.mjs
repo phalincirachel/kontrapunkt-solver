@@ -92,8 +92,8 @@ function transformModuleToCommonFactory(relPath, code) {
 
   const exportedNames = [];
 
-  // Transform `export async function foo`, `export function foo`, `export class Foo`, `export const foo`, `export let foo`
-  out = out.replace(/^\s*export\s+(async\s+function|function|class|const|let)\s+([A-Za-z0-9_$]+)/gm, (_, kw, name) => {
+  // Named declarations include both regular and async generator functions.
+  out = out.replace(/^\s*export\s+((?:async\s+)?function(?:\s*\*)?|class|const|let)\s+([A-Za-z0-9_$]+)/gm, (_, kw, name) => {
     exportedNames.push(name);
     return `${kw} ${name}`;
   });

@@ -20,14 +20,14 @@ import { validatePiece } from '../validator/validator.js';
 import { canDelaySp3Opening, computeEntrySteps, getPitchesInRangeWithFallback, openingHighNoteCost } from './entryPlan.js';
 import { solveStructuralSkeletons } from './skeleton.js';
 import { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } from './figures.js';
-import { normalizeProfile } from '../validator/ruleProfile.js';
+import { evaluateProfile, normalizeProfile } from '../validator/ruleProfile.js';
 import { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { lowerIntervalMaskingCost } from './texture.js';
-import { EAR, roughMoments } from './ear.js';
+import { EAR, earCost, roughMoments } from './ear.js';
 import { dissonantInterval } from '../theory/dissonance.js';
-import { solveSpeciesFive } from './speciesFive.js';
+import { solveSpeciesFive, varyFloridOrder } from './speciesFive.js';
 import { repairScore } from './repair.js';
-import { chooseVariants, improvesDissonance } from './variants.js';
+import { chooseVariants, improvesDissonance, motifReply } from './variants.js';
 import { profileRank, searchWithProfile } from './profileSearch.js';
 import { solveFixedMelody } from './fixedMelody.js';
 
@@ -103,6 +103,64 @@ function makeFeedbackPenalty({ piece, validation }, allowYellowFeedback = true) 
   };
 }
 
+const hasYellowDissonance = v => v.violations.some(f => f.code === 'Y61_DISSONANCE' && f.severity === 'yellow');
+
+async function refineDissonances(result, display, options, profile, progress) {
+  const floridStarts = [];
+  const alternative = await solvePass({
+    ...options, floridStarts, onRepair: null,
+    onProgress: info => progress(info, 97 + Math.round(info.percent / 50)),
+  }, profile, true);
+  if (improvesDissonance(result.piece, alternative.piece, profile)) {
+    result = alternative;
+    display = result.reference ?? result.validation;
+  }
+
+  // A complete second setting can lose on style even when the offending
+  // passage itself is repairable. Try the winning score with the same judge.
+  const consider = piece => {
+    if (!improvesDissonance(result.piece, piece, profile)) return;
+    // Protect the winner of the two existing searches. In particular, songs
+    // exclude earCost from their normal score. Check even the quieter events
+    // here, and keep any existing motif answer when exploring extra versions.
+    const motif = motifReply(piece);
+    if (!motif && motifReply(result.piece)) return;
+    const next = validatePiece(piece, { dissonance: true });
+    if (earCost(piece, next.nctMap) > earCost(result.piece, display.nctMap)) return;
+    const isAttack = f => f.ruleId === 'Y61_DISSONANCE.attack' || f.ruleId === 'Y61_DISSONANCE.parallel';
+    const previous = display.violations.filter(isAttack);
+    if (next.violations.some(f => isAttack(f) && !previous.some(old => old.step === f.step &&
+        old.voices.join() === f.voices.join()))) return;
+    result.piece = piece;
+    result.keyCtx = piece.keyCtx;
+    result.motif = motif;
+    display = next;
+  };
+  if (hasYellowDissonance(display)) {
+    const local = await repairScore(result.piece, {
+      reference: display, dissonance: true, profile: Object.keys(profile).length ? profile : null,
+      manual: false, budget: 460, shouldCancel: options.shouldCancel, onPreview: options.onPreview,
+    });
+    if (local.changed) consider(local.piece);
+  }
+  if (hasYellowDissonance(display)) {
+    for await (const piece of varyFloridOrder(floridStarts, options)) {
+      consider(piece);
+      if (!hasYellowDissonance(display)) break;
+    }
+  }
+
+  // Even when the original survives, report the same findings the editor shows.
+  result.validation = evaluateProfile(display, profile);
+  result.musicalityPenalty = computeMusicalityPenalty(result.piece, display);
+  if (Object.keys(profile).length) {
+    result.reference = display;
+    result.score = profileRank(result.validation, result.musicalityPenalty, result.piece.harmonicRhythm === 'half-bars');
+  }
+  result.dissonanceRetry = true;
+  return result;
+}
+
 export async function solveCounterpoint(options, plannedEntries = null) {
   if (plannedEntries) return solveBase(options,plannedEntries);
   const started=Date.now();
@@ -119,15 +177,7 @@ export async function solveCounterpoint(options, plannedEntries = null) {
   if (options.effort === 'deep' && !dissonance && !options.foundation && !options.donor &&
       !result.validation.redCount && !result.piece.foundation) {
     const display = validatePiece(result.piece, { dissonance: true });
-    if (display.violations.some(v => v.code === 'Y61_DISSONANCE' && v.severity === 'yellow')) {
-      const alternative = await solvePass({
-        ...options,
-        onRepair: null,
-        onProgress: info => progress(info, 97 + Math.round(info.percent / 50)),
-      }, profile, true);
-      if (improvesDissonance(result.piece, alternative.piece, profile)) result = alternative;
-      result.dissonanceRetry = true;
-    }
+    if (hasYellowDissonance(display)) result = await refineDissonances(result, display, options, profile, progress);
   }
   result.effort = options.effort ?? 'standard';
   result.elapsedMs=Date.now()-started;
@@ -185,6 +235,7 @@ async function solveBase({
   shouldCancel = null,
   onCandidate = null,
   finalists = null,
+  floridStarts = null,
   dissonance = false,
   workerPool = null,
   foundation = false,
@@ -226,7 +277,7 @@ async function solveBase({
     }
     const options = { fixedMelody, voiceRoles: { ...voiceRoles, [cantusVoiceId]: 'melody' }, harmonicRhythm,
       meter: fixedMelody.meter || meterId, vocalRanges: ranges, mode, tonic, musicaFicta,
-      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool, foundation, dissonance, finalists };
+      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool, foundation, dissonance, finalists, floridStarts };
     return activeVoiceIds.some(id => voiceRoles[id] === 'sp5')
       ? solveSpeciesFive(options, solveCounterpoint) : solveFixedMelody({ ...options, melodyId: cantusVoiceId });
   }
@@ -234,7 +285,7 @@ async function solveBase({
 
   if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
     return solveSpeciesFive({
-      dissonance, finalists,
+      dissonance, finalists, floridStarts,
       cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, musicaFicta, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool,
     }, solveCounterpoint);
   }

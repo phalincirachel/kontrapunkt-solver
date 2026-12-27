@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { parseMusicXMLMelody, parseTextMelody } from '../src/io/parsers.js';
 import { exportMidiBytes, exportMusicXML, sliceVoiceIntoMeasures } from '../src/io/musicxml.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
+import { earCost, roughMoments } from '../src/solver/ear.js';
+import { computeMusicalityPenalty } from '../src/solver/musicality.js';
 import { buildKeyContext, detectKeyFromMelody } from '../src/theory/key.js';
 import { buildPiece, buildVoiceTrack, fitMelodyToVoiceRange, normalizeFixedMelody } from '../src/theory/score.js';
 import { validatePiece } from '../src/validator/validator.js';
@@ -12,6 +14,35 @@ const spans = notes => notes.map(({ pitch, startStep, durationSteps }) => ({ pit
 const reds = validation => validation.violations.filter(issue => issue.severity === 'red');
 
 const prepared = parseTextMelody('C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5:W | C5:W');
+{
+  // With three florid voices the original result moved from D5/C4 to E5/D4.
+  // Judge both the audible result and the solver's own report on the way out.
+  const deep = await solveCounterpoint({
+    ...options, fixedMelody: prepared, effort: 'deep', autoTransposeCf: true,
+    voiceRoles: { 0: 'cantus', 1: 'sp5', 2: 'sp5', 3: 'sp5' },
+  });
+  const p = deep.piece;
+  const display = validatePiece(p, { dissonance: true });
+  assert.deepEqual(spans(p.voices[0].notes), prepared.notes);
+  assert.deepEqual(p.activeVoiceIds.map(id => p.voices[id].role), ['melody','sp5','sp5','sp5']);
+  assert.deepEqual([display.redCount, display.yellowCount], [0, 0]);
+  assert.deepEqual(deep.validation.violations, display.violations);
+  assert.ok(display.greenCount <= 1 && display.greenCost <= 18 && display.strictNoteCount <= 2);
+  assert.ok(computeMusicalityPenalty(p, display) <= 544 && earCost(p, display.nctMap) < 316);
+  assert.ok(!roughMoments(p, display.nctMap).some(x => x.step === 4));
+}
+{
+  // An imitation in the first pass must not veto an already clean second
+  // pass. Only the extra repairs are compared against the previous winner.
+  const deep = await solveCounterpoint({
+    ...options, effort: 'deep', autoTransposeCf: true,
+    fixedMelody: parseTextMelody('3/4 | C5:H D5:Q | E5:Q F5:Q E5:Q | G5:H E5:Q | D5:H. | C5:H.'),
+    voiceRoles: { 0: 'sp3', 1: 'sp5', 2: 'sp2', 3: 'cantus' },
+  });
+  const display = validatePiece(deep.piece, { dissonance: true });
+  assert.deepEqual([display.redCount, display.yellowCount], [0, 0]);
+  assert.ok(computeMusicalityPenalty(deep.piece, display) <= 1787);
+}
 {
   // The default study used to pass generation but show Y61 on beat 3 of bar 1.
   const progress = [];

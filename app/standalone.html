@@ -594,7 +594,8 @@
     .rule-table tbody tr:last-child td { border-bottom: 0; }
     .rule-table td:nth-child(2) { white-space: nowrap; }
     .rule-position { border: 0; padding: 0; background: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-align: left; white-space: nowrap; }
-    .rule-listen { display:block; min-height:28px; padding:2px 6px; margin:3px 0 0 -6px; border:0; background:transparent; color:var(--accent-dark); font-size:.78rem; }
+    .rule-listen { display:inline-grid; place-items:center; vertical-align:middle; width:30px; height:30px; margin:-5px 0 -5px 4px; padding:0; border:0; border-radius:6px; background:transparent; color:var(--accent-dark); }
+    .rule-table td:has(.rule-listen) { white-space:nowrap; }
     .rule-listen:hover, .rule-listen:focus-visible { background:var(--accent-light); }
     .rule-table .rule-empty { padding: 11px; color: var(--green); }
     @media (max-width: 925px) {
@@ -17699,6 +17700,10 @@ async function solveSpeciesFive(options, solveFoundation) {
     }, plannedEntries);
 
     let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles), options.dissonance);
+    // Keep distinct entry plans from the dissonance pass. The greedy rhythm
+    // search below commits one part at a time, so its order can mask solutions.
+    if (options.floridStarts && floridIds.length > 1 && plan.shift === null && !plan.delayedBass &&
+        options.floridStarts.length < 3) options.floridStarts.push(candidate);
     candidate = await searchRhythms(candidate, floridIds, {
       passes: effort === 'thorough' || effort === 'deep' ? 3 : 2, effort, report: update, onPreview: preview, shouldCancel,
     });
@@ -17763,6 +17768,20 @@ async function solveSpeciesFive(options, solveFoundation) {
     cantusTranspositionSemitones: cantusShift,
     fallbackTier: validation.redCount > 0 ? 'best_effort' : (validation.yellowCount > 0 ? 'expanded' : 'strict'),
   };
+}
+
+// Reuse the already computed harmonies and entries. Give the lowest florid
+// part first choice of the rhythm, then work down from the highest part.
+async function* varyFloridOrder(starts, { shouldCancel, onPreview }) {
+  for (const start of starts) {
+    if (shouldCancel?.()) throw new Error('Abgebrochen.');
+    const ids = start.piece.activeVoiceIds.filter(id => start.piece.voices[id].role === 'sp5');
+    ids.unshift(ids.pop());
+    const candidate = await searchRhythms(start, ids, {
+      passes: 3, effort: 'deep', report: () => {}, onPreview, shouldCancel,
+    });
+    yield candidate.piece;
+  }
 }
 
 function canReplaceFoundation(candidate, voicing, initial, originalVoicing) {
@@ -18610,6 +18629,7 @@ function voicePlacementCost(piece, voiceId, pitch, start, end, preferClearVoicin
 }
 
 __exports.solveSpeciesFive = solveSpeciesFive;
+__exports.varyFloridOrder = varyFloridOrder;
 },
 "src/solver/profileSearch.js": function(__exports, __require) {
 const { scorePreview } = __require("src/solver/preview.js");
@@ -18722,14 +18742,14 @@ const { validatePiece } = __require("src/validator/validator.js");
 const { canDelaySp3Opening, computeEntrySteps, getPitchesInRangeWithFallback, openingHighNoteCost } = __require("src/solver/entryPlan.js");
 const { solveStructuralSkeletons } = __require("src/solver/skeleton.js");
 const { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } = __require("src/solver/figures.js");
-const { normalizeProfile } = __require("src/validator/ruleProfile.js");
+const { evaluateProfile, normalizeProfile } = __require("src/validator/ruleProfile.js");
 const { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } = __require("src/solver/musicality.js");
 const { lowerIntervalMaskingCost } = __require("src/solver/texture.js");
-const { EAR, roughMoments } = __require("src/solver/ear.js");
+const { EAR, earCost, roughMoments } = __require("src/solver/ear.js");
 const { dissonantInterval } = __require("src/theory/dissonance.js");
-const { solveSpeciesFive } = __require("src/solver/speciesFive.js");
+const { solveSpeciesFive, varyFloridOrder } = __require("src/solver/speciesFive.js");
 const { repairScore } = __require("src/solver/repair.js");
-const { chooseVariants, improvesDissonance } = __require("src/solver/variants.js");
+const { chooseVariants, improvesDissonance, motifReply } = __require("src/solver/variants.js");
 const { profileRank, searchWithProfile } = __require("src/solver/profileSearch.js");
 const { solveFixedMelody } = __require("src/solver/fixedMelody.js");
 const SEARCH_PROFILES = {
@@ -18803,6 +18823,64 @@ function makeFeedbackPenalty({ piece, validation }, allowYellowFeedback = true) 
     return cost;
   };
 }
+
+const hasYellowDissonance = v => v.violations.some(f => f.code === 'Y61_DISSONANCE' && f.severity === 'yellow');
+
+async function refineDissonances(result, display, options, profile, progress) {
+  const floridStarts = [];
+  const alternative = await solvePass({
+    ...options, floridStarts, onRepair: null,
+    onProgress: info => progress(info, 97 + Math.round(info.percent / 50)),
+  }, profile, true);
+  if (improvesDissonance(result.piece, alternative.piece, profile)) {
+    result = alternative;
+    display = result.reference ?? result.validation;
+  }
+
+  // A complete second setting can lose on style even when the offending
+  // passage itself is repairable. Try the winning score with the same judge.
+  const consider = piece => {
+    if (!improvesDissonance(result.piece, piece, profile)) return;
+    // Protect the winner of the two existing searches. In particular, songs
+    // exclude earCost from their normal score. Check even the quieter events
+    // here, and keep any existing motif answer when exploring extra versions.
+    const motif = motifReply(piece);
+    if (!motif && motifReply(result.piece)) return;
+    const next = validatePiece(piece, { dissonance: true });
+    if (earCost(piece, next.nctMap) > earCost(result.piece, display.nctMap)) return;
+    const isAttack = f => f.ruleId === 'Y61_DISSONANCE.attack' || f.ruleId === 'Y61_DISSONANCE.parallel';
+    const previous = display.violations.filter(isAttack);
+    if (next.violations.some(f => isAttack(f) && !previous.some(old => old.step === f.step &&
+        old.voices.join() === f.voices.join()))) return;
+    result.piece = piece;
+    result.keyCtx = piece.keyCtx;
+    result.motif = motif;
+    display = next;
+  };
+  if (hasYellowDissonance(display)) {
+    const local = await repairScore(result.piece, {
+      reference: display, dissonance: true, profile: Object.keys(profile).length ? profile : null,
+      manual: false, budget: 460, shouldCancel: options.shouldCancel, onPreview: options.onPreview,
+    });
+    if (local.changed) consider(local.piece);
+  }
+  if (hasYellowDissonance(display)) {
+    for await (const piece of varyFloridOrder(floridStarts, options)) {
+      consider(piece);
+      if (!hasYellowDissonance(display)) break;
+    }
+  }
+
+  // Even when the original survives, report the same findings the editor shows.
+  result.validation = evaluateProfile(display, profile);
+  result.musicalityPenalty = computeMusicalityPenalty(result.piece, display);
+  if (Object.keys(profile).length) {
+    result.reference = display;
+    result.score = profileRank(result.validation, result.musicalityPenalty, result.piece.harmonicRhythm === 'half-bars');
+  }
+  result.dissonanceRetry = true;
+  return result;
+}
 async function solveCounterpoint(options, plannedEntries = null) {
   if (plannedEntries) return solveBase(options,plannedEntries);
   const started=Date.now();
@@ -18819,15 +18897,7 @@ async function solveCounterpoint(options, plannedEntries = null) {
   if (options.effort === 'deep' && !dissonance && !options.foundation && !options.donor &&
       !result.validation.redCount && !result.piece.foundation) {
     const display = validatePiece(result.piece, { dissonance: true });
-    if (display.violations.some(v => v.code === 'Y61_DISSONANCE' && v.severity === 'yellow')) {
-      const alternative = await solvePass({
-        ...options,
-        onRepair: null,
-        onProgress: info => progress(info, 97 + Math.round(info.percent / 50)),
-      }, profile, true);
-      if (improvesDissonance(result.piece, alternative.piece, profile)) result = alternative;
-      result.dissonanceRetry = true;
-    }
+    if (hasYellowDissonance(display)) result = await refineDissonances(result, display, options, profile, progress);
   }
   result.effort = options.effort ?? 'standard';
   result.elapsedMs=Date.now()-started;
@@ -18885,6 +18955,7 @@ async function solveBase({
   shouldCancel = null,
   onCandidate = null,
   finalists = null,
+  floridStarts = null,
   dissonance = false,
   workerPool = null,
   foundation = false,
@@ -18926,7 +18997,7 @@ async function solveBase({
     }
     const options = { fixedMelody, voiceRoles: { ...voiceRoles, [cantusVoiceId]: 'melody' }, harmonicRhythm,
       meter: fixedMelody.meter || meterId, vocalRanges: ranges, mode, tonic, musicaFicta,
-      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool, foundation, dissonance, finalists };
+      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool, foundation, dissonance, finalists, floridStarts };
     return activeVoiceIds.some(id => voiceRoles[id] === 'sp5')
       ? solveSpeciesFive(options, solveCounterpoint) : solveFixedMelody({ ...options, melodyId: cantusVoiceId });
   }
@@ -18934,7 +19005,7 @@ async function solveBase({
 
   if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
     return solveSpeciesFive({
-      dissonance, finalists,
+      dissonance, finalists, floridStarts,
       cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, musicaFicta, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool,
     }, solveCounterpoint);
   }
@@ -31458,7 +31529,12 @@ function refreshLocalizedResult(data) {
   if (data.extraDissonanceCheck) summary.push(uiText('inkl. zusätzlicher Dissonanzprüfung','includes an additional dissonance check'));
   const checked = data.imported || data.revision>0;
   if (!checked && EFFORT_LABELS[data.effort]) summary.unshift(EFFORT_LABELS[data.effort][getLang()]);
-  if (!checked && data.dissonanceRetry) summary.push(uiText('zweiter Suchlauf mit Dissonanzprüfung','second search with dissonance checks'));
+  if (!checked && data.dissonanceRetry) {
+    const remaining = validation.violations.some(v => v.code === 'Y61_DISSONANCE' && v.severity === 'yellow');
+    summary.push(remaining
+      ? uiText('Trotz zusätzlicher Suche bleibt eine Dissonanzwarnung', 'A dissonance warning remains after the additional search')
+      : uiText('zweiter Suchlauf mit Dissonanzprüfung','second search with dissonance checks'));
+  }
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
   if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
@@ -31623,11 +31699,15 @@ function renderViolationTable(piece, validation) {
         location.append(jump);
         const [from,until]=issueWindow(piece,validation,v);
         if (until>from) {
-          const listen=action('▶ '+uiText('Hören','Listen'),()=>{
+          const listen=action('',()=>{
             if (focusedIssue!==v) selectIssue(v,false);
             playReview(from,until);
           });
           listen.className='rule-listen';
+          listen.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M3 9h4l5-4v14l-5-4H3zM16 8.5a5 5 0 0 1 0 7M19 5.5a9.25 9.25 0 0 1 0 13"/>
+          </svg>`;
           listen.setAttribute('aria-label',uiText('Anhören bei ','Listen at ')+jump.textContent+' · '+voicesCell.textContent);
           location.append(listen);
         }

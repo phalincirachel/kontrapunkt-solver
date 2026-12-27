@@ -81,6 +81,10 @@ export async function solveSpeciesFive(options, solveFoundation) {
     }, plannedEntries);
 
     let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles), options.dissonance);
+    // Keep distinct entry plans from the dissonance pass. The greedy rhythm
+    // search below commits one part at a time, so its order can mask solutions.
+    if (options.floridStarts && floridIds.length > 1 && plan.shift === null && !plan.delayedBass &&
+        options.floridStarts.length < 3) options.floridStarts.push(candidate);
     candidate = await searchRhythms(candidate, floridIds, {
       passes: effort === 'thorough' || effort === 'deep' ? 3 : 2, effort, report: update, onPreview: preview, shouldCancel,
     });
@@ -145,6 +149,20 @@ export async function solveSpeciesFive(options, solveFoundation) {
     cantusTranspositionSemitones: cantusShift,
     fallbackTier: validation.redCount > 0 ? 'best_effort' : (validation.yellowCount > 0 ? 'expanded' : 'strict'),
   };
+}
+
+// Reuse the already computed harmonies and entries. Give the lowest florid
+// part first choice of the rhythm, then work down from the highest part.
+export async function* varyFloridOrder(starts, { shouldCancel, onPreview }) {
+  for (const start of starts) {
+    if (shouldCancel?.()) throw new Error('Abgebrochen.');
+    const ids = start.piece.activeVoiceIds.filter(id => start.piece.voices[id].role === 'sp5');
+    ids.unshift(ids.pop());
+    const candidate = await searchRhythms(start, ids, {
+      passes: 3, effort: 'deep', report: () => {}, onPreview, shouldCancel,
+    });
+    yield candidate.piece;
+  }
 }
 
 function canReplaceFoundation(candidate, voicing, initial, originalVoicing) {

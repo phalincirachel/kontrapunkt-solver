@@ -1798,7 +1798,12 @@ function refreshLocalizedResult(data) {
   if (data.extraDissonanceCheck) summary.push(uiText('inkl. zusätzlicher Dissonanzprüfung','includes an additional dissonance check'));
   const checked = data.imported || data.revision>0;
   if (!checked && EFFORT_LABELS[data.effort]) summary.unshift(EFFORT_LABELS[data.effort][getLang()]);
-  if (!checked && data.dissonanceRetry) summary.push(uiText('zweiter Suchlauf mit Dissonanzprüfung','second search with dissonance checks'));
+  if (!checked && data.dissonanceRetry) {
+    const remaining = validation.violations.some(v => v.code === 'Y61_DISSONANCE' && v.severity === 'yellow');
+    summary.push(remaining
+      ? uiText('Trotz zusätzlicher Suche bleibt eine Dissonanzwarnung', 'A dissonance warning remains after the additional search')
+      : uiText('zweiter Suchlauf mit Dissonanzprüfung','second search with dissonance checks'));
+  }
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
   if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
@@ -1963,11 +1968,15 @@ function renderViolationTable(piece, validation) {
         location.append(jump);
         const [from,until]=issueWindow(piece,validation,v);
         if (until>from) {
-          const listen=action('▶ '+uiText('Hören','Listen'),()=>{
+          const listen=action('',()=>{
             if (focusedIssue!==v) selectIssue(v,false);
             playReview(from,until);
           });
           listen.className='rule-listen';
+          listen.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M3 9h4l5-4v14l-5-4H3zM16 8.5a5 5 0 0 1 0 7M19 5.5a9.25 9.25 0 0 1 0 13"/>
+          </svg>`;
           listen.setAttribute('aria-label',uiText('Anhören bei ','Listen at ')+jump.textContent+' · '+voicesCell.textContent);
           location.append(listen);
         }

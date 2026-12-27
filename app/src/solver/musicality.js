@@ -14,6 +14,8 @@ import { analyzeInterval, mod12 } from '../theory/key.js';
 import { isChordToneAtStep } from '../validator/nct.js';
 import { overlapCost, lowerIntervalMaskingCost } from './texture.js';
 import { pitchRegisterCost } from './entryPlan.js';
+import { earCost } from './ear.js';
+import { movesAsOne } from '../theory/dissonance.js';
 import { isChoraleSong, isPlainSong, isSongLine, notesHeldOverBars, phraseCadenceCost, phraseEndNotes, songChordColorCost, stressedToneCost, upbeatChordCost } from '../theory/phrase.js';
 
 export const GREEN_COST_WEIGHT = 14;
@@ -42,6 +44,80 @@ export function cadenceLeadingToneCost(keyCtx, activeVoiceIds, botId, penultimat
   return cost;
 }
 
+// A rise (or fall) that turns and carries on in the new direction for
+// several notes. Count each turn once, even in a long scalar run.
+export function melodicArcBonus(notes) {
+  let direction = 0, length = 0, previousLength = 0, arcs = 0;
+  for (let i = 1; i < notes.length; i++) {
+    const now = notes[i], prev = notes[i-1];
+    const move = now.pitch - prev.pitch;
+    if (now.startStep !== prev.endStep || !move || Math.abs(move) > 4) {
+      direction = length = previousLength = 0;
+      continue;
+    }
+    if (Math.sign(move) !== direction) {
+      previousLength = length;
+      direction = Math.sign(move);
+      length = 0;
+    }
+    if (++length === 3 && previousLength >= 3) arcs++;
+  }
+  return Math.min(3, arcs) * 8;
+}
+
+// Only a rhythmic song has internal cadences. A whole-bar CF may also be
+// stored as 'melody' (notably with iso companions).
+export function songArrivalCost(piece, validation, endings) {
+  const { activeVoiceIds: ids, voices, harmonies } = piece;
+  const q = piece.stepsPerQuarter ?? 1;
+  const bar = barStepsFor(piece.meter, q);
+  const melody = voices[ids.find(id => voices[id].role === 'melody')];
+  if (piece.foundation || !melody || !isSongLine(melody.notes, bar)) return 0;
+  const penult = harmonies.at(-2)?.startStep ?? 0;
+  const goals = (endings ?? phraseEndNotes(melody.notes, bar, q)).filter(n => n.startStep < penult);
+  const last = melody.notes.at(-1);
+  if (last && last.startStep >= penult) goals.push(last);
+  let cost = 0;
+  for (const note of goals) {
+    const s = note.startStep;
+    const before = melody.atStep[s-1];
+    if (!before) continue; // entry after a rest
+    const motion = note.pitch - before.pitch;
+    const from = piece.harmonyAtStep[s-1]?.chord;
+    const to = piece.harmonyAtStep[s]?.chord;
+    const final = note === last;
+    if (!final && from && to && from.rootDeg !== to.rootDeg && to.inversion === 0) {
+      if (to.rootDeg === 0 && [3,4,6].includes(from.rootDeg)) cost -= 16;
+      else if (to.rootDeg === 4 || (from.rootDeg === 4 && to.rootDeg === 5)) cost -= 10;
+      else if (piece.keyCtx.isAncient && [2,3,6].includes(to.rootDeg)) cost -= 8;
+    }
+    let reply = false, restless = false;
+    for (const id of ids) {
+      const track = voices[id];
+      if (track === melody) continue;
+      const prior = track.atStep[s-1], target = track.atStep[s];
+      if (!prior || !target) continue;
+      const delta = target.pitch - prior.pitch;
+      if (target.isOnset && delta * motion < 0 && Math.abs(delta) <= 2) reply = true;
+      const labels = validation?.nctMap?.get(id);
+      const resolving = labels?.[prior.noteIndex]?.resSpanIndex === target.noteIndex;
+      if (id !== ids.at(-1) && Math.abs(delta) > 4 && !resolving) cost += final ? 18 : 10;
+      // Leave space under a long syllable. A suspension and its resolution
+      // are one gesture, not a series of fresh attacks.
+      if (final || track.role !== 'sp5') continue;
+      let attacks = 0;
+      for (let k = s+1; k < Math.min(note.endStep, s+2*q); k++) {
+        const st = track.atStep[k];
+        if (st?.isOnset && labels?.[target.noteIndex]?.resSpanIndex !== st.noteIndex) attacks++;
+      }
+      if (attacks >= 2) restless = true;
+    }
+    if (reply) cost -= final ? 22 : 12;
+    if (restless) cost += 12;
+  }
+  return cost;
+}
+
 export function computeMusicalityPenalty(piece, validation) {
   const { measures, activeVoiceIds, voices, harmonies, keyCtx } = piece;
   const quarter = piece.stepsPerQuarter ?? 1;
@@ -66,6 +142,20 @@ export function computeMusicalityPenalty(piece, validation) {
   const isLydian = keyCtx.mode === 'lydian';
   let pen = 0;
   let totalIdiomBonus = 0;
+  // Passing notes in thirds, sixths or tenths are one motion to the ear (§67), not a heap of dissonances.
+  const foreignNotesMoveAsOne = s => {
+    if (hasFixedMelody) return false;
+    const foreign = [];
+    let bass = Infinity;
+    for (const id of activeVoiceIds) {
+      const st = voices[id].atStep[s];
+      if (!st) continue;
+      bass = Math.min(bass, st.pitch);
+      const nct = validation?.nctMap?.get(id)?.[st.noteIndex];
+      if (nct && !isChordToneAtStep(nct, s)) foreign.push({ st, nct });
+    }
+    return movesAsOne(foreign, bass, 2 * quarter);
+  };
 
   // 1. Harmonic progression, modal authenticity & chord-color quality
   let interiorHarmonyCount = 0;
@@ -179,9 +269,10 @@ export function computeMusicalityPenalty(piece, validation) {
   const firstOnset = songLine ? songMelody.notes[0].startStep : 0;
   if (songLine && (hasTruePickup || (firstOnset > 0 && firstOnset < barSteps)) && harmonies[0]?.chord) pen += upbeatChordCost(harmonies[0].chord);
   // A song breathes on a cadence: the chord under each phrase ending (before the final cadence)
+  const endings = songLine ? phraseEndNotes(songMelody.notes, barSteps, quarter) : [];
   if (songLine) {
     const cadenceStart = harmonies.at(-2)?.startStep ?? 0;
-    for (const note of phraseEndNotes(songMelody.notes, barSteps, quarter)) {
+    for (const note of endings) {
       const h = harmonies.find(item => note.startStep >= item.startStep && note.startStep < item.endStep);
       if (h?.chord && h.startStep < cadenceStart) pen += phraseCadenceCost(h.chord, keyCtx);
     }
@@ -191,6 +282,7 @@ export function computeMusicalityPenalty(piece, validation) {
     for (const harmony of harmonies) if (harmony.chord) pen += stressedToneCost(harmony, songMelody.atStep, barSteps, quarter);
     pen *= PLAIN_SONG_HARMONY_WEIGHT;
   }
+  if (songLine) pen += songArrivalCost(piece, validation, endings);
   // Bass 1st-inversion corridor (ideal ~18-48% for CF; grounded <=35% for chorale/fixed melodies)
   if (measures >= 6 && interiorHarmonyCount >= 4) {
     const inv1Ratio = interiorFirstInvCount / interiorHarmonyCount;
@@ -249,6 +341,8 @@ export function computeMusicalityPenalty(piece, validation) {
     let scalarRun = 0;
     let scalarDir = 0;
     let prevMove = 0;
+    let runStart = 0;
+    if (track.role !== 'iso') pen -= melodicArcBonus(notes);
     let cambiataCount = 0;
     let dntCount = 0;
     let ornamentedSusCount = 0;
@@ -260,8 +354,8 @@ export function computeMusicalityPenalty(piece, validation) {
       pen += pitchRegisterCost(vId, notes[i].pitch, i === 0, ranges) * regWeight;
 
       const info = ncts[i];
-      if (info?.type === 'cambiata' && info.role === 'n1') cambiataCount++;
-      if (info?.type === 'dnt' && info.role === 'n1') {
+      if (info?.type === 'cambiata' && info.role === 'n1' && (hasFixedMelody || notes[i].pitch < notes[i - 1].pitch)) cambiataCount++;
+      if (hasFixedMelody && info?.type === 'dnt' && info.role === 'n1') {
         let harshDnt = false;
         for (const dIdx of [i, i + 1]) {
           const dn = notes[dIdx];
@@ -302,7 +396,11 @@ export function computeMusicalityPenalty(piece, validation) {
         }
       }
 
-      if (i === 0) continue;
+      if (i === 0 || notes[i-1].endStep !== notes[i].startStep) {
+        runStart = i;
+        scalarRun = scalarDir = prevMove = 0;
+        continue;
+      }
       const move = notes[i].pitch - notes[i - 1].pitch;
       const dist = Math.abs(move);
       const inIdiomFigure = info?.type === 'cambiata' || info?.type === 'dnt'
@@ -341,7 +439,7 @@ export function computeMusicalityPenalty(piece, validation) {
       if (dist <= 2 && dist > 0) pen -= 4; // stepwise vocal beauty
 
       // §25 + von Hippel & Huron (2000) tessitura-sensitive post-leap compensation
-      if (dist >= 5 && i + 1 < notes.length && !inIdiomFigure) {
+      if (dist >= 5 && notes[i+1]?.startStep === notes[i].endStep && !inIdiomFigure) {
         const nextMove = notes[i + 1].pitch - notes[i].pitch;
         const revStep = Math.sign(nextMove) === -Math.sign(move) && Math.abs(nextMove) <= 2;
         if (!revStep) {
@@ -382,7 +480,7 @@ export function computeMusicalityPenalty(piece, validation) {
       }
 
       // Immediate sawtooth / wiggle `A -> B -> A -> B` (exempt DNT/Cambiata idioms)
-      if (i >= 3) {
+      if (i - runStart >= 3) {
         const hasIdiom = [i - 3, i - 2, i - 1, i].some(idx => ncts[idx]?.type === 'dnt' || ncts[idx]?.type === 'cambiata');
         const p0 = notes[i - 3].pitch, p1 = notes[i - 2].pitch, p2 = notes[i - 1].pitch, p3 = notes[i].pitch;
         if (!hasIdiom && p0 === p2 && p1 === p3 && p0 !== p1) {
@@ -391,7 +489,7 @@ export function computeMusicalityPenalty(piece, validation) {
       }
 
       // Local 3-reversal zigzag (`up-down-up-down` across 5 notes, exempt DNT/Cambiata idioms)
-      if (i >= 4) {
+      if (i - runStart >= 4) {
         const hasIdiom = [i - 4, i - 3, i - 2, i - 1, i].some(idx => ncts[idx]?.type === 'dnt' || ncts[idx]?.type === 'cambiata');
         const d1 = Math.sign(notes[i - 3].pitch - notes[i - 4].pitch);
         const d2 = Math.sign(notes[i - 2].pitch - notes[i - 3].pitch);
@@ -412,7 +510,7 @@ export function computeMusicalityPenalty(piece, validation) {
       for (let i = 1; i < notes.length; i++) {
         const prevNote = notes[i - 1];
         const currNote = notes[i];
-        if (currNote.pitch - prevNote.pitch < 1 || currNote.pitch - prevNote.pitch > 2) continue;
+        if (prevNote.endStep !== currNote.startStep || currNote.pitch - prevNote.pitch < 1 || currNote.pitch - prevNote.pitch > 2) continue;
         const bPrev = botTrack.atStep[prevNote.startStep];
         const bCurr = botTrack.atStep[currNote.startStep];
         if (!bPrev || !bCurr || currNote.pitch <= bCurr.pitch || prevNote.pitch <= bPrev.pitch) continue;
@@ -548,12 +646,16 @@ export function computeMusicalityPenalty(piece, validation) {
       const b1Pitches = [];
       for (let m = 1; m < measures - 1; m++) {
         const st = track.atStep[m * barSteps];
-        if (st) b1Pitches.push(st.pitch);
+        b1Pitches.push(st?.pitch ?? null);
       }
       let zugBonus = 0;
       let zugRun = 0;
       let zugDir = 0;
       for (let k = 1; k < b1Pitches.length; k++) {
+        if (b1Pitches[k] == null || b1Pitches[k-1] == null) {
+          zugDir = zugRun = 0;
+          continue;
+        }
         const dm = b1Pitches[k] - b1Pitches[k - 1];
         if (Math.abs(dm) >= 1 && Math.abs(dm) <= 2) {
           const d = Math.sign(dm);
@@ -723,7 +825,7 @@ export function computeMusicalityPenalty(piece, validation) {
           if (voices[vId].role !== 'melody') beat3EditableNcts++;
         }
       }
-      if (beat3Ncts >= 2 && beat3EditableNcts >= 1) pen += hasFixedMelody ? 280 : 210;
+      if (beat3Ncts >= 2 && beat3EditableNcts >= 1 && !foreignNotesMoveAsOne(s)) pen += hasFixedMelody ? 280 : 210;
     }
 
     // 3c. Pairwise dissonance beauty: harsh minor 2nds/9ths, M7, clashing simultaneous NCTs, bass dissonances, hollow Beat-3 triads
@@ -754,16 +856,20 @@ export function computeMusicalityPenalty(piece, validation) {
       // Hollow mid-bar Beat-3 triad missing its 3rd (all voices are chord tones -> open 5th hole)
       if (beat === 2 && m > 0 && !isLastBar && sounding.length >= 3 && nonSusNctCount === 0 && activeSusCount === 0) {
         const ch3 = piece.harmonyAtStep?.[s]?.chord;
-        if (ch3 && !sounding.some(x => mod12(x.st.pitch) === ch3.thirdPc)) {
-          pen += hasFixedMelody ? 220 : 70;
-        }
+        if (hasFixedMelody && ch3 && !sounding.some(x => mod12(x.st.pitch) === ch3.thirdPc)) pen += 220;
       }
 
       for (let i = 0; i < sounding.length; i++) {
         for (let j = i + 1; j < sounding.length; j++) {
           const a = sounding[i];
           const b = sounding[j];
-          if (!a.st.isOnset && !b.st.isOnset && beat !== 0) continue;
+          if (!a.st.isOnset && !b.st.isOnset && beat !== 0) {
+            if (activeVoiceIds.length >= 3 && (a.info?.susStep === s || b.info?.susStep === s)) {
+              const low = Math.min(a.st.pitch, b.st.pitch);
+              pen += overlapCost(a,b,s,quarter,Math.abs(a.st.pitch-b.st.pitch)%12,low === lowest.st.pitch);
+            }
+            continue;
+          }
 
           const lo = Math.min(a.st.pitch, b.st.pitch);
           const hi = Math.max(a.st.pitch, b.st.pitch);
@@ -857,7 +963,7 @@ export function computeMusicalityPenalty(piece, validation) {
         }
       }
       // Two+ mutually consonant NCTs that still create >=2 dissonant clashes against chord tones/Bass
-      if (nonSusNctCount >= 2 && dissPairCount >= 2 && sounding.some(x => x.st.isOnset)) {
+      if (nonSusNctCount >= 2 && dissPairCount >= 2 && sounding.some(x => x.st.isOnset) && !foreignNotesMoveAsOne(s)) {
         pen += hasFixedMelody ? 220 : 95;
       }
     }
@@ -985,6 +1091,9 @@ export function computeMusicalityPenalty(piece, validation) {
     pen -= Math.min(60, compBars * 10);
     pen += Math.min(90, sameMaskPen);
   }
+
+  // How conspicuous the remaining roughness is. Songs keep the weights they were tuned with.
+  if (!hasFixedMelody) pen += earCost(piece, validation?.nctMap);
 
   return Math.round(pen);
 }

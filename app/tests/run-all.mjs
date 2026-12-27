@@ -15,6 +15,8 @@ for (const file of [
   'test-compose-below.mjs',
   'test-compose-around.mjs',
   'test-validator.mjs',
+  'test-ear.mjs',
+  'test-variants.mjs',
   'test-fixed-melody.mjs',
   'test-songs.mjs',
   'test-song-species.mjs',

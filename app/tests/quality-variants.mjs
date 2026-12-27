@@ -61,7 +61,7 @@ const musicaFictaArg = process.argv.includes('--no-ficta') ? false : undefined;
 const totals = {
   runs: 0, zeroRed: 0, zeroYellow: 0, red: 0, yellow: 0, yellowCost: 0, green: 0, music: 0, ms: 0,
   bassX: 0, cloned: 0, bigLp: 0, cadLp: 0, lowMask: 0, jepp: 0, weakClim: 0, sp5Dead: 0,
-  pulsePar: 0, contour: 0, asyncSum: 0, imp2vSum: 0, imp2vN: 0, inv1Sum: 0, ficta: 0, strictNotes: 0,
+  pulsePar: 0, contour: 0, asyncSum: 0, asyncN: 0, imp2vSum: 0, imp2vN: 0, inv1Sum: 0, ficta: 0, strictNotes: 0,
 };
 
 console.log(`=== MULTI-VARIANT QUALITY MATRIX (${CASES.length} diverse runs, effort=${effort}) ===`);
@@ -110,7 +110,7 @@ for (const tc of CASES) {
   totals.sp5Dead += d.sp5DeadStops;
   totals.pulsePar += d.pulseLevelParallels;
   totals.contour += d.contourCloneCount;
-  totals.asyncSum += d.onsetAsynchronyPct;
+  if (d.onsetAsynchronyPct != null) { totals.asyncSum += d.onsetAsynchronyPct; totals.asyncN++; }
   totals.inv1Sum += d.firstInversionPct;
   totals.ficta += d.fictaCadences;
   totals.strictNotes += strictCount;
@@ -121,7 +121,7 @@ for (const tc of CASES) {
     `  ${flag} | ${tc.label.padEnd(44)} | R=${v.redCount} Y=${String(v.yellowCount).padStart(2)} G=${String(v.greenCount).padStart(2)} S=${strictCount} | ` +
     `mus=${String(res.musicalityPenalty).padStart(4)} | mask=${String(d.lowRegisterMaskingCount).padStart(2)} jepp=${String(d.jeppesenQuarterUpLeaps).padStart(2)} ` +
     `wC=${d.climaxOnWeakShortNote} dead=${d.sp5DeadStops} pPar=${d.pulseLevelParallels} cCl=${d.contourCloneCount} ` +
-    `asy=${String(Math.round(d.onsetAsynchronyPct * 100)).padStart(3)}% inv1=${String(Math.round(d.firstInversionPct * 100)).padStart(2)}% ` +
+    `asy=${d.onsetAsynchronyPct == null ? '   -' : String(Math.round(d.onsetAsynchronyPct * 100)).padStart(3)+'%'} inv1=${String(Math.round(d.firstInversionPct * 100)).padStart(2)}% ` +
     `fic=${d.fictaCadences} | ${res.elapsedMs}ms`
   );
 }
@@ -130,6 +130,7 @@ const n = totals.runs;
 console.log('================================================================================');
 console.log(`  SUMMARY (${n} variants): 0-Red=${totals.zeroRed}/${n} (${((100 * totals.zeroRed) / n).toFixed(1)}%) | 0-Yellow=${totals.zeroYellow}/${n} | AvgY=${(totals.yellow / n).toFixed(2)} (${Math.round(totals.yellowCost / n)}pts) | AvgG=${(totals.green / n).toFixed(2)} | AvgMs=${Math.round(totals.ms / n)}ms`);
 console.log(`  QUALITY METRICS:      AvgMusic=${Math.round(totals.music / n)} | LowMask=${totals.lowMask} | JeppQUp=${totals.jepp} | WeakClimax=${totals.weakClim} | SP5Dead=${totals.sp5Dead} | PulsePar=${totals.pulsePar} | ContourClones=${totals.contour}`);
-console.log(`  BALANCE & STYLE:      BassX=${totals.bassX} | ClonedBars=${totals.cloned} | BigLp=${totals.bigLp} | CadLp=${totals.cadLp} | AvgAsync=${Math.round((totals.asyncSum / n) * 100)}% | 2vImperf=${totals.imp2vN ? Math.round((totals.imp2vSum / totals.imp2vN) * 100) : '-'}% | AvgInv1=${Math.round((totals.inv1Sum / n) * 100)}% | Ficta=${totals.ficta} | StrictNotes=${totals.strictNotes}`);
+const asyncRate = totals.asyncN ? Math.round(totals.asyncSum/totals.asyncN*100)+'%' : '-';
+console.log(`  BALANCE & STYLE:      BassX=${totals.bassX} | ClonedBars=${totals.cloned} | BigLp=${totals.bigLp} | CadLp=${totals.cadLp} | AvgAsync=${asyncRate} (n=${totals.asyncN}) | 2vImperf=${totals.imp2vN ? Math.round((totals.imp2vSum / totals.imp2vN) * 100) : '-'}% | AvgInv1=${Math.round((totals.inv1Sum / n) * 100)}% | Ficta=${totals.ficta} | StrictNotes=${totals.strictNotes}`);
 console.log('================================================================================');
 if (totals.red > 0) process.exitCode = 1;

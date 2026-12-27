@@ -5,16 +5,15 @@ import { PROFILE_RULES, normalizeProfile, profileRule } from '../validator/ruleP
 const tr = uiText;
 const KEY = 'counterpoint.ruleProfile.1';
 const chapters = [
-  ['Besetzung und Aufgabe','Scoring and texture',[3,10,14,11,1,15,2,12,13,20]],
-  ['Einsatz, Rhythmus und Schluss','Entries, rhythm and endings',[16,18,22,17,21,23,19]],
+  ['Einsatz, Rhythmus und Schluss','Entries, rhythm and endings',[18,22,17,20,21,23,19]],
   ['Melodiebogen und Sprünge','Melodic shape and leaps',[32,31,24,27,25,26,28]],
-  ['Tonart und Stufen','Key and scale degrees',[4,33,35,34,36,60]],
-  ['Lage der Stimmen','Voice placement',[49,53,50,51]],
-  ['Bewegung der Stimmen','Motion between parts',[37,39,38,42,44,45,43,40,41]],
-  ['Intervalle und Dissonanzen','Intervals and dissonance',[7,54,55,48,46,47]],
+  ['Tonart und Stufen','Key and scale degrees',[35,34,36]],
+  ['Stimmumfang und Lage','Vocal range and placement',[11,53,50,51]],
+  ['Bewegung der Stimmen','Motion between parts',[37,39,38,42,44,45,43,40]],
+  ['Intervalle und Dissonanzen','Intervals and dissonance',[54,55,48,46,47]],
   ['Akkordwechsel und Kadenz','Chord changes and cadences',[6,8,5,59,58,52,56,57]],
-  ['Vorhalte und Auflösung','Suspensions and resolutions',[29,63,61,62,65,64,30]],
-  ['Melodische Figuren','Melodic figures',[9,66,70,68,69,67,71]],
+  ['Vorhalte und Auflösung','Suspensions and resolutions',[63,61,65,64,30]],
+  ['Melodische Figuren','Melodic figures',[66,70,68,69,67]],
 ];
 const english = `Counterpoint · How independent lines fit together
 Strict writing · Vocal phrases and limits on changes of key
@@ -167,18 +166,18 @@ function sections(sec) {
   return values;
 }
 const speciesTopics = {
-  1:[12,17,18,24,25,32,52,70], 2:[12,17,18,20,24,25,27,32,61,70],
-  3:[12,17,20,24,32], 4:[12,17,19,20,25,32,61,62,63,64,65],
-  5:[12,17,18,21,22,23,25,32],
+  1:[17,18,24,25,32,52,70], 2:[17,18,20,24,25,27,32,61,70],
+  3:[17,20,24,32], 4:[17,19,20,25,32,61,63,64,65],
+  5:[17,18,21,22,23,25,32],
 };
 const voiceTopics = {
   2:[18,31,40,45,50,54,55,58,65], 3:[17,20,31,36,39,42,44,47,50,55,58,65],
-  4:[8,10,20,43,50,53,57,65], 5:[12,18,23,32,43,45,50,52,53],
+  4:[8,20,43,50,53,57,65], 5:[18,23,32,43,45,50,52,53],
 };
 const catalog = chapters.flatMap(chapter=>chapter[2].map(number=>({
   number, chapter, de:summaries[number-1], title:english[number-1],
   rules:PROFILE_RULES.filter(rule=>sections(rule.sec).has(number)),
-})));
+}))).filter(entry=>entry.rules.length>0);
 // Explanations for the distinctions that are easy to miss in a single warning.
 const examples = {
   25: ['C–G–F. Das F führt nach der Quinte sofort zurück. Der weitere schrittweise Ausgleich wird getrennt beurteilt.',
@@ -244,7 +243,7 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
     showHits.type = 'checkbox';
     const onlyHits = element('label');
     onlyHits.append(showHits,tr(' Nur Befunde im Satz',' Only issues in score'));
-    const color=choice(filters,tr('Stufe','Level'),[all,...colors,['changed',tr('Geändert','Changed')]],'');
+    const color=choice(filters,tr('Stufe','Level'),[all,...colors,['off',tr('Ausgeschaltet','Disabled')],['changed',tr('Geändert','Changed')]],'');
     const species=choice(filters,tr('Spezies','Species'),[all,...[1,2,3,4,5].map(n=>[n,n])],'');
     const voices=choice(filters,tr('Stimmen','Voices'),[all,...[2,3,4,5].map(n=>[n,n])],'');
     if (getReference()) {
@@ -290,7 +289,15 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
       const name=lang==='de'?germanTitle.replace(/Gerade Bewegung/g,'Gleichgerichtete Bewegung')
         .replace(/gerade Bewegung/g,'gleichgerichtete Bewegung').replace(/gerader Bewegung/g,'gleichgerichteter Bewegung')
         .replace(/schiefe Annäherung/g,'Annäherung durch Seitenbewegung').replace(/auf Takt-Eins/g,'auf dem ersten Schlag'):rule.en || translateRuleTitle(rule.code,rule.title,lang);
-      const caption=element('div',name.replace(/\s*\(§[^)]*\)/g,''));
+      const cleanName=name.replace(/\s*\(§[^)]*\)/g,'');
+      const toggleLabel=element('label',null,'rule-enable-toggle');
+      const toggle=element('input');
+      toggle.type='checkbox';
+      toggle.setAttribute('aria-label',tr('Regel aktivieren · ','Enable rule · ')+cleanName);
+      toggleLabel.title=tr('Regel ein- oder ausschalten','Enable or disable rule');
+      toggleLabel.append(toggle);
+      row.append(toggleLabel);
+      const caption=element('div',cleanName);
       const original=element('small',tr('Standard','Default')+' · '+colors.find(([c])=>c===rule.severity)[1]+' · '+rule.cost);
       caption.append(original);
       const impact = element('small');
@@ -306,33 +313,57 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
       }
       function sync() {
         const value=current()[rule.id] || rule;
-        range.value=number.value=value.cost;
-        if (count) impact.textContent=tr('Im Satz','In score')+' · '+count+' × '+value.cost+' = '+(count*value.cost)+' '+tr('Punkte','points');
-        level.value=value.severity;
-        row.className='score-fields weight-control severity-'+value.severity;
+        const isOff=value.severity==='off';
+        toggle.checked=!isOff;
+        if (!isOff) {
+          range.value=number.value=value.cost;
+          level.value=value.severity;
+        } else {
+          range.value=number.value=rule.cost;
+          level.value=rule.severity;
+        }
+        level.disabled=isOff;
+        range.disabled=isOff;
+        number.disabled=isOff;
+        if (count) impact.textContent=isOff
+          ? tr('Im Satz','In score')+' · '+count+' × ('+tr('ausgeschaltet','disabled')+')'
+          : tr('Im Satz','In score')+' · '+count+' × '+value.cost+' = '+(count*value.cost)+' '+tr('Punkte','points');
+        row.className='score-fields weight-control'+(isOff ? ' severity-off' : ' severity-'+value.severity);
+        row.dataset.off=String(isOff);
         row.dataset.changed=String(!!custom[rule.id]);
       }
-      function set(cost) {
-        const overrides=normalizeProfile({[rule.id]:{severity:level.value,cost}});
+      function set(severity, cost) {
+        const overrides=normalizeProfile({[rule.id]:severity==='off' ? {severity:'off',cost:0} : {severity,cost}});
         if (overrides[rule.id]) custom[rule.id]=overrides[rule.id];
         else delete custom[rule.id];
         active=true;
         save();
         for (const other of list.querySelectorAll('[data-rule]')) other.sync();
+        syncSectionBadges();
       }
-      level.onchange=()=>set(+range.value);
+      toggle.onchange=()=>set(toggle.checked ? level.value : 'off', +range.value || rule.cost);
+      level.onchange=()=>set(level.value, +range.value);
       range.oninput=()=>{ number.value=range.value; };
-      range.onchange=()=>set(+range.value);
+      range.onchange=()=>set(level.value, +range.value);
       number.oninput=()=>{ if (number.value && number.validity.valid) range.value=number.value; };
-      number.onchange=()=>{if(number.value && number.validity.valid) set(+number.value); else sync();};
-      row.append(action('↺',()=>{level.value=rule.severity;set(rule.cost);}));
+      number.onchange=()=>{if(number.value && number.validity.valid) set(level.value, +number.value); else sync();};
+      row.append(action('↺',()=>{level.value=rule.severity;set(rule.severity,rule.cost);}));
       row.lastChild.title=tr('Regel zurücksetzen','Reset rule');
       row.sync=sync;
       sync();
       return row;
     }
+    const sectionBadges = [];
+    function syncSectionBadges() {
+      const activeRules = current();
+      for (const { badge, rules } of sectionBadges) {
+        const offCount = rules.filter(r => activeRules[r.id]?.severity === 'off').length;
+        badge.textContent = offCount ? ` · ${offCount} ${tr('aus','off')}` : '';
+      }
+    }
     function render() {
       list.replaceChildren();
+      sectionBadges.length = 0;
       let chapter;
       const query=search.value.toLowerCase().trim();
       for (const section of catalog) {
@@ -350,13 +381,17 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
           list.append(element('h3',chapter[lang==='de'?0:1]));
         }
         const item=element('details');
-        item.append(element('summary',(lang==='de'?de:title)));
+        const summaryEl=element('summary',(lang==='de'?de:title));
+        const offBadge=element('span','','rule-section-off');
+        summaryEl.append(offBadge);
+        sectionBadges.push({ badge: offBadge, rules });
+        item.append(summaryEl);
         if (examples[number]) item.append(element('p',examples[number][lang==='de'?0:1],'muted'));
-        if (!rules.length) item.append(element('p',tr('Kein eigener Regler für diesen Abschnitt.','No separate control for this section.'),'muted'));
         for (const r of shown) item.append(control(r));
         item.open=showHits.checked || !!query || !!color.value || !!target && shown.some(r=>r.id===target.id);
         list.append(item);
       }
+      syncSectionBadges();
       if (!list.childElementCount) list.append(element('p',tr('Keine Treffer','No matches')));
     }
     search.oninput=render;

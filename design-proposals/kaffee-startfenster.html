@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Kontrapunkt · Drei Entwürfe für das Startfenster</title>
+<style>
+:root{color-scheme:light;--ink:#202b25;--dim:#53635b;--green:#28614c;--deep:#174636;--pale:#e4efe8;--line:#d4d9d2;--paper:#faf9f5;--serif:Georgia,'Times New Roman',serif;--sans:system-ui,'Segoe UI',sans-serif}
+*{box-sizing:border-box}
+body,h1,h2,p,figure,figcaption{margin:0}
+body{background:var(--paper);color:var(--ink);font:15px/1.5 var(--sans)}
+button,input{font:inherit;color:inherit;accent-color:var(--green)}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:9px;background:transparent;border:0;border-radius:6px;min-height:44px;padding:8px 15px;font-weight:600;line-height:1.28}
+button:hover{background:#e8ede7}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:3px solid #a9501d;outline-offset:3px}
+::selection{background:#c9e6d3;color:#143a2f}
+[hidden]{display:none!important}
+.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.icon.ext{width:16px;height:16px;stroke-width:2}
+header{display:flex;align-items:center;gap:22px;justify-content:space-between;padding:18px 0}
+main,header{width:min(1420px,94%);margin:auto}
+h1,h2,.logotype,.dummy h3{font-family:var(--serif);font-weight:normal;line-height:1.12;letter-spacing:-.03em}
+h1{font-size:27px}
+nav,.utilities,.bar,.actions,.choice,.reopen,.remember{display:flex;align-items:center}
+nav{gap:4px;padding:4px;background:#e8ebe4;border-radius:9px}
+nav button,.utilities button{font-size:14px}
+nav button{gap:10px;color:#40554c;min-height:40px}
+nav button span{font:italic 19px var(--serif)}
+nav [aria-pressed=true]{color:white;background:var(--deep)}
+nav button:hover:not([aria-pressed=true]){background:white}
+.utilities{gap:5px}
+.utilities button{padding-inline:11px}
+.sheet{position:relative;isolation:isolate;border-radius:14px;overflow:hidden;background:var(--paper);min-height:clamp(530px,calc(100svh - 240px),850px);display:grid;grid-template-columns:minmax(0,1fr);place-items:center}
+.dummy{position:absolute;inset:0;padding:24px 3.2%;user-select:none;background:var(--paper)}
+.bar{gap:13px;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:22px;line-height:1.25}
+.logotype{font-weight:bold;font-size:30px}
+.ghost,.paper,.side{border:1px solid var(--line);background:white;border-radius:7px}
+.ghost{padding:6px 12px;font-size:14px}
+.bar .space{margin-left:auto}
+.bar .ghost{display:flex;gap:8px;align-items:center}
+.dummyGrid{display:grid;grid-template-columns:1fr minmax(240px,27%);gap:22px}.paper:last-child{grid-column:1/-1}.paper:last-child svg{max-width:790px}
+.paper,.side{padding:22px;min-width:0}
+.dummy h3{font-size:22px;font-weight:bold;margin:0 0 18px}
+.paper>svg{width:100%;display:block}
+.toolrow{display:flex;align-items:center;gap:20px;background:#f2f4ef;padding:10px 15px;margin-bottom:15px;border-radius:5px}
+.line{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:14px}
+.line .ghost{min-width:50%}
+.fakeAction{background:var(--green);font-weight:600;color:white;border-radius:6px;padding:10px 14px;text-align:center;margin-top:24px}
+.backdrop{position:absolute;inset:0;background:rgb(17 33 28 / .46);backdrop-filter:blur(1.7px)}
+.window{min-width:0;position:relative;margin:32px 0;max-width:calc(100% - 32px);width:536px;overflow:hidden;background:#fff;border-radius:14px;box-shadow:0 18px 60px #10231e42,0 4px 12px #10231e20}
+.close{z-index:2;position:absolute;right:9px;top:9px;width:44px;padding:0;border-radius:50%}
+.close .icon{width:24px;height:24px}
+.close:focus-visible{outline-offset:0}
+.window h2{color:var(--deep);font-size:32px;text-wrap:balance}
+.window p{color:#394d43;line-height:1.56;text-wrap:pretty}
+.go{background:var(--green);color:white;min-height:48px}
+.go:hover{background:var(--deep)}
+.pay{color:var(--deep);background:white;border:1px solid #799986;min-height:46px;font-size:14px}
+.pay:hover{background:#f0f7f2;border-color:var(--green)}
+.remember{cursor:pointer;gap:10px;min-height:44px;color:var(--dim);font-size:14px;width:fit-content}
+.remember input{width:18px;height:18px;flex:none;margin:0}
+.payMessage{margin:12px auto 0;font-size:14px;line-height:1.45;color:#174636;font-weight:600}
+.a .window{text-align:center}
+.a .upper{padding:22px 40px 24px}
+.a .device{display:block;width:min(100%,324px);margin:0 auto 13px}
+.a .upper p{max-width:395px;margin:12px auto 20px}
+.a .go{width:100%}
+.a .support{padding:18px 32px;background:#eff5ef;display:flex;gap:16px;align-items:center;justify-content:space-between;text-align:left}
+.a .support p{font-size:14px;margin:0;max-width:207px}
+.a .support p strong{display:block}
+.a .remember{margin:6px auto 8px}
+.a .payMessage{padding:0 28px}
+.b .window{width:724px;display:grid;grid-template-columns:38% 1fr;background:#fffdf6}
+.plate{display:flex;align-items:center;justify-content:center;background:#123f34;color:#fff4d8;overflow:hidden}
+.plate svg{width:100%;max-height:465px}
+.b .letter{padding:54px 38px 22px}
+.b .letter h2{font-size:39px}
+.b .letter p{margin:16px 0 24px}
+.b .actions{gap:11px;flex-direction:column}
+.b .actions button{width:100%;min-height:48px;font-size:15px}
+.b .pay{background:#f6cb68;color:#342918;border:0}
+.b .pay:hover{background:#efbb44}
+.b .remember{margin-top:14px}
+.c .window{width:588px;padding:32px 36px 14px}
+.c .stamp{width:94px;flex:none}
+.c .letter{display:flex;align-items:center;gap:22px;padding-right:15px}
+.c .letter h2{font-size:29px}
+.c .letter p{margin:10px 0 0;font-size:15px}
+.c .actions{margin-top:24px;gap:15px}
+.c .go{min-width:185px}
+.c .pay{background:transparent;color:#914325;border:0;font-size:15px;min-height:48px;text-decoration:underline;text-underline-offset:4px}
+.c .pay:hover{background:#f8eee6}
+.c .foot{border-top:1px solid var(--line);margin-top:20px;padding-top:8px}
+.reopen{position:relative;flex-direction:column;gap:14px;box-shadow:0 3px 24px #21372c17;border:1px solid var(--line);padding:24px;border-radius:10px;background:white;text-align:center;max-width:90%}
+.reopen p{font-size:14px;color:var(--dim)}
+figcaption{padding:18px 0;display:grid;grid-template-columns:1fr auto;align-items:center;gap:18px}
+figcaption h2{font-size:23px;margin-bottom:5px}
+figcaption p,footer{font-size:14px;color:var(--dim)}
+.choice{gap:6px}
+.choice button{padding:0;width:44px;border:1px solid #bdc9be}
+footer{padding:13px 0 20px;border-top:1px solid var(--line);display:flex;gap:8px 22px;justify-content:space-between;flex-wrap:wrap}
+footer strong{color:var(--deep)}
+@media(max-width:980px){
+  header{flex-wrap:wrap;gap:10px}
+  nav{order:3;flex:1 0 100%}
+  nav button{flex:1}
+  .sheet{min-height:520px}
+}
+@media(max-width:710px){
+  .dummy{padding-inline:20px}
+  .dummyGrid{display:block}
+  .side,.bar .ghost:not(.space){display:none}
+  .bar .space{font-size:12px}
+  main,header{width:96%}
+  header{padding:10px 6px}
+  .window{margin:20px 0;max-width:calc(100% - 24px)}
+  .b .window{display:block;width:440px}
+  .b .plate{height:142px}
+  .plate svg{width:148px;margin-top:-3px;mask-image:linear-gradient(to right,transparent,#000 12%,#000 88%,transparent)}
+  .b .close{color:white;background:var(--deep)}
+  .b .close:hover{background:#2c6250}
+  .b .letter{padding:20px 26px 12px}
+  .b .letter h2{font-size:30px}
+  .b .letter p{margin:10px 0 16px}
+  .b .remember{margin-top:7px}
+  .c .window{padding:24px 24px 12px}
+  .c .stamp{width:74px}
+  .c .letter{gap:16px}
+  .a .upper{padding:22px 26px}
+  .a .support{padding:14px 26px}
+  .a .device{width:76%}
+  .a .close{top:3px;right:3px}
+  figcaption,footer{margin:0 8px}
+  figcaption{padding:14px 0}
+  h1{font-size:23px}
+  .utilities button{padding-inline:6px}
+  .utilities .printText{display:none}
+}
+@media(max-width:550px){
+  .sheet{min-height:465px}
+  .logotype{font-size:23px}
+  nav button{font-size:13px;padding:6px 3px;gap:5px}
+  nav button span{font-size:16px}
+  .window .letter h2,.window h2{font-size:27px}
+  .a .upper,.b .letter{padding-inline:20px}
+  .a .support{display:block;text-align:center;padding:15px 20px}
+  .a .support p{max-width:none;margin:0 auto 11px}
+  .a .support button{width:100%}
+  .a .remember{margin:3px auto;font-size:13px}
+  .a .device{min-height:64px}
+  .a .upper p{margin:10px auto 16px}
+  .c .letter{display:block;padding:0}
+  .c .stamp{width:66px;margin-bottom:10px}
+  .c .actions{flex-direction:column;gap:4px;margin-top:16px}
+  .c .actions button{width:100%}
+  .c .foot{margin-top:8px}
+  .remember{font-size:13px}
+  .choice{display:none}
+  figcaption{display:block}
+  .b .plate{height:128px}
+  .plate svg{width:125px}
+}
+@media(max-width:395px){
+  nav button span{display:none}
+  h1{font-size:21px}
+  .window .letter h2,.window h2{font-size:25px}
+  .c .window{padding-inline:18px}
+  .utilities{gap:0}
+  .utilities button{min-width:38px}
+  .bar{gap:5px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .window{animation:appear .24s cubic-bezier(.15,.83,.3,1)}
+ @keyframes appear{from{transform:translateY(5px);box-shadow:0 5px 16px #10231e26}}
+}
+@media(max-width:365px){h1 span{display:none}}@page{size:A4 landscape;margin:12mm}
+@media print{
+  body{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  header,footer,.choice,.reopen,.payMessage{display:none!important}
+  main{width:100%}
+  figure,figure[hidden]{display:block!important;break-after:page;break-inside:avoid}
+  figure:last-of-type{break-after:auto}
+  .sheet{min-height:154mm}
+  .window[hidden],.backdrop[hidden]{display:block!important}
+  .b .window[hidden]{display:grid!important}
+  figcaption{padding-top:12px}
+  figcaption p:after{content:"  ·  Entwurf ohne Zahlungsfunktion"}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<symbol id="cross" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="ext" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+<symbol id="print" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H3v-7q0-2 2-2h14q2 0 2 2v7h-3M6 14h12v7H6zM17 11h1"/></symbol>
+<symbol id="cup" viewBox="0 0 24 24"><path d="M3 9h14v4q0 7-7 7t-7-7zM17 10h1.7a3 3 0 0 1 0 6h-2.2M3 21h15M7 6c-2-2 2-2 0-4M12 6c-2-2 2-2 0-4"/></symbol>
+<symbol id="left" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol id="note" viewBox="0 0 24 24"><path d="M8 17V6l13-3v11M8 10l13-3"/><ellipse cx="5" cy="17.5" rx="3" ry="2.5"/><ellipse cx="18" cy="14.5" rx="3" ry="2.5"/></symbol>
+<path id="g" fill="currentColor" fill-rule="evenodd" d="M22 56C6 55 1 41 8 29 13 21 24 13 21 5 15 8 15 16 17 26L25 61Q27 72 19 74C9 76 8 64 14 64C20 64 19 71 15 71Q25 76 23 62L22 56ZM19 36Q10 40 17 47C8 43 12 33 18 32L17 26C1 42 13 55 22 54ZM20 36L24 54C36 50 31 34 20 36ZM19 32C34 28 40 51 24 56L23 54 19 36 18 32ZM17 21C24 13 24 6 21 0Q11 7 16 25Z"/>
+<g id="quarter" fill="currentColor"><ellipse rx="6.4" ry="4.3" transform="rotate(-23)"/><path d="M5 -1h1.2v-32H5z"/></g>
+<g id="half" fill="currentColor"><ellipse rx="6.4" ry="4.3" transform="rotate(-23)"/><ellipse rx="5" ry="2.2" fill="#fff" transform="rotate(-35)"/><path d="M5 -1h1.2v-32H5z"/></g>
+<g id="whole" fill="currentColor"><ellipse rx="7.5" ry="4.6"/><ellipse rx="3.1" ry="4" fill="white" transform="rotate(-32)"/></g>
+<g id="stave" stroke="currentColor" stroke-width=".85"><path d="M0 0h750M0 10h750M0 20h750M0 30h750M0 40h750M0 0v40M190 0v40M330 0v40M470 0v40M610 0v40M750 0v40"/></g>
+<symbol id="excerpt" viewBox="0 0 770 125">
+<g transform="translate(10 40)">
+<use href="#stave"/><use href="#g" transform="translate(7 -15)"/>
+<use href="#whole" x="111" y="45"/><use href="#whole" x="260" y="35"/>
+<use href="#whole" x="400" y="40"/><use href="#whole" x="540" y="45"/><use href="#whole" x="680" y="30"/>
+</g></symbol>
+<symbol id="accompaniment" viewBox="0 0 770 208">
+<g transform="translate(10 44)"><use href="#stave"/><use href="#g" transform="translate(7 -15)"/>
+<use href="#half" x="60" y="25"/><use href="#quarter" x="124" y="30"/><use href="#quarter" x="158" y="35"/>
+<use href="#quarter" x="207" y="40"/><use href="#quarter" x="242" y="30"/><use href="#quarter" x="277" y="35"/><use href="#quarter" x="312" y="40"/>
+<use href="#half" x="346" y="30"/><use href="#half" x="416" y="40"/>
+<use href="#quarter" x="487" y="45"/><use href="#quarter" x="522" y="40"/><use href="#quarter" x="557" y="35"/><use href="#quarter" x="592" y="30"/>
+<use href="#whole" x="680" y="35"/>
+</g>
+<g transform="translate(10 141)"><use href="#stave"/><use href="#g" transform="translate(7 -15)"/>
+<use href="#whole" x="60" y="45"/><use href="#whole" x="207" y="35"/><use href="#whole" x="346" y="40"/><use href="#whole" x="487" y="45"/><use href="#whole" x="680" y="30"/>
+</g>
+</symbol>
+<!-- A: D–F–E–D, zweigeteilte Notenzeile und Tasse. -->
+<symbol id="aDevice" viewBox="0 0 344 86">
+<g fill="none" stroke="#88a394" stroke-width=".95">
+<path d="M2 24h113M2 32h113M2 40h113M2 48h113M2 56h113M229 24h113M229 32h113M229 40h113M229 48h113M229 56h113"/>
+</g>
+<g color="#235842">
+<use href="#g" transform="translate(8 11) scale(.8)"/>
+<use href="#quarter" transform="translate(43 60) scale(.83)"/><use href="#quarter" transform="translate(62 52) scale(.83)"/><use href="#quarter" transform="translate(81 56) scale(.83)"/><use href="#quarter" transform="translate(100 60) scale(.83)"/>
+<use href="#half" transform="translate(244 48) scale(.83)"/><use href="#half" transform="translate(278 40) scale(.83)"/><use href="#whole" transform="translate(314 44) scale(.83)"/>
+<path d="M298 24v32M334 24v32" stroke="currentColor" stroke-width="1"/><path d="M339 24v32" stroke="currentColor" stroke-width="3"/>
+</g>
+<path d="M188 38h9c20 0 11 22-6 22h-7" fill="none" stroke="#205340" stroke-width="4"/>
+<path fill="#205340" d="M139 32h56v8q0 25-22 28h-12q-22-3-22-28zM128 70h81q-4 6-23 6h-35q-19 0-23-6Z"/>
+<ellipse cx="167" cy="33" rx="28" ry="4.4" fill="#205340"/><ellipse cx="167" cy="33.5" rx="23" ry="2.5" fill="#f3d9a0"/>
+<path d="M146 41q0 16 13 21M160 24c-9-8 9-12 0-20M173 24c-9-8 9-12 0-20" stroke-linecap="round" fill="none" stroke="#c58b3f" stroke-width="2.4"/>
+</symbol>
+<!-- B: geometrischer Zweifarbdruck. Die beiden Stimmen kreuzen sich im Dampf. -->
+<path id="swirl" d="M-20 99C64 5 156 168 302 40"/>
+<path id="swirl2" d="M-10 33C88 108 164 5 288 125"/>
+<g id="diamond"><path d="M0-7 6 0 0 7-6 0Z" fill="currentColor"/><path d="M5.5 0v-31" fill="none" stroke="currentColor" stroke-width="1.5"/></g>
+<g id="bean"><path d="M0-10C-13-7-13 9 0 10Q-4 5-1 0T0-10ZM2-10C15-7 15 9 2 10Q-2 5 1 0T2-10Z" fill="currentColor"/></g>
+<symbol id="bDevice" viewBox="0 0 280 394">
+<g transform="translate(0 26)" fill="none" stroke="#8ab59c" stroke-width=".85">
+<use href="#swirl"/><use href="#swirl" y="8"/><use href="#swirl" y="16"/><use href="#swirl" y="24"/><use href="#swirl" y="32"/>
+<g stroke="#e0b56d"><use href="#swirl2"/><use href="#swirl2" y="8"/><use href="#swirl2" y="16"/><use href="#swirl2" y="24"/><use href="#swirl2" y="32"/></g>
+</g>
+<g color="#fff4d8"><use href="#diamond" x="27" y="118"/><use href="#diamond" x="75" y="108"/><use href="#diamond" x="208" y="135"/><use href="#diamond" x="248" y="119"/></g>
+<g color="#f0bc63"><use href="#diamond" x="46" y="106"/><use href="#diamond" x="188" y="102"/><use href="#diamond" x="255" y="151"/></g>
+<circle cx="139" cy="230" r="95" fill="#f3bd62"/>
+<circle cx="139" cy="230" r="102" fill="none" stroke="#f3bd62" stroke-width="1.1" stroke-dasharray="1 5" stroke-linecap="round"/>
+<g fill="#123f34">
+<path d="M111 192C62 165 149 140 92 116C171 140 87 170 111 192ZM139 186C79 138 201 107 141 51C222 105 112 139 139 186ZM158 192C128 158 199 149 171 128C219 151 154 164 158 192Z"/>
+<path d="M64 210h132c3 43-12 68-47 77h-38c-35-9-50-34-47-77Z"/>
+<ellipse cx="130" cy="210" rx="66" ry="17"/>
+<path d="M191 207C247 195 237 258 174 258L176 248C220 248 231 210 191 218Z"/>
+<path d="M45 287c24 25 159 25 184 0Z"/>
+</g>
+<g fill="#fff5dc"><ellipse cx="130" cy="210" rx="61" ry="13"/><path d="M73 221q9 42 43 59-37-4-43-59Z"/></g>
+<ellipse cx="130" cy="214" rx="52" ry="8" fill="#123f34"/>
+<g fill="none" stroke="#f3bd62" stroke-width="1.6"><path d="M102 240q26 16 72 0M108 248q25 13 63-1M114 256q21 10 54-2M121 264q18 5 43-3M129 271q12 1 29-3"/></g>
+<g color="#f3bd62"><use href="#bean" transform="translate(139 355) rotate(34) scale(.85)"/><path fill="none" stroke="currentColor" stroke-width=".9" d="M66 355h53M159 355h53"/></g>
+</symbol>
+<g id="sprig" fill="currentColor"><path d="M46 81Q20 76 16 42" stroke="currentColor" fill="none" stroke-width="2"/><path d="M16 49Q8 38 18 30Q22 38 16 49M20 61Q9 60 8 49Q17 50 20 61M21 61Q18 51 26 46Q30 54 21 61M29 73Q20 75 13 66Q24 65 29 73M32 74Q23 63 32 59Q37 66 32 74M44 80Q34 89 25 82Q34 76 44 80"/></g>
+<symbol id="cDevice" viewBox="0 0 100 100">
+<g color="#974b2e"><circle cx="50" cy="50" r="49" fill="#f7ede1"/>
+<circle cx="50" cy="50" r="46.5" stroke="currentColor" stroke-width="1.2" fill="none"/>
+<use href="#sprig"/><use href="#sprig" transform="translate(100) scale(-1 1)"/>
+<path fill="currentColor" d="M34 42h29v7q0 14-14 14T34 49ZM31 65h36q-5 5-18 5t-18-5Z"/>
+<path d="M62 45q17-3 6 9l-8 2M42 34V22l16-4v12M42 25l16-4" stroke="currentColor" stroke-width="2.6" fill="none"/>
+<g fill="currentColor"><ellipse cx="38" cy="34" rx="5.2" ry="3.5" transform="rotate(-16 38 34)"/><ellipse cx="54" cy="30" rx="5.2" ry="3.5" transform="rotate(-16 54 30)"/><path d="M50 76l4 5-4 5-4-5Z"/></g></g>
+</symbol>
+</defs>
+</svg>
+<header>
+  <h1>Startfenster<span> für Kontrapunkt</span></h1>
+  <nav aria-label="Entwurf wählen"></nav>
+  <div class="utilities">
+    <button id="lang" title="Sprache der Entwürfe wechseln">EN</button>
+    <button id="printButton" aria-label="Alle drei Entwürfe drucken" title="Alle drei Entwürfe drucken"><svg class="icon" aria-hidden="true"><use href="#print"/></svg><span class="printText">Alle drucken</span></button>
+  </div>
+</header>
+<main>
+<noscript>Bitte aktiviere JavaScript für diese lokale Entwurfsansicht. Sie lädt keine externen Inhalte.</noscript>
+<div id="previews"></div>
+<footer><span><strong>Vorschau ohne Zahlung.</strong> Die Entwürfe speichern keine Einstellungen.</span><span>Schließen mit ×, Esc, Klick neben das Fenster oder „Zur Partitur“.</span></footer>
+</main>
+<script>
+const designs = [
+  ['Notenblatt','Die Melodie führt ins Programm. Die Einladung zum Kaffee hat unten einen eigenen Platz.'],
+  ['Kaffeepause','Das große Tassenmotiv und die persönliche Begrüßung geben der Einladung mehr Gewicht.'],
+  ['Widmung','Eine kurze Begrüßung lässt viel von der Partitur sichtbar. Der Kaffeelink steht neben dem Einstieg.']
+]
+const copy = {
+  de: {
+    title:'Kontrapunkt', rules:'Regeln', again:'Kaffee', score:'Partitur', band:'Besetzung', gen:'Kontrapunkt berechnen',
+    voice:['Sopran','Mezzosopran','Alt','Tenor','Bass'], role:['Cantus','Aus','Spezies 2','Spezies 3','Spezies 1'],
+    headlines:['Willkommen bei Kontrapunkt','Zeit für einen Kaffee?','Viel Freude mit Kontrapunkt!'],
+    bodies:[
+      'Wähle eine Vorlage oder schreib deine eigene Melodie. Hör dir an, wie die Stimmen zusammenspielen.',
+      'Ich entwickle Kontrapunkt für alle, die gern mehrstimmig schreiben. Wenn dir das Programm gefällt, freue ich mich über einen Kaffee.',
+      'Wenn dir das Programm hilft, kannst du mir einen Kaffee ausgeben.'
+    ],
+    question:'Gefällt dir Kontrapunkt?',thanks:'Ich freue mich über einen Kaffee.',
+    go:'Zur Partitur', pay:'Kaffee per PayPal', close:'Schließen', remember:'Beim Start nicht mehr anzeigen',
+    notice:'Nur ein Entwurf. PayPal würde sich in einem neuen Tab öffnen.', reopen:'Fenster erneut ansehen',
+    off:'Im Entwurf würde der nächste Start direkt zur Partitur führen.', done:'Das Startfenster ist geschlossen.'
+  },
+  en: {
+    title:'Counterpoint',rules:'Rules',again:'Coffee',score:'Score',band:'Ensemble',gen:'Generate counterpoint',
+    voice:['Soprano','Mezzo-soprano','Alto','Tenor','Bass'], role:['Cantus','Off','Species 2','Species 3','Species 1'],
+    headlines:['Welcome to Counterpoint','Time for a coffee?','Enjoy Counterpoint!'],
+    bodies:[
+      'Pick a preset or write your own melody. Listen to how the voices fit together.',
+      'I make Counterpoint for people who love writing for several voices. If you enjoy using it, you can buy me a coffee.',
+      'If you find Counterpoint useful, you can buy me a coffee.'
+    ],
+    question:'Enjoying Counterpoint?',thanks:'You can buy me a coffee.',
+    go:'Go to score',pay:'Coffee via PayPal', close:'Close', remember:'Don’t show this at startup',
+    notice:'Preview only. PayPal would open in a new tab.',reopen:'Show window again',
+    off:'The next launch would take you straight to the score.',done:'The welcome window is closed.'
+  }
+}
+let selected=0, language='de'
+const nav=document.querySelector('nav'), previews=document.getElementById('previews')
+const ico=(id, cls='icon')=>'<svg class="'+cls+'" aria-hidden="true"><use href="#'+id+'"/></svg>'
+const art=(id,cls,v)=>'<svg aria-hidden="true" class="'+cls+'" viewBox="0 0 '+v+'"><use href="#'+id+'"/></svg>'
+const letters=['A','B','C']
+const panels=()=>[...previews.querySelectorAll('figure')]
+nav.innerHTML=designs.map(([name],i)=>'<button data-idx="'+i+'" aria-pressed="false"><span>'+letters[i]+'</span>'+name+'</button>').join('')
+function surroundings(t){
+  const line=t.voice.map((v,i)=>'<div class="line"><span>'+v+'</span><span class="ghost">'+t.role[i]+'</span></div>').join('')
+  return '<div class="dummy" aria-hidden="true"><div class="bar"><span class="logotype">'+t.title+'</span><span class="ghost">'+t.rules+'</span><span class="ghost space">'+ico('cup')+t.again+'</span><span class="ghost">EN / DE</span></div>'+
+  '<div class="dummyGrid"><div class="paper"><h3>Cantus</h3><div class="toolrow">'+ico('note')+' D · Dorian</div>'+art('excerpt','','770 125')+'</div>'+
+  '<div class="side"><h3>'+t.band+'</h3>'+line+'<div class="fakeAction">'+t.gen+'</div></div>'+
+  '<div class="paper"><h3>'+t.score+'</h3>'+art('accompaniment','','770 208')+'</div></div></div>'
+}
+function panel(i,t) {
+  const close='<button class="close" aria-label="'+t.close+'">'+ico('cross')+'</button>'
+  const title='<h2 id="title'+i+'">'+t.headlines[i]+'</h2><p>'+t.bodies[i]+'</p>'
+  const go='<button class="go">'+t.go+ico('arrow')+'</button>'
+  const pay='<button class="pay" aria-describedby="hint'+i+'">'+ico('cup')+t.pay+ico('ext','icon ext')+'</button>'
+  const check='<label class="remember"><input type="checkbox">'+t.remember+'</label>'
+  const msg='<div role="status" id="hint'+i+'" class="payMessage" hidden>'+t.notice+'</div>'
+  const layouts=[
+    '<div class="upper">'+art('aDevice','device','344 86')+title+go+'</div><div class="support"><p><strong>'+t.question+'</strong>'+t.thanks+'</p>'+pay+'</div>'+msg+check,
+    '<div class="plate">'+art('bDevice','','280 394')+'</div><div class="letter">'+title+'<div class="actions">'+go+pay+'</div>'+msg+check+'</div>',
+    '<div class="letter">'+art('cDevice','stamp','100 100')+'<div>'+title+'</div></div><div class="actions">'+go+pay+'</div>'+msg+'<div class="foot">'+check+'</div>'
+  ]
+  const f=document.createElement('figure')
+  f.className=letters[i].toLowerCase()
+  f.innerHTML='<div class="sheet" lang="'+language+'">'+surroundings(t)+'<div class="backdrop"></div><section class="window" role="dialog" aria-modal="false" aria-labelledby="title'+i+'">'+close+layouts[i]+'</section>'+
+    '<div class="reopen" hidden><p></p><button class="go">'+ico('cup')+t.reopen+'</button></div></div>'+
+    '<figcaption><div><h2>'+letters[i]+' · '+designs[i][0]+'</h2><p>'+designs[i][1]+'</p></div>'+
+    '<div class="choice"><button class="prev" aria-label="Voriger Entwurf">'+ico('left')+'</button><button class="next" aria-label="Nächster Entwurf">'+ico('arrow')+'</button></div></figcaption>'
+  const get=sel=>f.querySelector(sel)
+  const hide=()=>{
+    get('.window').hidden=get('.backdrop').hidden=true
+    get('.reopen p').textContent=get('input').checked?t.off:t.done
+    get('.reopen').hidden=false
+    get('.reopen button').focus({preventScroll:true})
+  }
+  for(const s of ['.close','.window .go','.backdrop']) get(s).onclick=hide
+  get('.pay').onclick=()=>{get('.payMessage').hidden=false}
+  get('.reopen button').onclick=()=>showPanel(f,true)
+  get('.prev').onclick=()=>choose((i+2)%3,'.prev')
+  get('.next').onclick=()=>choose((i+1)%3,'.next')
+  return f
+}
+function showPanel(f,focus=false) {
+  f.querySelector('.reopen').hidden=f.querySelector('.payMessage').hidden=true
+  f.querySelector('.window').hidden=f.querySelector('.backdrop').hidden=false
+  if(focus)f.querySelector('.window .go').focus({preventScroll:true})
+}
+function choose(i,focus){
+  selected=i
+  panels().forEach((el,k)=>{el.hidden=i!==k;nav.children[k].setAttribute('aria-pressed',String(i===k))})
+  const current=panels()[i]
+  showPanel(current)
+  if(focus)current.querySelector(focus).focus({preventScroll:true})
+}
+function render(){
+  const marks=panels().map(el=>el.querySelector('input').checked)
+  previews.replaceChildren(...designs.map((_,i)=>panel(i,copy[language])))
+  panels().forEach((el,i)=>el.querySelector('input').checked=Boolean(marks[i]))
+  choose(selected)
+}
+nav.onclick=e=>{const btn=e.target.closest('button');if(btn)choose(Number(btn.dataset.idx))}
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!panels()[selected].querySelector('.window').hidden)panels()[selected].querySelector('.close').click()
+})
+document.getElementById('lang').onclick=e=>{
+  language=language==='de'?'en':'de'
+  e.currentTarget.textContent=language==='de'?'EN':'DE'
+  render()
+}
+document.getElementById('printButton').onclick=()=>window.print()
+render()
+</script>
+</body>
+</html>

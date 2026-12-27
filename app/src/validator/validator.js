@@ -17,7 +17,7 @@ import { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, me
 import { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } from '../theory/key.js';
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } from './nct.js';
 import { heldPastBar, isChoraleSong, isSongLine, notesHeldOverBars, phraseEndNotes } from '../theory/phrase.js';
-import { createDissonanceJudge } from '../theory/dissonance.js';
+import { createDissonanceJudge, movesAsOne } from '../theory/dissonance.js';
 
 // Rules that already report a vertical clash; Y61 stays silent on the same step.
 const VERTICAL_CLASH_RULES = new Set(['R06_NCT', 'R47_SIM_2ND', 'R54_FOURTH', 'R55_TRITONE', 'R67_VERT_DISS',
@@ -132,6 +132,7 @@ export const SUBRULE_OVERRIDES = Object.freeze({
   'Y32_MELODY.tonic':          { severity: 'green',  cost: 24 },
   'Y32_MELODY.frequency':      { severity: 'green',  cost: 26 },
   'Y57_MOD_CAD.cadence':       { severity: 'green',  cost: 28 },
+  'G58_FULL_TRIAD.fifth':      { severity: 'green',  cost: 16 },
   'Y59_HARM_RHYTHM.soft':      { severity: 'green',  cost: 28 },
   'Y61_DISSONANCE.harsh':      { severity: 'green',  cost: 30 },
 });
@@ -142,20 +143,6 @@ function formatLoc(step, quarter, barSteps) {
   const beat = (step % barSteps) / quarter + 1;
   if (!Number.isInteger(beat)) return `Takt ${bar}, Schlag ${Math.floor(beat)} und`;
   return `Takt ${bar}, Schlag ${beat}`;
-}
-
-// Whether a validation that does not say otherwise judges Y61.
-let judgeByDefault = false;
-
-/** Runs a search that should avoid badly treated dissonances as well. */
-export async function withDissonanceRule(work) {
-  const before = judgeByDefault;
-  judgeByDefault = true;
-  try {
-    return await work();
-  } finally {
-    judgeByDefault = before;
-  }
 }
 
 /**
@@ -173,8 +160,9 @@ export function validatePiece(piece, {
   frontierStep = null,
   maxRedCount = Infinity,
   // Y61 is judged for the analyzer, the editor and recomposition. Fresh generation
-  // searches without it: there it traded dissonances for other findings.
-  dissonance = judgeByDefault,
+  // searches without it: there it traded dissonances for other findings. The ear (ear.js)
+  // weighs them there, below every red and yellow finding.
+  dissonance = false,
 } = {}) {
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
@@ -801,11 +789,12 @@ function checkHarmony(ctx) {
       } else if (isPenult && chord.isSeventh && (!hasRoot || !hasThird || !hasSeventh)) {
         addV('Y58_INCOMPLETE', h.startStep, `Septakkord ${chord.label} im vorletzten Takt benötigt Grundton, Terz und Septime (§58).`, [], 'penult');
       } else if (!chord.isSeventh && (!hasRoot || !hasFifth)) {
-        addV('G58_FULL_TRIAD', h.startStep, `Akkord ${chord.label} ohne alle 3 Dreiklangstöne (§58 Empfehlung).`);
+        // The fifth is the first note to give up: without the root the chord turns ambiguous.
+        addV('G58_FULL_TRIAD', h.startStep, `Akkord ${chord.label} ohne alle 3 Dreiklangstöne (${hasRoot ? 'Quinte' : 'Grundton'} fehlt, §58 Empfehlung).`, [], hasRoot ? 'fifth' : 'root');
       }
     } else if (isPenult && soundingCount === 2 && (effPcMask & (effPcMask - 1)) === 0) {
       // §58 p. 49 [GREEN]: In 2 voices, penultimate chord should have at least 2 distinct chord tones on beat 1
-      addV('G58_FULL_TRIAD', h.startStep, `Zweistimmiger Penultima-Akkord ${chord.label} sollte mindestens 2 verschiedene Akkordtöne auf Schlag 1 enthalten (§58).`);
+      addV('G58_FULL_TRIAD', h.startStep, `Zweistimmiger Penultima-Akkord ${chord.label} sollte mindestens 2 verschiedene Akkordtöne auf Schlag 1 enthalten (§58).`, [], 'duet');
     }
 
     // §8 Fn. 6: In V7 (4v penultimate), the chord 7th (degree IV) must resolve stepwise down to degree III in next harmony!
@@ -2336,7 +2325,8 @@ function checkClashes(ctx, at) {
   if (nonSusNcts.length > 0 && (anyNctOnset || isBeat3)) {
     let flaggedNctStep = false;
     // Part A1 [RED]: 2+ simultaneous non-suspension NCTs creating a severe clash (m2=1, m9=13, M7=11, Bass-TT=6)
-    if (nonSusNcts.length >= 2 && editableNcts.length > 0) {
+    // Passing notes in thirds, sixths or tenths are no cluster (§67 exc.); each is then judged like a single one.
+    if (nonSusNcts.length >= 2 && editableNcts.length > 0 && !movesAsOne(nonSusNcts, actualBass.pitch, half)) {
       let dissPairs = 0;
       let hasSevere = false;
       let hasModerateHarsh = false;

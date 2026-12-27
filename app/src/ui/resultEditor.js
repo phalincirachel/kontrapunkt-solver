@@ -686,6 +686,12 @@ export function initResultEditor({
   }, true);
 
   container.addEventListener('keydown', event => {
+    if (event.key === ' ') {
+      if (!getResult() || event.target !== container || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      if (!event.repeat) onTogglePlay?.();
+      return;
+    }
     if (!drawer.classList.contains('open') || activeVoiceId == null || isPlaying()) return;
     const key = event.key.toLowerCase();
     const modKey = event.metaKey || event.ctrlKey;
@@ -750,7 +756,6 @@ export function initResultEditor({
       return;
     }
 
-    if (key === ' ') { event.preventDefault(); onTogglePlay?.(); return; }
     if (key === 'insert' && !event.altKey) { event.preventDefault(); act(insertBar); return; }
     if (key === 'n' && !event.altKey) {
       event.preventDefault();

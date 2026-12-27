@@ -1205,7 +1205,8 @@ function evaluateMeasureCombination({
     const has5 = effPcs.has(chord.fifthPc);
     if (!has3 || (!has1 && !has5)) cost += 590;
     else if (isPenult && !chord.isSeventh && (!has1 || !has3 || !has5)) cost += 380;
-    else if (!has1 || !has5) cost += 255; // G58_FULL_TRIAD strongly avoid incomplete triads!
+    else if (!has1) cost += 255; // G58_FULL_TRIAD.root
+    else if (!has5) cost += 200; // G58_FULL_TRIAD.fifth: the gentlest gap
 
     // §52 Avoid doubling a chord tone that forms a harmonic tritone with another sounding chord tone
     if (!keyCtx.isAncient) {

@@ -81,25 +81,41 @@ export class CounterpointAudioPlayer {
     this.voiceGains.clear();
   }
 
-  setVoiceMuted(id, muted) {
+  setVoiceGain(id, value) {
     const gain = this.voiceGains.get(id);
-    if (gain) gain.gain.setTargetAtTime(muted ? 0 : 1,this.ctx.currentTime,0.008);
+    if (gain && this.ctx) {
+      gain.gain.setTargetAtTime(Math.max(0, Math.min(1.5, value)), this.ctx.currentTime, 0.01);
+    }
+  }
+
+  setVoiceMuted(id, muted) {
+    this.setVoiceGain(id, muted ? 0 : 1);
+  }
+
+  _clampStep(step) {
+    return Math.max(this.rangeStart, Math.min(this.totalSteps - 1, Math.floor(step)));
   }
 
   play(piece, bpm = 96, opts = {}) {
-    const { startStep = 0, onStepChange = null, onEnded = null, mutedVoices = new Set() } = opts;
+    const { startStep = 0, onStepChange = null, onEnded = null, mutedVoices = new Set(), getVoiceGain = null } = opts;
+    const { start, end } = timeBounds(piece);
+    const rangeStart = Math.max(start, opts.rangeStart ?? start);
+    const endStep = Math.min(piece.finalSteps ? end : piece.totalSteps, opts.endStep ?? Infinity);
+    if (!Number.isInteger(rangeStart) || !Number.isInteger(endStep) || endStep <= rangeStart) {
+      throw new RangeError('Ungültiger Hörbereich.');
+    }
     this._teardownAudio();
     this.ensureContext();
 
     this.lastPiece = piece;
     this.lastBpm = bpm;
-    this.lastOpts = { onStepChange, onEnded, mutedVoices };
+    this.lastOpts = { onStepChange, onEnded, mutedVoices, getVoiceGain, rangeStart, endStep };
     this.onStepChange = onStepChange;
     this.onEnded = onEnded;
     this.secondsPerStep = 60 / Math.max(40, Math.min(200, bpm)) / (piece.stepsPerQuarter ?? 1);
-    const {start, end} = timeBounds(piece);
-    this.totalSteps = piece.finalSteps ? end : piece.totalSteps;
-    const clampedStart = Math.max(start, Math.min(Math.max(0, this.totalSteps - 1), Math.floor(startStep)));
+    this.rangeStart = rangeStart;
+    this.totalSteps = endStep;
+    const clampedStart = this._clampStep(startStep);
     this.startStep = clampedStart;
     this.currentStep = clampedStart;
     this.pausedStep = clampedStart;
@@ -117,7 +133,7 @@ export class CounterpointAudioPlayer {
 
     for (const vId of piece.activeVoiceIds) {
       const level = this.ctx.createGain();
-      level.gain.value = mutedVoices.has(vId) ? 0 : 1;
+      level.gain.value = getVoiceGain ? Math.max(0, Math.min(1.5, getVoiceGain(vId))) : (mutedVoices.has(vId) ? 0 : 1);
       level.connect(master);
       this.voiceGains.set(vId,level);
       this.activeNodes.push(level);
@@ -143,7 +159,8 @@ export class CounterpointAudioPlayer {
       this.activeNodes.push(vibrato);
 
       for (const span of track.notes) {
-        const spanEnd = span.endStep ?? (span.startStep + span.durationSteps);
+        if (span.startStep >= endStep) break;
+        const spanEnd = Math.min(endStep, span.endStep ?? (span.startStep + span.durationSteps));
         if (spanEnd <= clampedStart) continue;
         const effStart = Math.max(span.startStep, clampedStart);
         const tStart = now + (effStart - clampedStart) * this.secondsPerStep;
@@ -208,7 +225,7 @@ export class CounterpointAudioPlayer {
     const step = this.ctx && this.secondsPerStep > 0
       ? this.startStep + Math.floor(Math.max(0, this.ctx.currentTime - this.startAudioTime) / this.secondsPerStep)
       : this.currentStep;
-    this.pausedStep = Math.max(0, Math.min(Math.max(0, this.totalSteps - 1), step));
+    this.pausedStep = this._clampStep(step);
     this.currentStep = this.pausedStep;
     this.isPlaying = false;
     this.isPaused = true;
@@ -222,7 +239,8 @@ export class CounterpointAudioPlayer {
   }
 
   seek(step) {
-    const clamped = Math.max(0, Math.min(Math.max(0, this.totalSteps - 1), Math.floor(step)));
+    if (!this.lastPiece) return;
+    const clamped = this._clampStep(step);
     this.pausedStep = clamped;
     this.currentStep = clamped;
     if (this.isPlaying && this.lastPiece) {

@@ -36,6 +36,39 @@
     .wrap { max-width: 1380px; margin: auto; padding: 20px clamp(16px, 3vw, 40px) 48px; }
     .page-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 24px; padding-bottom: 16px; }
     .page-header p { color: var(--muted); font-size: 0.83rem; }
+    .coffee-support {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 18px;
+      padding: 14px 17px;
+      border: 1px solid #8b8055;
+      border-left: 3px solid #966721;
+      border-radius: 2px;
+      background: linear-gradient(105deg, #fdfbf4, #f4f1e7);
+      color: #505956;
+      font-size: 0.9375rem;
+      line-height: 1.45;
+    }
+    .coffee-support p { flex: 1 1 20rem; font-weight: 500; letter-spacing: 0.005em; }
+    .coffee-support button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-width: 117px;
+      min-height: 44px;
+      padding: 8px 16px;
+      border: 1px solid #98671f;
+      border-radius: 2px;
+      background: #ede7db;
+      color: var(--ink);
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.045em;
+    }
+    .coffee-support button:disabled { opacity: 1; }
+    .coffee-support svg { color: #966721; }
     h1, h2, h3 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; line-height: 1.1; }
     h1 { font-size: 2.3rem; color: var(--accent-dark); letter-spacing: -0.035em; margin: 0; }
     h2 { font-size: 1.55rem; margin: 0; letter-spacing: -0.028em; }
@@ -277,8 +310,8 @@
     #resultSection { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border); }
     #searchPreview { overflow-anchor: none; margin-block: 10px; }
     /* While the solver searches, its intermediate states take the place of the score. */
-    #resultSection[data-search] :is(.toolbar, .score-editor-drawer, #scoreAssignments, #scoreLocks, #textureReview,
-      #selectionLock, #voiceMuteBar, #scoreContainer, .rule-heading, .rule-pills, .rule-list, #resultKey, #referenceBtn) { display: none; }
+    #resultSection[data-search] :is(.toolbar, .score-editor-drawer, #scoreAssignments, #scoreLocks, #textureReview, #scoreComparison,
+      #selectionLock, #scoreContainer, .rule-heading, .rule-pills, .rule-list, #referenceBtn) { display: none; }
     #resultSection[data-search="solve"] #scoreRepair { display: none; }
     #resultSection[data-blank] :is(#scoreAssignments, .rule-heading, .rule-pills, .rule-list) { display: none; }
     #cameraBtn { position: fixed; right: 16px; bottom: 16px; z-index: 90; border-radius: 999px; padding-inline: 16px; box-shadow: 0 4px 16px #172a2440; }
@@ -286,13 +319,55 @@
     #searchPreviewScore { max-height: 76vh; scrollbar-gutter: stable; }
     .toolbar { margin-bottom: 12px; }
     #bpmSlider { width: 82px; }
-    #bpmLabel { min-width: 58px; font-size: 0.78rem; }
-    #voiceMuteBar { margin-bottom: 12px; }
+    #bpmLabel { min-width: 58px; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
     .tenor-clef { fill:transparent; stroke:none; cursor:pointer; }
     .tenor-clef:hover, .tenor-clef:focus-visible { fill:#1684d51a; stroke:none; outline:none; }
-    #voiceMuteBar > span { font-size:.8rem; color:var(--muted); font-weight:600; }
-    .voice-chip { font-weight: 500; }
-    .voice-chip.muted { opacity: 0.65; text-decoration: line-through; background: var(--subtle); }
+    .mixer-wrap { position: relative; display: inline-flex; }
+    .mixer-btn { display: inline-flex; align-items: center; gap: 6px; }
+    .mixer-btn[aria-expanded="true"] { background: var(--accent-light); color: var(--accent-dark); border-color: #9ab8a7; }
+    .mixer-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+      background: var(--accent); color: #fff; font-size: 0.7rem; font-weight: 700; line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .mixer-popover {
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 95;
+      width: max-content; min-width: 240px; max-width: calc(100vw - 24px); padding: 10px 12px 12px;
+      background: var(--paper); border: 1px solid var(--border); border-radius: 9px;
+      box-shadow: 0 10px 28px rgba(23, 42, 36, 0.16);
+    }
+    .mixer-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .mixer-head strong { font-size: 0.82rem; font-weight: 700; color: var(--ink); }
+    .mixer-head-actions { display: inline-flex; align-items: center; gap: 5px; }
+    .mixer-head .btn-sm { min-height: 26px; padding: 2px 8px; font-size: 0.75rem; }
+    .mixer-strips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+    .mixer-strip {
+      flex: 1 0 82px; display: flex; flex-direction: column; align-items: center; gap: 7px;
+      padding: 8px 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--subtle);
+    }
+    .mixer-strip[data-silent="true"] { opacity: 0.6; }
+    .mixer-strip-name {
+      font-size: 0.76rem; font-weight: 700; color: var(--ink);
+      white-space: nowrap; text-align: center;
+    }
+    .mixer-ms { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; }
+    .mixer-toggle {
+      min-height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 5px;
+      background: var(--paper); color: var(--muted); font-size: 0.73rem; font-weight: 750;
+    }
+    .mixer-toggle:hover { border-color: var(--muted); color: var(--ink); }
+    .mixer-toggle[data-kind="mute"][aria-pressed="true"] { background: var(--red-bg); border-color: var(--red); color: var(--red); }
+    .mixer-toggle[data-kind="solo"][aria-pressed="true"] { background: var(--yellow-bg); border-color: var(--yellow); color: var(--yellow); }
+    .mixer-fader-wrap { height: 96px; display: flex; align-items: center; justify-content: center; }
+    .mixer-fader {
+      writing-mode: vertical-lr; direction: rtl;
+      width: 24px; height: 92px; margin: 0; cursor: pointer;
+    }
+    .mixer-vol { font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
     .score-system + .score-system { border-top: 1px solid var(--border); }
     .score-voice { fill: var(--ink); stroke: none; font: 600 12px system-ui, sans-serif; }
     .score-cantus { fill: var(--accent); stroke: none; font: italic 11px Georgia, serif; }
@@ -335,6 +410,8 @@
     .rule-table tbody tr:last-child td { border-bottom: 0; }
     .rule-table td:nth-child(2) { white-space: nowrap; }
     .rule-position { border: 0; padding: 0; background: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-align: left; white-space: nowrap; }
+    .rule-listen { display:block; min-height:28px; padding:2px 6px; margin:3px 0 0 -6px; border:0; background:transparent; color:var(--accent-dark); font-size:.78rem; }
+    .rule-listen:hover, .rule-listen:focus-visible { background:var(--accent-light); }
     .rule-table .rule-empty { padding: 11px; color: var(--green); }
     @media (max-width: 925px) {
       .workspace { grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -379,6 +456,12 @@
     #scoreAssignments { margin:10px 0 }
     .score-lock { fill:#087f78; stroke:none; pointer-events:none }
     #scoreRepair { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; padding:.35rem 0 }
+    #scoreComparison { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:12px 0; border-block:1px solid var(--border); margin-block:8px; }
+    #scoreComparison p { flex:1 1 270px; margin:0; }
+    #scoreComparison button { min-height:36px; }
+    #scoreComparison :last-child.btn-sm { border-color:var(--accent); color:var(--accent-dark); }
+    #scoreComparison small { display:block; font-size:.84rem; color:var(--muted); }
+    #scoreComparison label { display:flex; align-items:center; gap:6px; min-height:36px; font-size:.84rem; }
     #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
     #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
     #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
@@ -394,8 +477,14 @@
     .catalog details.source { border:0; color:var(--muted); font-size:.8rem }
     .source-text { overflow:auto; max-width:100%; line-height:1.6 }
     .source-text p { margin:8px 0 }
+    .severity-off { --severity-ink: var(--muted); --severity-bg: var(--subtle); }
     .weight-control { border-left:3px solid var(--severity-ink); padding:6px 10px; align-items:center }
     .weight-control[data-changed=true] { background:var(--severity-bg) }
+    .weight-control[data-off=true] { opacity:0.62; background:var(--subtle) }
+    .weight-control[data-off=true] div { text-decoration:line-through; color:var(--muted) }
+    .rule-enable-toggle { display:inline-flex; align-items:center; justify-content:center; padding:4px; cursor:pointer; }
+    .rule-enable-toggle input { width:16px; height:16px; margin:0; cursor:pointer; }
+    .rule-section-off { font-weight:600; font-size:0.78rem; color:var(--muted); }
     .weight-control div { flex:1 1 248px }
     .weight-control small { display:block; margin-top:4px; color:var(--muted) }
     .weight-control input[type=number] { width:80px }
@@ -595,7 +684,6 @@
     <section class="card" id="resultSection" aria-labelledby="resultTitle">
       <div class="section-heading">
         <h2 id="resultTitle">Score</h2>
-        <p class="muted" id="resultKey"></p>
         <button type="button" class="btn-sm" id="referenceBtn"></button>
       </div>
       <div class="toolbar">
@@ -604,7 +692,19 @@
           <button type="button" class="btn-sm btn-play" id="playBtn">▶ Play</button>
           <button type="button" class="btn-sm" id="pauseAudioBtn" disabled>⏸ Pause</button>
           <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stop</button>
-          <button type="button" class="btn-sm" id="followPlaybackBtn" aria-pressed="false">Follow playback</button>
+          <div class="mixer-wrap" id="mixerWrap">
+            <button type="button" class="btn-sm mixer-btn" id="mixerBtn" aria-expanded="false" aria-controls="mixerPopover">
+              <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+                <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+                <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line>
+              </svg>
+              <span id="mixerBtnLabel">Mixer</span>
+              <span class="mixer-badge" id="mixerBadge" hidden></span>
+            </button>
+            <div class="mixer-popover" id="mixerPopover" role="dialog" aria-label="Mixer" hidden></div>
+          </div>
           <input type="range" id="bpmSlider" min="56" max="152" value="96" aria-label="Tempo">
           <span class="muted" id="bpmLabel">96 BPM</span>
         </div>
@@ -674,6 +774,7 @@
       </div>
       <details id="scoreLocks" hidden></details>
       <details id="textureReview" hidden></details>
+      <div id="scoreComparison" role="group" aria-labelledby="comparisonTitle" aria-live="polite" hidden></div>
       <div id="searchPreview" role="region" aria-labelledby="searchPreviewTitle" hidden>
         <div class="section-heading">
           <h3 id="searchPreviewTitle">Live search</h3>
@@ -681,8 +782,7 @@
         </div>
         <div class="notation-paper" id="searchPreviewScore" tabindex="0" role="group" aria-labelledby="searchPreviewTitle" hidden></div>
       </div>
-      <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Playback voice toggles"></div>
-      <div class="notation-paper" id="scoreContainer" tabindex="0"></div>
+      <div class="notation-paper" id="scoreContainer" tabindex="0" role="group" aria-labelledby="resultTitle" aria-keyshortcuts="Space"></div>
       <h3 class="rule-heading" id="ruleHeading">Rule check</h3>
       <div class="rule-pills" id="rulePillsGroup" role="group" aria-label="Filter rule diagnostics">
         <button type="button" class="rule-pill rule-pill-btn severity-red" id="badgeRed" data-sev="red" aria-pressed="true"></button>
@@ -699,6 +799,18 @@
     </section>
     <button type="button" class="btn-sm" id="cameraBtn" aria-pressed="false" hidden></button>
   </main>
+  <!-- Inaktive Vorlage. Kein Zahlungsziel und keine automatische Anzeige. -->
+  <template id="coffeeSupport">
+    <aside class="coffee-support" lang="de">
+      <p>Die App ist kostenlos. Wenn du bei ihrer Erhaltung helfen möchtest, gib mir gerne einen Kaffee aus.</p>
+      <button type="button" disabled>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 10h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h2a3 3 0 0 1 0 6h-2M2 21h17M8 7c-2-2 2-2 0-4M12 7c-2-2 2-2 0-4"/>
+        </svg>
+        PayPal
+      </button>
+    </aside>
+  </template>
   <script src="./vendor/vexflow-bravura.js"></script>
   <script type="module">
     import { initApp } from './src/ui/main.js';

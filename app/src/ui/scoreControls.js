@@ -1,5 +1,5 @@
 import { textureIssues } from '../solver/texture.js';
-import { issuePosition } from './diagnostics.js';
+import { issueOrigin, issuePosition } from './diagnostics.js';
 import { formatSpelling, getLang, MODE_LABELS, TONIC_NAMES, voiceName, voiceRoleLabel } from './i18n.js';
 import { buildKeyContext, mod12, spellPitch } from '../theory/key.js';
 import { VOICE_IDS } from '../theory/constants.js';
@@ -20,6 +20,91 @@ export function action(text, handler) {
   button.type = 'button';
   button.onclick = handler;
   return button;
+}
+
+// Keep both auditions on the same musical time axis, including pickups and
+// scores lifted to a finer grid by the editor or fifth species.
+export function scoreStep(step, from, to) {
+  if (step < 0 || from === to) return step;
+  return timeBounds(to).start + Math.floor((step-timeBounds(from).start) *
+    (to.stepsPerQuarter ?? 1) / (from.stepsPerQuarter ?? 1));
+}
+
+export function comparisonWindow(a,b,motif) {
+  const {start,end,bar} = timeBounds(a);
+  const ids = new Set([...a.activeVoiceIds,...b.activeVoiceIds]);
+  // Compare attacks as well as sounding pitches. A note tied across a
+  // barline and a second attack at that pitch sound different.
+  const differs = (first,second,id,step) => {
+    const x = first.voices[id]?.atStep[step], y = second.voices[id]?.atStep[scoreStep(step,first,second)];
+    return x?.pitch !== y?.pitch || (!!x && x.isOnset !== (y.isOnset && scoreStep(y.span.startStep,second,first) === step));
+  };
+  let at, voice;
+  if (motif) {
+    for (let s=motif.startStep;s<motif.endStep;s++) {
+      if (differs(a,b,motif.voice,s)) { at=motif.startStep; voice=motif.voice; break; }
+    }
+  }
+  const answer = at != null;
+  if (!answer) {
+    // Sample on the finer grid to catch a changed eighth between two quarters.
+    const [fine,other] = (b.stepsPerQuarter ?? 1) > (a.stepsPerQuarter ?? 1) ? [b,a] : [a,b];
+    const bounds = timeBounds(fine);
+    first: for (let s=bounds.start; s<bounds.end; s++) {
+      for (const id of ids) {
+        if (differs(fine,other,id,s)) {
+          at=scoreStep(s,fine,a); voice=id; break first;
+        }
+      }
+    }
+  }
+  const measure = Math.floor((at ?? start)/bar);
+  const from = Math.max(start,(measure-1)*bar);
+  const until = Math.min(end,Math.max((measure+2)*bar,answer ? motif.endStep+(a.stepsPerQuarter ?? 1) : 0));
+  return {voice,measure,answer,from,until};
+}
+
+export function renderComparison(state, play, decide) {
+  const root = document.getElementById('scoreComparison');
+  root.replaceChildren();
+  root.hidden = !state;
+  if (!state) return;
+  const {base,next,window:w,kind} = state;
+  const title = element('strong',kind === 'solve'
+    ? uiText('Zwei Fassungen mit gleichen Regelkosten','Two versions with identical rule costs')
+    : kind === 'repair' ? uiText('Punktuelle Änderung','Local revision')
+      : uiText('Neuer Satz mit Fixierungen','Recomposition with locks'));
+  title.id='comparisonTitle';
+  const copy = element('p');
+  copy.append(title);
+  const where = (w.voice == null ? '' : voiceName(w.voice)+' · ') +
+    (base.piece.pickupSteps && !w.measure ? '' : uiText('Takt ','Bar ')) + barLabel(base.piece,w.measure,getLang());
+  if (w.answer) {
+    const pitches=(id,step)=>{
+      const track=base.piece.voices[id], first=track.atStep[step].noteIndex;
+      return track.notes.slice(first,first+4).map(n=>
+        formatSpelling(n.spelling || spellPitch(n.pitch,base.piece.keyCtx),getLang(),false)).join('–');
+    };
+    const m=state.motif, source=pitches(m.sourceVoice,m.sourceStep), reply=pitches(m.voice,m.startStep);
+    copy.append(element('small',uiText('Motiv in A','Motif in A')+' · '+voiceName(m.sourceVoice)+' '+source+
+      ' → '+where+' · '+reply));
+  } else {
+    copy.append(element('small',uiText('A ist die Partitur','A is the current score')+' · '+where));
+  }
+  const full = element('label'), check = element('input');
+  check.type='checkbox';
+  check.checked=!!state.full;
+  check.onchange=()=>{state.full=check.checked;};
+  full.append(check,uiText('Ganzes Stück','Whole piece'));
+  const listen = (letter,piece) => {
+    const button = action(uiText(letter+' hören','Play '+letter),()=>play(state,piece));
+    button.setAttribute('aria-pressed',String(state.playing === piece));
+    return button;
+  };
+  state.buttons = [listen('A',base.piece),listen('B',next.piece)];
+  root.append(copy,...state.buttons,full,
+    action(uiText('A behalten','Keep A'),()=>decide(state,false)),
+    action(uiText('B übernehmen','Use B'),()=>decide(state,true)));
 }
 export function choice(parent, title, values, current) {
   const label = element('label', title);
@@ -93,6 +178,24 @@ export function renderAssignments(result, apply) {
   for (const notice of result.notices) section.append(element('p',notice,'muted'));
 }
 
+// Include both sides of a marked progression. A suspension needs the
+// preparation, the actual dissonance and the end of the resolving note.
+export function issueWindow(piece,reference,issue) {
+  const {start,end}=timeBounds(piece), q=piece.stepsPerQuarter ?? 1;
+  const origin=issueOrigin(piece,{...issue,voices:issue.voices ?? []}) ?? issue.step;
+  let from=Math.min(origin,issue.step)-q, until=issue.step+2*q;
+  for (const id of issue.voices ?? []) {
+    const track=piece.voices[id], held=track?.atStep[issue.step];
+    if (!held) continue;
+    const info=reference.nctMap.get(id)?.[held.noteIndex];
+    if (info?.type!=='suspension') continue;
+    from=Math.min(from,held.span.startStep-q);
+    const res=track.notes[info.resSpanIndex];
+    if (res) until=Math.max(until,res.endStep+q);
+  }
+  return [Math.max(start,from),Math.min(end,until)];
+}
+
 export function renderReview(result,focus,commit,play) {
   const {piece:p,reference,locks}=result;
   const q=p.stepsPerQuarter??1, {bar}=timeBounds(p);
@@ -113,7 +216,7 @@ export function renderReview(result,focus,commit,play) {
     });
     review.append(action('▶ '+position(issue.step)+' · '+labels.join(' / '),()=>{
       focus(issue);
-      play(Math.max(timeBounds(p).start,issue.step-q));
+      play(...issueWindow(p,reference,issue));
     }));
   }
   const lockList=document.getElementById('scoreLocks');

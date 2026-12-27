@@ -76,11 +76,11 @@ export async function solveSpeciesFive(options, solveFoundation) {
     const foundation = await solveFoundation({
       ...options, ...registration, voiceRoles: foundationRoles, foundation: true,
       effort: primary ? effort : 'fast',
-      onProgress: null, onCandidate: null,
+      onProgress: null, onCandidate: null, finalists: null,
       onPreview: preview && (frame => preview({ ...frame, foundation: true })),
     }, plannedEntries);
 
-    let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles));
+    let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles), options.dissonance);
     candidate = await searchRhythms(candidate, floridIds, {
       passes: effort === 'thorough' || effort === 'deep' ? 3 : 2, effort, report: update, onPreview: preview, shouldCancel,
     });
@@ -105,6 +105,7 @@ export async function solveSpeciesFive(options, solveFoundation) {
   }
 
   const profile = Object.hasOwn(VOICE_LEADING_PROFILES, effort) ? VOICE_LEADING_PROFILES[effort] : VOICE_LEADING_PROFILES.standard;
+  options.finalists?.push(best.piece);
   best = await polishVoiceLeading(best, floridIds, { ...profile, report, onPreview, shouldCancel });
   if (best.validation.redCount === 0 && best.validation.yellowCount > 0 && effort !== 'fast') {
     best = await repairYellowsInSpeciesFive(best, options, shouldCancel);
@@ -136,7 +137,7 @@ export async function solveSpeciesFive(options, solveFoundation) {
   }
 
   const { piece, music, cantusShift } = best;
-  const validation = validatePiece(piece);
+  const validation = validatePiece(piece, { dissonance: options.dissonance });
   const elapsedMs = Date.now() - start;
   report('done', 100, `Spezies 5 fertig · Rot: ${validation.redCount} · Gelb: ${validation.yellowCount}`);
   return {
@@ -199,8 +200,8 @@ function liftToEighthGrid(piece, voiceRoles) {
     harmonicRhythm: piece.harmonicRhythm, meter: piece.meter || '4/4', vocalRanges: piece.vocalRanges || null });
 }
 
-function evaluate(piece) {
-  const validation = validatePiece(piece, { includeStrictNotes: false });
+function evaluate(piece, dissonance = false) {
+  const validation = validatePiece(piece, { dissonance, includeStrictNotes: false });
   const music = computeMusicalityPenalty(piece, validation);
   let protectedCost = 0;
   let rhythmWarnings = 0;
@@ -226,7 +227,7 @@ function evaluate(piece) {
   const softStyleExc = allowHalfBars ? (validation.styleExceptions?.length ?? 0) * 55 : 0;
   const rank = [validation.redCount, hardStyleExc, rhythmWarnings, validation.yellowCount, validation.yellowCost,
     protectedCost, floridReady ? 0 : 1, validation.greenCost * GREEN_COST_WEIGHT + music + softStyleExc - Math.min(rhythmicVariety, 800) * 0.2];
-  return { piece, validation, music, rank, floridReady, rhythmWarnings };
+  return { piece, validation, dissonance, music, rank, floridReady, rhythmWarnings };
 }
 
 function summarizeRhythms(track, measures, meter = '4/4') {
@@ -280,7 +281,7 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
         if (piece.pickupSteps && measure === 0) {
           const pickupRhythm = { lengths: [piece.pickupSteps], rest: barSteps - piece.pickupSteps, tieIn: false, tieOut: false };
           for (const notes of generateReplacements(piece, voiceId, 0, pickupRhythm, limit)) {
-            const candidate = evaluate(rebuild(piece, voiceId, notes));
+            const candidate = evaluate(rebuild(piece, voiceId, notes), initial.dissonance);
             if (better(candidate, best)) { best = candidate; changed = true; }
           }
           continue;
@@ -322,7 +323,7 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
             const signature = notes.map(note => `${note.pitch}:${note.startStep}:${note.durationSteps}`).join('|');
             if (seen.has(signature)) continue;
             seen.add(signature);
-            const candidate = evaluate(rebuild(piece, voiceId, notes));
+            const candidate = evaluate(rebuild(piece, voiceId, notes), initial.dissonance);
             if (better(candidate, best)) {
               best = candidate;
               changed = true;
@@ -375,6 +376,7 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
               pitch === track.notes[i].pitch && startStep === track.notes[i].startStep && durationSteps === track.notes[i].durationSteps)) continue;
             const revised = rebuild(piece, voiceId, notes);
             const validation = validatePiece(revised, {
+              dissonance: initial.dissonance,
               includeStrictNotes: false,
               includeInputWarnings: false,
               skipDetails: true,
@@ -501,7 +503,7 @@ function repairAccompaniment(incumbent) {
         if (index === next?.index) return { ...note, pitch: nextPitch };
         return note;
       });
-      const candidate = evaluate(rebuild(piece, choice.id, notes));
+      const candidate = evaluate(rebuild(piece, choice.id, notes), incumbent.dissonance);
       if (candidate.validation.redCount < best.validation.redCount && better(candidate, repaired)) repaired = candidate;
     };
     for (const choice of choices) {
@@ -581,7 +583,7 @@ async function repairYellowsInSpeciesFive(incumbent, options, shouldCancel) {
       if (Date.now() > deadline) break;
       for (const pitch of choice.pitches) {
         const notes = piece.voices[choice.id].notes.map((note, idx) => idx === choice.index ? { ...note, pitch } : note);
-        const cand = evaluate(rebuild(piece, choice.id, notes));
+        const cand = evaluate(rebuild(piece, choice.id, notes), incumbent.dissonance);
         if (accepts(cand, repaired)) repaired = cand;
       }
     }
@@ -602,7 +604,7 @@ async function repairYellowsInSpeciesFive(incumbent, options, shouldCancel) {
               ...shortBars(piece), measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies: piece.harmonies,
               stepsPerQuarter: QUARTER, harmonicRhythm: piece.harmonicRhythm, meter: meterId, vocalRanges: piece.vocalRanges || null,
             });
-            const cand = evaluate(candPiece);
+            const cand = evaluate(candPiece, incumbent.dissonance);
             if (accepts(cand, repaired)) repaired = cand;
           }
         }
@@ -643,7 +645,7 @@ function searchPenultimateHarmony(incumbent) {
         ...current,
         ...piece.harmonies.slice(idx + 1),
       ].map(harmony => ({ ...harmony }));
-      const candidate = evaluate(rebuild(piece, null, null, harmonies));
+      const candidate = evaluate(rebuild(piece, null, null, harmonies), incumbent.dissonance);
       if (better(candidate, best)) best = candidate;
     }
   }

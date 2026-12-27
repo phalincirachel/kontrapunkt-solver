@@ -16,6 +16,22 @@ Die Wiedergabeliste betrachtet ab drei Stimmen dissonierende Paare harmoniefremd
 
 Der zusätzliche Klangwert beeinflusst die Suche. Er ist eine musikalische Präferenz. Er behauptet weder, dass alle denkbaren Vorhaltsfälle damit erfasst sind, noch dass jede angezeigte Stelle fehlerhaft klingt. Die reguläre Prüfung einer Figur und ihrer Auflösung bleibt bestehen. [Der gezielte Test](app/tests/test-repair.mjs) enthält die beiden Wechselnoten, einen Vorhalt und Gegenproben mit konsonanten Intervallen oder zwei Vierteln.
 
+## Das Gehör: wie sehr eine Stelle auffällt
+
+Eine Regel sagt nur, ob etwas erlaubt ist. Ob man es hört, entscheidet beim Cantus firmus zusätzlich das „Gehör“ ([ear.js](app/src/solver/ear.js)). Jede Auffälligkeit hat dort einen Grundwert. Drei Fragen bestimmen, wie viel davon zählt: Wie lange klingt sie? Wie weit außen liegen die Stimmen? Entschuldigt eine Gegenbewegung sie?
+
+| Stelle | Wirkung |
+| --- | --- |
+| Zwei Durchgänge gemeinsam in Terzen oder Sexten | frei, gilt als eine Bewegung |
+| Zwei Stimmen schlagen eine unerklärte Dissonanz gemeinsam an | schwer |
+| Klang ohne Terz | schwerer, je länger er dauert |
+| Klang ohne Quinte | leicht, erst ab vier Stimmen |
+| Obere Wechselnote, Doppelwechselnote, steigende Cambiata | leicht |
+
+Die Einstufung folgt Zählungen an Palestrina, Victoria, Josquin und Ockeghem ([Sigler, Wild und Handelman 2015](https://archives.ismir.net/ismir2015/paper/000153.pdf); [Sailor und Sigler 2017](https://malcolmsailor.com/assets/Sailor_Sigler_SMT_2017_Combined.pdf)). Der doppelte Durchgang ist dort die dritthäufigste Dissonanzfigur, untere Wechselnoten sind siebzehnmal so häufig wie obere. Bei unvollständigen Akkorden verlangt [Kitson, *The Art of Counterpoint*, Kapitel VIII](https://archive.org/stream/artofcounterpoin00kitsuoft/artofcounterpoin00kitsuoft_djvu.txt), den Akkord auf der Eins möglichst vollständig zu setzen und eher den Grundton als Terz oder Quinte zu verdoppeln. Die Rangfolge Terz vor Grundton vor Quinte ist daraus abgeleitet, sie steht dort nicht wörtlich.
+
+Das Gehör steht immer unter den roten und gelben Regeln. Lieder und freie Melodien behalten ihre eigenen Gewichte. Die Messwerte lassen sich mit [renaissance-metrics.mjs](app/tests/renaissance-metrics.mjs) nachrechnen.
+
 ## Was gilt für einen Basssprung am Anfang?
 
 [§25 und §26](Artinfuser_Counterpoint_rules.md) behandeln verschiedene Fragen. Eine Quinte darf ohne Vorbereitung beginnen, wenn die Stimme unmittelbar danach die Richtung umkehrt. Der spätere Ausgleich der Quinte und der Sprung **über einen Taktstrich** sind eigene Prüfungen. Für den Bass gibt es hier keine generelle Freistellung. Im Beispiel C | G–F kehrt die Stimme nach der Quinte um. Der Sprung über den Taktstrich hatte trotzdem keine vorangehende Gegenbewegung.

@@ -90,6 +90,11 @@ const variants = {
     ['inner','58','Fehlende Terz oder fehlender zweiter Akkordton','Missing third or second chord tone'],
     ['penult','58','Unvollständiger vorletzter Akkord','Incomplete penultimate chord'],
   ],
+  G58_FULL_TRIAD: [
+    ['root','58','Dreiklang ohne Grundton','Triad without its root'],
+    ['fifth','58','Dreiklang ohne Quinte','Triad without its fifth'],
+    ['duet','58','Vorletzter Akkord zweistimmig mit nur einem Akkordton','Two-part penultimate chord with a single chord tone'],
+  ],
   R52_DOUBLING: [
     ['leading','52','Verdopplung des Leittons','Doubled leading tone'],
     ['suspension','52','Verdopplung eines Vorhaltstons','Doubled suspension tone'],
@@ -141,6 +146,7 @@ export function normalizeProfile(raw) {
     ['Y26_BAR_LEAP','Y26_BAR_LEAP.large'],
     ['Y57_MOD_CAD','Y57_MOD_CAD.mod'],
     ['Y59_HARM_RHYTHM','Y59_HARM_RHYTHM.repeat'],
+    ['G58_FULL_TRIAD','G58_FULL_TRIAD.root'],
   ]) {
     if (Object.hasOwn(settings,legacy)) {
       if (!Object.hasOwn(settings,updated)) settings[updated]=settings[legacy];
@@ -149,9 +155,14 @@ export function normalizeProfile(raw) {
   }
   for (const [id,value] of Object.entries(settings)) {
     const rule = index.get(id);
-    if (!rule || !['red','yellow','green'].includes(value?.severity) || !Number.isInteger(value.cost) || value.cost<1 || value.cost>20000)
+    const isOff = value?.severity === 'off';
+    const validCost = isOff
+      ? (value.cost == null || value.cost === 0)
+      : (Number.isInteger(value?.cost) && value.cost >= 1 && value.cost <= 20000);
+    if (!rule || !['red','yellow','green','off'].includes(value?.severity) || !validCost)
       throw new TypeError('Invalid rule setting · '+id);
-    if (value.severity!==rule.severity || value.cost!==rule.cost) profile[id] = {severity:value.severity,cost:value.cost};
+    if (isOff) profile[id] = {severity:'off',cost:0};
+    else if (value.severity!==rule.severity || value.cost!==rule.cost) profile[id] = {severity:value.severity,cost:value.cost};
   }
   return profile;
 }
@@ -159,13 +170,15 @@ export function normalizeProfile(raw) {
 export function evaluateProfile(reference, overrides) {
   if (!overrides || !Object.keys(overrides).length) return reference;
   const result = {...reference,redCount:0,yellowCount:0,greenCount:0,redCost:0,yellowCost:0,greenCost:0};
-  result.violations = reference.violations.map(v=>{
+  result.violations = [];
+  for (const v of reference.violations) {
     const change = overrides[v.ruleId || v.code];
+    if (change?.severity === 'off') continue;
     const issue = change ? {...v,...change} : v;
     result[issue.severity+'Count']++;
     result[issue.severity+'Cost'] += issue.cost;
-    return issue;
-  });
+    result.violations.push(issue);
+  }
   result.totalCost = result.redCost+result.yellowCost+result.greenCost;
   result.validStrict = !result.redCount && !result.styleExceptions?.length;
   if (reference.strictNotes) {

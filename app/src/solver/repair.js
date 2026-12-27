@@ -7,6 +7,7 @@ import { validatePiece } from '../validator/validator.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { textureIssues } from './texture.js';
+import { roughMoments } from './ear.js';
 
 function replacePitch(piece,id,n,pitch) {
   const track=piece.voices[id], notes=track.notes.slice();
@@ -20,7 +21,10 @@ function describe(piece,reference,profile) {
   const texture=textureIssues(piece,reference);
   const clashes=texture.reduce((sum,x)=>sum+x.cost,0);
   const music=computeMusicalityPenalty(piece,reference);
-  return {piece,reference,validation:v,texture,clashes,music,style:music+v.greenCost*GREEN_COST_WEIGHT};
+  // Songs keep their own weights; their search does not listen for these moments.
+  const rough=piece.activeVoiceIds.some(id=>piece.voices[id].role==='melody') ? [] : roughMoments(piece,reference.nctMap);
+  const roughness=rough.reduce((sum,x)=>sum+x.cost,0);
+  return {piece,reference,validation:v,rough,roughness,texture,clashes,music,style:music+v.greenCost*GREEN_COST_WEIGHT};
 }
 
 // Never accept a lateral move or exchange a yellow for a harsher overlap.
@@ -34,6 +38,7 @@ function improves(a,b) {
   if (x.redCount<y.redCount || x.redCost<y.redCost) return true;
   if (a.style>b.style) return false;
   return x.yellowCount<y.yellowCount || x.yellowCost<y.yellowCost || a.clashes<b.clashes ||
+    (a.roughness<b.roughness && a.style<b.style) ||
     (x.greenCost<y.greenCost && a.style<b.style);
 }
 
@@ -41,7 +46,7 @@ function locations(state,locks,manual) {
   const {piece,validation:v,texture}=state;
   const result=new Map();
   const reds=v.violations.filter(x=>x.severity==='red');
-  const others=[...texture,...v.violations.filter(x=>x.severity==='yellow')];
+  const others=[...texture,...v.violations.filter(x=>x.severity==='yellow'),...state.rough];
   if (manual) others.push(...v.violations.filter(x=>x.severity==='green'));
   const collect=list=>{
     for (const delta of [0,-1,1,-2,2]) for (const issue of list) {
@@ -170,7 +175,7 @@ export async function repairScore(piece,{dissonance,reference=validatePiece(piec
   };
   for (let pass=0;pass<(manual?4:2) && tested<budget;pass++) {
     const start=best;
-    if (!manual && !best.texture.length && !best.validation.redCount && !best.validation.yellowCount) break;
+    if (!manual && !best.texture.length && !best.rough.length && !best.validation.redCount && !best.validation.yellowCount) break;
     const chordLimit=tested+Math.floor((budget-tested)/2);
     for (const candidate of reharmonizations(start,locks,preview)) {
       if (tested>=chordLimit) break;

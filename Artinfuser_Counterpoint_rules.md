@@ -597,6 +597,7 @@ Allowed.
 ### §58. Incomplete chords
 - [RED] Any chord should have at least one chord tone starting on the first beat of this chord (not tied with the previous chord and not passing downbeat dissonance)^41. If not, this chord is considered ambiguous.
 - [YELLOW] Starting from 3 voices and above, chord 3rd tone and at least one other tone (root note or 5th tone) are required on the first beat of any chord^42. If not, this chord is considered incomplete. [GREEN] All three chord tones (root, 3rd, 5th) are recommended on the first beat of any chord for rich sound, if possible.
+  - The gaps are graded by what the ear misses: without the 3rd [YELLOW], without the root [GREEN], without the 5th a lighter [GREEN]. The 5th is the first tone to give up, the 3rd the last.
   - **Exception:** [GREEN-BG] Chords in the first and the last measure can be incomplete (3rd and/or 5th chord tones can be missing) in any counterpoint species (including mixed species) in any number of voices.
 - [YELLOW] Starting from 3 voices and above, any chord in penultimate measure should have all three chord tones on the first beat of the chord. [GREEN] In two voices any chord in penultimate measure should have at least two chord tones on its first beat (including sus resolution and PDD resolution).
 - ^41 At least one voice should not have PDD or non-chord suspension on the first beat of the chord.
@@ -656,6 +657,7 @@ Allowed.
 
 ### §64. Suspension resolution
 - [RED] If suspension is a non-chord tone, it should resolve to a chord tone with a stepwise motion (see §§61–62)^43.
+  - A dissonant tone that is merely held to the end of its measure and moves only in the next one is not a suspension.
 - [YELLOW] In time signature 4/4 suspension should resolve on second, third or fourth quarter of the measure (resolution to a note shorter than a quarter is prohibited) – see §63 for other time signatures.
 - [GREEN-BG] One ornament non-chord quarter tone can be added between suspension and suspension resolution surrounded by a leap of 3rd and stepwise motion (e.g. down: `sus → step down (or 3rd down) → 3rd/step → res`; specifically 4 forms shown: `C–A–B` [3rd down, step up], `C–D–B` [step up, 3rd down], `B–D–C` [3rd up, step down], `B–A–C` [step down, 3rd up]).
 - [GREEN-BG] Two non-chord quaver ornament tones can be added in stepwise motion between suspension and suspension resolution [YELLOW] (use upper neighbor tone for resolution up, lower neighbor tone for resolution down; e.g. down: `sus → res → lower-neighbor → res`; up: `sus → res → upper-neighbor → res`).
@@ -686,6 +688,9 @@ Allowed.
 
 ### §67. Simultaneous sounding of melodic and harmonic notes
 - Passing and neighbor tones can sound simultaneously with chord and non-chord tones in case of contrary motion.
+- **Exception:** [GREEN-BG] Starting from 3 voices, passing and neighbor tones that begin together, are not longer than a half note and form 3rds, 6ths or 10ths with each other are one motion, not a cluster. Each of them is judged like a single passing tone (double passing tones are the third most common dissonance figure in Palestrina and Victoria).
+- **Exception:** [GREEN-BG] Two voices may strike a dissonance together if one of them only joins a tone that a third voice already sounds and holds at least as long, and the other one is a correct passing or neighbor tone.
+- **Exception:** [GREEN-BG] On a light quarter, two notes not longer than a quarter may be dissonant with each other if each of them is consonant, passing or neighboring with respect to the same held third voice.
 - In case of similar motion these intervals obey rules §44, §45.
 - See §53 concerning oblique motion to unison.
 - See §34 concerning the use of passing and neighbor tones in melodic minor.

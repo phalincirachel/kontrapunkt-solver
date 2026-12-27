@@ -266,6 +266,8 @@ function describeIssue(piece, issue, origin, lang) {
     'This voice enters on the third of the opening chord. Without syncopation, the root or fifth is more usual');
   if (code === 'Y66_SP5_DOWNBEAT') return tr('Der Durchgangs- oder Wechselton fällt auf eine betonte Zählzeit. Auf einer unbetonten Zählzeit träte die Dissonanz weniger hervor',
     'The passing or neighbor tone falls on a strong beat. A weak beat would draw less attention to the dissonance');
+  if (issue.ruleId === 'G58_FULL_TRIAD.fifth') return tr('Dem Dreiklang fehlt die Quinte. Das ist die unauffälligste Lücke; voller klänge er mit ihr',
+    'The triad lacks its fifth. That is the least noticeable gap; it would sound fuller with it');
   if (code === 'G58_FULL_TRIAD' && detail.includes('ohne alle')) return tr('Der Dreiklang ist unvollständig. Grundton, Terz und Quinte zusammen würden die Harmonie deutlicher machen',
     'The triad is incomplete. Sounding the root, third and fifth together would make the harmony clearer');
   if (code === 'S_FICTA_LT') return tr(

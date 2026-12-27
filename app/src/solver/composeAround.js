@@ -13,7 +13,7 @@ import { quartersPerMeasure, resolveMeter } from '../theory/meter.js';
 import { mod12, diatonicPos } from '../theory/key.js';
 import { lockSteps } from '../theory/locks.js';
 import { floridEntriesForMeter, floridRhythmsForMeasure } from '../theory/floridRhythm.js';
-import { dissonanceFaults, dissonantInterval } from '../theory/dissonance.js';
+import { dissonanceFaults, rubs } from '../theory/dissonance.js';
 import { classifyAllVoiceNotes } from '../validator/nct.js';
 import { validatePiece } from '../validator/validator.js';
 import { isLegalMelodicStepOrLeap, pitchRegisterCost } from './entryPlan.js';
@@ -109,10 +109,7 @@ function createComposer(setup) {
   const endOf = note => note.endStep ?? note.end;
 
   function clashes(a, b, bassPitch) {
-    const low = Math.min(a, b), high = Math.max(a, b);
-    if (!dissonantInterval(low, high, low === bassPitch)) return false;
-    return !(low !== bassPitch && mod12(high - low) === 6
-      && !dissonantInterval(bassPitch, low, true) && !dissonantInterval(bassPitch, high, true));
+    return rubs(Math.min(a, b), Math.max(a, b), bassPitch);
   }
 
   /**
@@ -147,7 +144,7 @@ function createComposer(setup) {
         const passing = attack && !theyAttack && !downbeat && to - from <= passLimit
           && line?.end === from && line.pitch != null && isStep(line.pitch, pitch);
         const remaining = endOf(note) - from;
-        const suspended = !theyAttack && isStrong(from) && remaining <= 4 && endOf(note) <= barStart(measure) + bar
+        const suspended = !theyAttack && isStrong(from) && remaining <= 4 && endOf(note) < barStart(measure) + bar
           && from - startOf(note) >= remaining;
         if (passing) {
           duties.push({ id, must: 'step' });
@@ -198,7 +195,7 @@ function createComposer(setup) {
           continue;
         }
         const remaining = to - t;
-        if (isStrong(t) && remaining <= 4 && to <= barStart(Math.floor(t / bar)) + bar && t - noteStart >= remaining) {
+        if (isStrong(t) && remaining <= 4 && to < barStart(Math.floor(t / bar)) + bar && t - noteStart >= remaining) {
           duties.push({ id, must: 'down' });
           cost -= 20;
           if (Math.abs(pitch - note.pitch) === 1 || Math.abs(pitch - note.pitch) === 13) cost += 260;

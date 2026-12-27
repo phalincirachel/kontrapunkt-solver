@@ -10,6 +10,7 @@ import { VOCAL_RANGES } from '../theory/constants.js';
 import { quartersPerMeasure } from '../theory/meter.js';
 import { mod12, analyzeInterval } from '../theory/key.js';
 import { getAllScalePitchesInRange, getPitchesInRangeForPcs, isLegalMelodicStepOrLeap, pitchRegisterCost } from './entryPlan.js';
+import { EAR } from './ear.js';
 
 function addBeatMasks(figures, m, chord, qPerBar = 4) {
   const mStart = m * qPerBar;
@@ -795,6 +796,8 @@ function scoreQuarterContour(seq, ctFlags, vId, vocalRanges = VOCAL_RANGES, keyC
       if (iv1.genericInterval === 2 && iv2.genericInterval === 3 && iv3.genericInterval === 2) {
         const isDnt = seq[i] === seq[i + 3] && Math.sign(iv1.semiSigned) !== Math.sign(iv2.semiSigned) && Math.sign(iv2.semiSigned) !== Math.sign(iv3.semiSigned);
         const isCambiata = Math.sign(iv1.semiSigned) === Math.sign(iv2.semiSigned) && Math.sign(iv3.semiSigned) === -Math.sign(iv2.semiSigned);
+        if (isDnt) cost += EAR.doubleNeighbor;
+        else if (isCambiata && iv1.semiSigned > 0) cost += EAR.risingCambiata;
         if (isDnt || isCambiata) {
           idiomMask |= (1 << i) | (1 << (i + 1)) | (1 << (i + 2)) | (1 << (i + 3));
         }
@@ -887,7 +890,9 @@ function scoreQuarterContour(seq, ctFlags, vId, vocalRanges = VOCAL_RANGES, keyC
 
   for (let i = 0; i + 2 < seq.length - 1; i++) {
     const step = Math.abs(seq[i + 1] - seq[i]);
-    if (seq[i] === seq[i + 2] && step >= 1 && step <= 2 && (idiomMask & (1 << i)) === 0) cost += 18;
+    if (seq[i] === seq[i + 2] && step >= 1 && step <= 2 && (idiomMask & (1 << i)) === 0) {
+      cost += 18 + (!ctFlags[i + 1] && seq[i + 1] > seq[i] ? EAR.upperNeighbor : 0);
+    }
   }
   if (seq.length === 5) {
     const direction = Math.sign(seq[1] - seq[0]);

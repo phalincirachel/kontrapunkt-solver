@@ -36,6 +36,39 @@
     .wrap { max-width: 1380px; margin: auto; padding: 20px clamp(16px, 3vw, 40px) 48px; }
     .page-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 24px; padding-bottom: 16px; }
     .page-header p { color: var(--muted); font-size: 0.83rem; }
+    .coffee-support {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 18px;
+      padding: 14px 17px;
+      border: 1px solid #8b8055;
+      border-left: 3px solid #966721;
+      border-radius: 2px;
+      background: linear-gradient(105deg, #fdfbf4, #f4f1e7);
+      color: #505956;
+      font-size: 0.9375rem;
+      line-height: 1.45;
+    }
+    .coffee-support p { flex: 1 1 20rem; font-weight: 500; letter-spacing: 0.005em; }
+    .coffee-support button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-width: 117px;
+      min-height: 44px;
+      padding: 8px 16px;
+      border: 1px solid #98671f;
+      border-radius: 2px;
+      background: #ede7db;
+      color: var(--ink);
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.045em;
+    }
+    .coffee-support button:disabled { opacity: 1; }
+    .coffee-support svg { color: #966721; }
     h1, h2, h3 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; line-height: 1.1; }
     h1 { font-size: 2.3rem; color: var(--accent-dark); letter-spacing: -0.035em; margin: 0; }
     h2 { font-size: 1.55rem; margin: 0; letter-spacing: -0.028em; }
@@ -277,8 +310,8 @@
     #resultSection { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border); }
     #searchPreview { overflow-anchor: none; margin-block: 10px; }
     /* While the solver searches, its intermediate states take the place of the score. */
-    #resultSection[data-search] :is(.toolbar, .score-editor-drawer, #scoreAssignments, #scoreLocks, #textureReview,
-      #selectionLock, #voiceMuteBar, #scoreContainer, .rule-heading, .rule-pills, .rule-list, #resultKey, #referenceBtn) { display: none; }
+    #resultSection[data-search] :is(.toolbar, .score-editor-drawer, #scoreAssignments, #scoreLocks, #textureReview, #scoreComparison,
+      #selectionLock, #scoreContainer, .rule-heading, .rule-pills, .rule-list, #referenceBtn) { display: none; }
     #resultSection[data-search="solve"] #scoreRepair { display: none; }
     #resultSection[data-blank] :is(#scoreAssignments, .rule-heading, .rule-pills, .rule-list) { display: none; }
     #cameraBtn { position: fixed; right: 16px; bottom: 16px; z-index: 90; border-radius: 999px; padding-inline: 16px; box-shadow: 0 4px 16px #172a2440; }
@@ -286,13 +319,55 @@
     #searchPreviewScore { max-height: 76vh; scrollbar-gutter: stable; }
     .toolbar { margin-bottom: 12px; }
     #bpmSlider { width: 82px; }
-    #bpmLabel { min-width: 58px; font-size: 0.78rem; }
-    #voiceMuteBar { margin-bottom: 12px; }
+    #bpmLabel { min-width: 58px; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
     .tenor-clef { fill:transparent; stroke:none; cursor:pointer; }
     .tenor-clef:hover, .tenor-clef:focus-visible { fill:#1684d51a; stroke:none; outline:none; }
-    #voiceMuteBar > span { font-size:.8rem; color:var(--muted); font-weight:600; }
-    .voice-chip { font-weight: 500; }
-    .voice-chip.muted { opacity: 0.65; text-decoration: line-through; background: var(--subtle); }
+    .mixer-wrap { position: relative; display: inline-flex; }
+    .mixer-btn { display: inline-flex; align-items: center; gap: 6px; }
+    .mixer-btn[aria-expanded="true"] { background: var(--accent-light); color: var(--accent-dark); border-color: #9ab8a7; }
+    .mixer-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+      background: var(--accent); color: #fff; font-size: 0.7rem; font-weight: 700; line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .mixer-popover {
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 95;
+      width: max-content; min-width: 240px; max-width: calc(100vw - 24px); padding: 10px 12px 12px;
+      background: var(--paper); border: 1px solid var(--border); border-radius: 9px;
+      box-shadow: 0 10px 28px rgba(23, 42, 36, 0.16);
+    }
+    .mixer-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .mixer-head strong { font-size: 0.82rem; font-weight: 700; color: var(--ink); }
+    .mixer-head-actions { display: inline-flex; align-items: center; gap: 5px; }
+    .mixer-head .btn-sm { min-height: 26px; padding: 2px 8px; font-size: 0.75rem; }
+    .mixer-strips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+    .mixer-strip {
+      flex: 1 0 82px; display: flex; flex-direction: column; align-items: center; gap: 7px;
+      padding: 8px 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--subtle);
+    }
+    .mixer-strip[data-silent="true"] { opacity: 0.6; }
+    .mixer-strip-name {
+      font-size: 0.76rem; font-weight: 700; color: var(--ink);
+      white-space: nowrap; text-align: center;
+    }
+    .mixer-ms { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; }
+    .mixer-toggle {
+      min-height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 5px;
+      background: var(--paper); color: var(--muted); font-size: 0.73rem; font-weight: 750;
+    }
+    .mixer-toggle:hover { border-color: var(--muted); color: var(--ink); }
+    .mixer-toggle[data-kind="mute"][aria-pressed="true"] { background: var(--red-bg); border-color: var(--red); color: var(--red); }
+    .mixer-toggle[data-kind="solo"][aria-pressed="true"] { background: var(--yellow-bg); border-color: var(--yellow); color: var(--yellow); }
+    .mixer-fader-wrap { height: 96px; display: flex; align-items: center; justify-content: center; }
+    .mixer-fader {
+      writing-mode: vertical-lr; direction: rtl;
+      width: 24px; height: 92px; margin: 0; cursor: pointer;
+    }
+    .mixer-vol { font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
     .score-system + .score-system { border-top: 1px solid var(--border); }
     .score-voice { fill: var(--ink); stroke: none; font: 600 12px system-ui, sans-serif; }
     .score-cantus { fill: var(--accent); stroke: none; font: italic 11px Georgia, serif; }
@@ -335,6 +410,8 @@
     .rule-table tbody tr:last-child td { border-bottom: 0; }
     .rule-table td:nth-child(2) { white-space: nowrap; }
     .rule-position { border: 0; padding: 0; background: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-align: left; white-space: nowrap; }
+    .rule-listen { display:block; min-height:28px; padding:2px 6px; margin:3px 0 0 -6px; border:0; background:transparent; color:var(--accent-dark); font-size:.78rem; }
+    .rule-listen:hover, .rule-listen:focus-visible { background:var(--accent-light); }
     .rule-table .rule-empty { padding: 11px; color: var(--green); }
     @media (max-width: 925px) {
       .workspace { grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -379,6 +456,12 @@
     #scoreAssignments { margin:10px 0 }
     .score-lock { fill:#087f78; stroke:none; pointer-events:none }
     #scoreRepair { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; padding:.35rem 0 }
+    #scoreComparison { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:12px 0; border-block:1px solid var(--border); margin-block:8px; }
+    #scoreComparison p { flex:1 1 270px; margin:0; }
+    #scoreComparison button { min-height:36px; }
+    #scoreComparison :last-child.btn-sm { border-color:var(--accent); color:var(--accent-dark); }
+    #scoreComparison small { display:block; font-size:.84rem; color:var(--muted); }
+    #scoreComparison label { display:flex; align-items:center; gap:6px; min-height:36px; font-size:.84rem; }
     #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
     #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
     #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
@@ -394,8 +477,14 @@
     .catalog details.source { border:0; color:var(--muted); font-size:.8rem }
     .source-text { overflow:auto; max-width:100%; line-height:1.6 }
     .source-text p { margin:8px 0 }
+    .severity-off { --severity-ink: var(--muted); --severity-bg: var(--subtle); }
     .weight-control { border-left:3px solid var(--severity-ink); padding:6px 10px; align-items:center }
     .weight-control[data-changed=true] { background:var(--severity-bg) }
+    .weight-control[data-off=true] { opacity:0.62; background:var(--subtle) }
+    .weight-control[data-off=true] div { text-decoration:line-through; color:var(--muted) }
+    .rule-enable-toggle { display:inline-flex; align-items:center; justify-content:center; padding:4px; cursor:pointer; }
+    .rule-enable-toggle input { width:16px; height:16px; margin:0; cursor:pointer; }
+    .rule-section-off { font-weight:600; font-size:0.78rem; color:var(--muted); }
     .weight-control div { flex:1 1 248px }
     .weight-control small { display:block; margin-top:4px; color:var(--muted) }
     .weight-control input[type=number] { width:80px }
@@ -595,7 +684,6 @@
     <section class="card" id="resultSection" aria-labelledby="resultTitle">
       <div class="section-heading">
         <h2 id="resultTitle">Score</h2>
-        <p class="muted" id="resultKey"></p>
         <button type="button" class="btn-sm" id="referenceBtn"></button>
       </div>
       <div class="toolbar">
@@ -604,7 +692,19 @@
           <button type="button" class="btn-sm btn-play" id="playBtn">▶ Play</button>
           <button type="button" class="btn-sm" id="pauseAudioBtn" disabled>⏸ Pause</button>
           <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stop</button>
-          <button type="button" class="btn-sm" id="followPlaybackBtn" aria-pressed="false">Follow playback</button>
+          <div class="mixer-wrap" id="mixerWrap">
+            <button type="button" class="btn-sm mixer-btn" id="mixerBtn" aria-expanded="false" aria-controls="mixerPopover">
+              <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+                <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+                <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line>
+              </svg>
+              <span id="mixerBtnLabel">Mixer</span>
+              <span class="mixer-badge" id="mixerBadge" hidden></span>
+            </button>
+            <div class="mixer-popover" id="mixerPopover" role="dialog" aria-label="Mixer" hidden></div>
+          </div>
           <input type="range" id="bpmSlider" min="56" max="152" value="96" aria-label="Tempo">
           <span class="muted" id="bpmLabel">96 BPM</span>
         </div>
@@ -674,6 +774,7 @@
       </div>
       <details id="scoreLocks" hidden></details>
       <details id="textureReview" hidden></details>
+      <div id="scoreComparison" role="group" aria-labelledby="comparisonTitle" aria-live="polite" hidden></div>
       <div id="searchPreview" role="region" aria-labelledby="searchPreviewTitle" hidden>
         <div class="section-heading">
           <h3 id="searchPreviewTitle">Live search</h3>
@@ -681,8 +782,7 @@
         </div>
         <div class="notation-paper" id="searchPreviewScore" tabindex="0" role="group" aria-labelledby="searchPreviewTitle" hidden></div>
       </div>
-      <div class="btn-group" id="voiceMuteBar" role="group" aria-label="Playback voice toggles"></div>
-      <div class="notation-paper" id="scoreContainer" tabindex="0"></div>
+      <div class="notation-paper" id="scoreContainer" tabindex="0" role="group" aria-labelledby="resultTitle" aria-keyshortcuts="Space"></div>
       <h3 class="rule-heading" id="ruleHeading">Rule check</h3>
       <div class="rule-pills" id="rulePillsGroup" role="group" aria-label="Filter rule diagnostics">
         <button type="button" class="rule-pill rule-pill-btn severity-red" id="badgeRed" data-sev="red" aria-pressed="true"></button>
@@ -699,6 +799,18 @@
     </section>
     <button type="button" class="btn-sm" id="cameraBtn" aria-pressed="false" hidden></button>
   </main>
+  <!-- Inaktive Vorlage. Kein Zahlungsziel und keine automatische Anzeige. -->
+  <template id="coffeeSupport">
+    <aside class="coffee-support" lang="de">
+      <p>Die App ist kostenlos. Wenn du bei ihrer Erhaltung helfen möchtest, gib mir gerne einen Kaffee aus.</p>
+      <button type="button" disabled>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 10h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h2a3 3 0 0 1 0 6h-2M2 21h17M8 7c-2-2 2-2 0-4M12 7c-2-2 2-2 0-4"/>
+        </svg>
+        PayPal
+      </button>
+    </aside>
+  </template>
   <!--
 Vex Flow - A JavaScript library for rendering music notation.
 Copyright (c) 2010 Mohit Muthanna Cheppudira
@@ -2838,6 +2950,8 @@ __exports.rhythmKey = rhythmKey;
  * A dissonance is in order when one voice passes or returns by step on a weak
  * beat against a held note, or when a prepared note is struck against on a
  * strong beat and then resolves (§61-67).
+ * Two notes struck together may be dissonant where a third voice accounts for them, as in
+ * Palestrina and Victoria (Sigler, Wild and Handelman, ISMIR 2015, table 3).
  */
 const { mod12, diatonicPos } = __require("src/theory/key.js");
 const { quartersPerMeasure } = __require("src/theory/meter.js");
@@ -2846,6 +2960,45 @@ const FIGURES = new Set(['cambiata', 'dnt', 'suspension-ornament', 'pdd', 'antic
 function dissonantInterval(low, high, lowIsBass) {
   const semi = mod12(high - low);
   return semi === 1 || semi === 2 || semi === 6 || semi === 10 || semi === 11 || (semi === 5 && lowIsBass);
+}
+
+/** Whether two notes really rub: a tritone between upper voices is covered where both agree with the bass. */
+function rubs(low, high, bass) {
+  if (!dissonantInterval(low, high, low === bass)) return false;
+  return !(low !== bass && mod12(high - low) === 6
+    && !dissonantInterval(bass, low, true) && !dissonantInterval(bass, high, true));
+}
+
+/** The first quarter or half of a bar and its middle in 4/4 are heard; the quarters between them are light. */
+function isLightQuarter(offset, quarter, qPerBar) {
+  return qPerBar === 4 ? offset % (2 * quarter) !== 0 : offset !== 0;
+}
+
+/**
+ * Whether v, struck at step s, only joins a tone that another voice already sounds and
+ * holds until v ends: the ear hears nothing new, so v cannot be the dissonance.
+ */
+function joinsHeldTone(piece, v, s) {
+  if (!v.st.isOnset) return false;
+  const pc = mod12(v.st.pitch), end = v.st.span.endStep;
+  return piece.activeVoiceIds.some(id => {
+    const other = id !== v.id && piece.voices[id].atStep[s];
+    return other && !other.isOnset && mod12(other.pitch) === pc && other.span.endStep >= end;
+  });
+}
+
+/**
+ * Whether foreign notes struck together move as one: in thirds, sixths or tenths they are
+ * heard as a single passing motion, however many voices take part. Items are { st, nct }.
+ */
+function movesAsOne(items, bassPitch, longest) {
+  return items.length > 1
+    && items.every(({ st, nct }) => st.isOnset && st.span.durationSteps <= longest
+      && (nct?.type === 'passing' || nct?.type === 'neighbor'))
+    && items.every((a, i) => items.slice(i + 1).every(b => {
+      const low = Math.min(a.st.pitch, b.st.pitch), high = Math.max(a.st.pitch, b.st.pitch);
+      return !dissonantInterval(low, high, low === bassPitch);
+    }));
 }
 function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
   const quarter = piece.stepsPerQuarter ?? 1;
@@ -2883,7 +3036,8 @@ function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
     if (offset !== 0 && !(qPerBar === 4 && offset === 2 * quarter)) return false;
     const { notes, index, cur, next } = around(v);
     const length = cur.endStep - s;
-    if (length > 2 * quarter || cur.endStep > s - offset + bar || s - cur.startStep < length) return false;
+    // A whole note that merely lies until the next bar resolves nothing within this one.
+    if (length > 2 * quarter || cur.endStep >= s - offset + bar || s - cur.startStep < length) return false;
     const resolves = note => (degrees(cur.pitch, note.pitch) === -1 && cur.pitch - note.pitch <= 2)
       || (leadingTone != null && mod12(cur.pitch) === leadingTone && note.pitch - cur.pitch === 1);
     if (!next) return cur.endStep >= frontier;
@@ -2892,6 +3046,22 @@ function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
     const later = notes[index + 2];
     return Boolean(later && later.startStep === next.endStep && next.durationSteps <= quarter
       && Math.abs(degrees(cur.pitch, next.pitch)) <= 2 && resolves(later));
+  }
+
+  /** Two short notes on a light quarter may rub if each is in order against the same held voice. */
+  function lightRub(a, b, s) {
+    if (!isLightQuarter(s % bar, quarter, qPerBar)) return false;
+    if (Math.max(a.st.span.durationSteps, b.st.span.durationSteps) > quarter) return false;
+    return piece.activeVoiceIds.some(id => {
+      const held = id !== a.id && id !== b.id && voices[id].atStep[s];
+      if (!held || held.isOnset) return false;
+      let bass = held.pitch;
+      for (const o of piece.activeVoiceIds) bass = Math.min(bass, voices[o].atStep[s]?.pitch ?? bass);
+      return [a, b].every(v => {
+        const low = Math.min(v.st.pitch, held.pitch), high = Math.max(v.st.pitch, held.pitch);
+        return !dissonantInterval(low, high, low === bass) || passes(v, s);
+      });
+    });
   }
 
   /**
@@ -2907,10 +3077,7 @@ function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
     if (!a.st.isOnset && !b.st.isOnset) return null;
     const low = Math.min(a.st.pitch, b.st.pitch), high = Math.max(a.st.pitch, b.st.pitch);
     const lowIsBass = low === bassPitch;
-    if (!dissonantInterval(low, high, lowIsBass)) return null;
-    // A tritone between upper voices belongs to a sixth chord when both agree with the bass.
-    if (!lowIsBass && mod12(high - low) === 6
-      && !dissonantInterval(bassPitch, low, true) && !dissonantInterval(bassPitch, high, true)) return null;
+    if (!rubs(low, high, bassPitch)) return null;
     if (harmony?.chord?.isSeventh) return null;
     if (labels) {
       for (const v of [a, b]) {
@@ -2922,6 +3089,8 @@ function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
       const movement = v => { const { prev } = around(v); return prev ? v.st.pitch - prev.pitch : 0; };
       const moveA = movement(a), moveB = movement(b);
       if (moveA * moveB < 0 && passes(a, s) && passes(b, s)) return null;
+      if ((passes(a, s) && joinsHeldTone(piece, b, s)) || (passes(b, s) && joinsHeldTone(piece, a, s))) return null;
+      if (lightRub(a, b, s)) return null;
       let parallel = false;
       if (moveA * moveB > 0) {
         const pa = voices[a.id].atStep[s - 1].pitch, pb = voices[b.id].atStep[s - 1].pitch;
@@ -2968,6 +3137,10 @@ function dissonanceFaults(piece, { labels = null, frontier = Infinity, from = 0,
 }
 
 __exports.dissonantInterval = dissonantInterval;
+__exports.rubs = rubs;
+__exports.isLightQuarter = isLightQuarter;
+__exports.joinsHeldTone = joinsHeldTone;
+__exports.movesAsOne = movesAsOne;
 __exports.createDissonanceJudge = createDissonanceJudge;
 __exports.dissonanceFaults = dissonanceFaults;
 },
@@ -5480,7 +5653,7 @@ const { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, mea
 const { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } = __require("src/theory/key.js");
 const { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } = __require("src/validator/nct.js");
 const { heldPastBar, isChoraleSong, isSongLine, notesHeldOverBars, phraseEndNotes } = __require("src/theory/phrase.js");
-const { createDissonanceJudge } = __require("src/theory/dissonance.js");
+const { createDissonanceJudge, movesAsOne } = __require("src/theory/dissonance.js");
 // Rules that already report a vertical clash; Y61 stays silent on the same step.
 const VERTICAL_CLASH_RULES = new Set(['R06_NCT', 'R47_SIM_2ND', 'R54_FOURTH', 'R55_TRITONE', 'R67_VERT_DISS',
   'Y46_DISS_MOTION', 'Y66_SP5_DOWNBEAT', 'Y67_NCT_CLASH', 'Y70_PDD']);
@@ -5592,6 +5765,7 @@ const SUBRULE_OVERRIDES = Object.freeze({
   'Y32_MELODY.tonic':          { severity: 'green',  cost: 24 },
   'Y32_MELODY.frequency':      { severity: 'green',  cost: 26 },
   'Y57_MOD_CAD.cadence':       { severity: 'green',  cost: 28 },
+  'G58_FULL_TRIAD.fifth':      { severity: 'green',  cost: 16 },
   'Y59_HARM_RHYTHM.soft':      { severity: 'green',  cost: 28 },
   'Y61_DISSONANCE.harsh':      { severity: 'green',  cost: 30 },
 });
@@ -5602,20 +5776,6 @@ function formatLoc(step, quarter, barSteps) {
   const beat = (step % barSteps) / quarter + 1;
   if (!Number.isInteger(beat)) return `Takt ${bar}, Schlag ${Math.floor(beat)} und`;
   return `Takt ${bar}, Schlag ${beat}`;
-}
-
-// Whether a validation that does not say otherwise judges Y61.
-let judgeByDefault = false;
-
-/** Runs a search that should avoid badly treated dissonances as well. */
-async function withDissonanceRule(work) {
-  const before = judgeByDefault;
-  judgeByDefault = true;
-  try {
-    return await work();
-  } finally {
-    judgeByDefault = before;
-  }
 }
 
 /**
@@ -5633,8 +5793,9 @@ function validatePiece(piece, {
   frontierStep = null,
   maxRedCount = Infinity,
   // Y61 is judged for the analyzer, the editor and recomposition. Fresh generation
-  // searches without it: there it traded dissonances for other findings.
-  dissonance = judgeByDefault,
+  // searches without it: there it traded dissonances for other findings. The ear (ear.js)
+  // weighs them there, below every red and yellow finding.
+  dissonance = false,
 } = {}) {
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
@@ -6261,11 +6422,12 @@ function checkHarmony(ctx) {
       } else if (isPenult && chord.isSeventh && (!hasRoot || !hasThird || !hasSeventh)) {
         addV('Y58_INCOMPLETE', h.startStep, `Septakkord ${chord.label} im vorletzten Takt benötigt Grundton, Terz und Septime (§58).`, [], 'penult');
       } else if (!chord.isSeventh && (!hasRoot || !hasFifth)) {
-        addV('G58_FULL_TRIAD', h.startStep, `Akkord ${chord.label} ohne alle 3 Dreiklangstöne (§58 Empfehlung).`);
+        // The fifth is the first note to give up: without the root the chord turns ambiguous.
+        addV('G58_FULL_TRIAD', h.startStep, `Akkord ${chord.label} ohne alle 3 Dreiklangstöne (${hasRoot ? 'Quinte' : 'Grundton'} fehlt, §58 Empfehlung).`, [], hasRoot ? 'fifth' : 'root');
       }
     } else if (isPenult && soundingCount === 2 && (effPcMask & (effPcMask - 1)) === 0) {
       // §58 p. 49 [GREEN]: In 2 voices, penultimate chord should have at least 2 distinct chord tones on beat 1
-      addV('G58_FULL_TRIAD', h.startStep, `Zweistimmiger Penultima-Akkord ${chord.label} sollte mindestens 2 verschiedene Akkordtöne auf Schlag 1 enthalten (§58).`);
+      addV('G58_FULL_TRIAD', h.startStep, `Zweistimmiger Penultima-Akkord ${chord.label} sollte mindestens 2 verschiedene Akkordtöne auf Schlag 1 enthalten (§58).`, [], 'duet');
     }
 
     // §8 Fn. 6: In V7 (4v penultimate), the chord 7th (degree IV) must resolve stepwise down to degree III in next harmony!
@@ -7796,7 +7958,8 @@ function checkClashes(ctx, at) {
   if (nonSusNcts.length > 0 && (anyNctOnset || isBeat3)) {
     let flaggedNctStep = false;
     // Part A1 [RED]: 2+ simultaneous non-suspension NCTs creating a severe clash (m2=1, m9=13, M7=11, Bass-TT=6)
-    if (nonSusNcts.length >= 2 && editableNcts.length > 0) {
+    // Passing notes in thirds, sixths or tenths are no cluster (§67 exc.); each is then judged like a single one.
+    if (nonSusNcts.length >= 2 && editableNcts.length > 0 && !movesAsOne(nonSusNcts, actualBass.pitch, half)) {
       let dissPairs = 0;
       let hasSevere = false;
       let hasModerateHarsh = false;
@@ -8739,7 +8902,6 @@ function isLeapSequenceCompensated(notes, intervals, startIdx, landIdx, genericS
 
 __exports.ARTINFUSER_RULES = ARTINFUSER_RULES;
 __exports.SUBRULE_OVERRIDES = SUBRULE_OVERRIDES;
-__exports.withDissonanceRule = withDissonanceRule;
 __exports.validatePiece = validatePiece;
 },
 "src/solver/entryPlan.js": function(__exports, __require) {
@@ -8978,6 +9140,160 @@ __exports.getPitchesInRangeWithFallback = getPitchesInRangeWithFallback;
 __exports.hasRegisterDisbalance = hasRegisterDisbalance;
 __exports.STEPS_PER_MEASURE = STEPS_PER_MEASURE;
 },
+"src/solver/ear.js": function(__exports, __require) {
+/**
+ * The ear: one judgement of how conspicuous a moment is, instead of one more list of rules.
+ *
+ * A rule only says whether something is allowed. A Renaissance composer also weighs whether
+ * anyone will notice: Zarlino accepts a dissonance because "the ear barely notices" it, being
+ * "not sufficiently stimulated". So every flaw below has a small base cost, and the same three
+ * questions decide how much of it counts:
+ *   how long does it sound, how exposed are the voices, and does good voice-leading excuse it?
+ * That lets a rule give way where nobody hears it and weigh more where everybody does.
+ *
+ * The figures follow what Josquin, Palestrina and Victoria do (Sigler/Wild/Handelman, ISMIR 2015;
+ * Sailor/Sigler, SMT 2017): notes struck together agree unless a third voice accounts for them;
+ * neighbour notes turn below (17 : 1); double neighbours and rising cambiatas are hardly found.
+ * For sonorities the third is the first note to keep, then the root, last the fifth. Kitson (1907,
+ * ch. VIII) asks for full chords on the downbeat and doubles the root first; the ranking is ours.
+ *
+ * Costs are soft and never outrank a red or yellow finding.
+ */
+const { createDissonanceJudge, isLightQuarter, joinsHeldTone, rubs } = __require("src/theory/dissonance.js");
+const { barStepsFor, timeBounds } = __require("src/theory/meter.js");
+const { mod12 } = __require("src/theory/key.js");
+const EAR = Object.freeze({
+  // Badly explained dissonances, by the kinds of createDissonanceJudge. A long, exposed one weighs
+  // about as much as a green finding (30 x 14), a short one between inner voices a third of it.
+  fault: Object.freeze({ attack: 240, parallel: 240, leap: 240, loose: 210, harsh: 24 }),
+  // Two quick light notes rubbing against each other, both in order against a held voice
+  lightRub: 34,
+  // Turning notes that draw attention because the line peaks or jumps on them
+  upperNeighbor: 38, doubleNeighbor: 64, risingCambiata: 46,
+  // One quarter of a sound without its third, or in a full texture without its fifth
+  open: 95, lean: 8,
+});
+
+const lengthFactor = quarters => quarters < 1 ? 0.6 : quarters < 2 ? 1 : 1.6;
+
+/** The outer voices are heard first, the soprano most of all. */
+function exposure(a, b, topId, botId) {
+  const top = a === topId || b === topId, bottom = a === botId || b === botId;
+  return top && bottom ? 1.25 : top ? 1.1 : bottom ? 1 : 0.85;
+}
+
+/** Whether the outer voices move by contrary step into step s: the motion carries the ear across. */
+function carriedByContraryMotion(piece, topId, botId, s) {
+  const t0 = piece.voices[topId].atStep[s - 1], t1 = piece.voices[topId].atStep[s];
+  const b0 = piece.voices[botId].atStep[s - 1], b1 = piece.voices[botId].atStep[s];
+  if (!t0 || !t1 || !b0 || !b1) return false;
+  const top = t1.pitch - t0.pitch, bottom = b1.pitch - b0.pitch;
+  return top * bottom < 0 && Math.abs(top) <= 2 && Math.abs(bottom) <= 2;
+}
+
+/**
+ * Listens through a whole score and names every conspicuous moment: { step, voices, kind, cost }.
+ * The search uses the sum as a cost and the moments as places worth another try.
+ */
+function listen(piece, nctMap) {
+  const moments = [];
+  const quarter = piece.stepsPerQuarter ?? 1;
+  const bar = barStepsFor(piece.meter, quarter);
+  const qPerBar = Math.round(bar / quarter);
+  const { voices, activeVoiceIds: ids } = piece;
+  const topId = ids[0], botId = ids[ids.length - 1];
+  const { start, end } = timeBounds(piece);
+  const lastBar = (piece.measures - 1) * bar;
+  const judge = createDissonanceJudge(piece);
+  const notice = (step, voicesHeard, kind, cost) => moments.push({ step, voices: voicesHeard, kind, cost });
+
+  const turns = turningNotes(piece, nctMap);
+  let s = start;
+  while (s < end) {
+    const sounding = [];
+    let bass = Infinity;
+    for (const id of ids) {
+      const st = voices[id].atStep[s];
+      if (!st) continue;
+      sounding.push({ id, st });
+      if (st.pitch < bass) bass = st.pitch;
+    }
+    let next = s + 1;
+    while (next < end && !ids.some(id => voices[id].atStep[next]?.isOnset ||
+      voices[id].atStep[next-1]?.span.endStep === next)) next++;
+
+    let clean = true;
+    for (let i = 0; i < sounding.length; i++) for (let j = i + 1; j < sounding.length; j++) {
+      const a = sounding[i], b = sounding[j];
+      if (!rubs(Math.min(a.st.pitch, b.st.pitch), Math.max(a.st.pitch, b.st.pitch), bass)) continue;
+      clean = false;
+      if (!a.st.isOnset && !b.st.isOnset) continue;
+      const overlap = lengthFactor((Math.min(a.st.span.endStep, b.st.span.endStep) - s) / quarter);
+      for (const v of [a, b]) {
+        const base = v.st.isOnset && turns.get(v.st.span);
+        if (!base) continue;
+        turns.delete(v.st.span);
+        notice(s, [v.id], 'turn', base * lengthFactor(v.st.span.durationSteps / quarter) * exposure(v.id, v.id, topId, botId));
+      }
+      if (ids.length < 3) continue;
+      const fault = judge(a, b, s, bass, { labels: nctMap, harmony: piece.harmonyAtStep?.[s] });
+      if (fault) notice(s, fault.voices, fault.kind, EAR.fault[fault.kind] * overlap * exposure(a.id, b.id, topId, botId));
+      else if (a.st.isOnset && b.st.isOnset && isLightQuarter(s % bar, quarter, qPerBar)
+        && !joinsHeldTone(piece, a, s) && !joinsHeldTone(piece, b, s)
+        && !carriedByContraryMotion(piece, a.id, b.id, s)) {
+        notice(s, [a.id, b.id], 'lightRub', EAR.lightRub * overlap * exposure(a.id, b.id, topId, botId));
+      }
+    }
+
+    // What is missing from the sound: only full textures, and not in the first and last bar (§58).
+    if (clean && sounding.length >= 3 && s >= start + bar && s < lastBar) {
+      const above = new Set(sounding.map(v => mod12(v.st.pitch - bass)));
+      const quarters = (next - s) / quarter;
+      const light = isLightQuarter(s % bar, quarter, qPerBar);
+      if (![3, 4, 8, 9].some(x => above.has(x))) {
+        const excused = light && quarters <= 1 && carriedByContraryMotion(piece, topId, botId, s);
+        notice(s, sounding.map(v => v.id), 'open',
+          EAR.open * quarters * (light ? 0.7 : 1.4) * (excused ? 0.5 : 1) * (1 + (sounding.length - 3) * 0.15));
+      } else if (above.size === 2 && !light && sounding.length > 3) {
+        notice(s, sounding.map(v => v.id), 'lean', EAR.lean * quarters * (sounding.length - 3));
+      }
+    }
+    s = next;
+  }
+  return moments;
+}
+function earCost(piece, nctMap) {
+  let cost = 0;
+  for (const moment of listen(piece, nctMap)) cost += moment.cost;
+  return Math.round(cost);
+}
+
+/** Moments worth going back to, worst first. */
+function roughMoments(piece, nctMap) {
+  return listen(piece, nctMap).filter(m => m.cost >= 40).sort((a, b) => b.cost - a.cost);
+}
+
+/** Notes whose figure makes them stand out, with their base cost; counted only where they are dissonant. */
+function turningNotes(piece, nctMap) {
+  const turns = new Map();
+  for (const id of piece.activeVoiceIds) {
+    if (piece.voices[id].role === 'cantus' || piece.voices[id].role === 'melody') continue;
+    const notes = piece.voices[id].notes, labels = nctMap?.get(id);
+    for (let i = 1; labels && i < notes.length; i++) {
+      const info = labels[i], rises = notes[i].pitch > notes[i - 1].pitch;
+      if (info?.type === 'neighbor' && rises) turns.set(notes[i], EAR.upperNeighbor);
+      else if (info?.type === 'cambiata' && info.role === 'n1' && rises) turns.set(notes[i], EAR.risingCambiata);
+      else if (info?.type === 'dnt' && info.role === 'n1') turns.set(notes[i], EAR.doubleNeighbor);
+    }
+  }
+  return turns;
+}
+
+__exports.EAR = EAR;
+__exports.listen = listen;
+__exports.earCost = earCost;
+__exports.roughMoments = roughMoments;
+},
 "src/solver/figures.js": function(__exports, __require) {
 /**
  * STAGE 2a: Correct-by-Construction Melodic Figure Generator for Species 2 & Species 3 (§6, §25, §27, §28, §66, §68, §69)
@@ -8991,6 +9307,7 @@ const { VOCAL_RANGES } = __require("src/theory/constants.js");
 const { quartersPerMeasure } = __require("src/theory/meter.js");
 const { mod12, analyzeInterval } = __require("src/theory/key.js");
 const { getAllScalePitchesInRange, getPitchesInRangeForPcs, isLegalMelodicStepOrLeap, pitchRegisterCost } = __require("src/solver/entryPlan.js");
+const { EAR } = __require("src/solver/ear.js");
 function addBeatMasks(figures, m, chord, qPerBar = 4) {
   const mStart = m * qPerBar;
   for (const figure of figures) {
@@ -9775,6 +10092,8 @@ function scoreQuarterContour(seq, ctFlags, vId, vocalRanges = VOCAL_RANGES, keyC
       if (iv1.genericInterval === 2 && iv2.genericInterval === 3 && iv3.genericInterval === 2) {
         const isDnt = seq[i] === seq[i + 3] && Math.sign(iv1.semiSigned) !== Math.sign(iv2.semiSigned) && Math.sign(iv2.semiSigned) !== Math.sign(iv3.semiSigned);
         const isCambiata = Math.sign(iv1.semiSigned) === Math.sign(iv2.semiSigned) && Math.sign(iv3.semiSigned) === -Math.sign(iv2.semiSigned);
+        if (isDnt) cost += EAR.doubleNeighbor;
+        else if (isCambiata && iv1.semiSigned > 0) cost += EAR.risingCambiata;
         if (isDnt || isCambiata) {
           idiomMask |= (1 << i) | (1 << (i + 1)) | (1 << (i + 2)) | (1 << (i + 3));
         }
@@ -9867,7 +10186,9 @@ function scoreQuarterContour(seq, ctFlags, vId, vocalRanges = VOCAL_RANGES, keyC
 
   for (let i = 0; i + 2 < seq.length - 1; i++) {
     const step = Math.abs(seq[i + 1] - seq[i]);
-    if (seq[i] === seq[i + 2] && step >= 1 && step <= 2 && (idiomMask & (1 << i)) === 0) cost += 18;
+    if (seq[i] === seq[i + 2] && step >= 1 && step <= 2 && (idiomMask & (1 << i)) === 0) {
+      cost += 18 + (!ctFlags[i + 1] && seq[i + 1] > seq[i] ? EAR.upperNeighbor : 0);
+    }
   }
   if (seq.length === 5) {
     const direction = Math.sign(seq[1] - seq[0]);
@@ -10056,6 +10377,8 @@ const { analyzeInterval, mod12 } = __require("src/theory/key.js");
 const { isChordToneAtStep } = __require("src/validator/nct.js");
 const { overlapCost, lowerIntervalMaskingCost } = __require("src/solver/texture.js");
 const { pitchRegisterCost } = __require("src/solver/entryPlan.js");
+const { earCost } = __require("src/solver/ear.js");
+const { movesAsOne } = __require("src/theory/dissonance.js");
 const { isChoraleSong, isPlainSong, isSongLine, notesHeldOverBars, phraseCadenceCost, phraseEndNotes, songChordColorCost, stressedToneCost, upbeatChordCost } = __require("src/theory/phrase.js");
 const GREEN_COST_WEIGHT = 14;
 const PLAIN_SONG_HARMONY_WEIGHT = 3;
@@ -10078,6 +10401,80 @@ function cadenceLeadingToneCost(keyCtx, activeVoiceIds, botId, penultimatePitche
       if (id !== botId) return -30;
       cost = 0;
     }
+  }
+  return cost;
+}
+
+// A rise (or fall) that turns and carries on in the new direction for
+// several notes. Count each turn once, even in a long scalar run.
+function melodicArcBonus(notes) {
+  let direction = 0, length = 0, previousLength = 0, arcs = 0;
+  for (let i = 1; i < notes.length; i++) {
+    const now = notes[i], prev = notes[i-1];
+    const move = now.pitch - prev.pitch;
+    if (now.startStep !== prev.endStep || !move || Math.abs(move) > 4) {
+      direction = length = previousLength = 0;
+      continue;
+    }
+    if (Math.sign(move) !== direction) {
+      previousLength = length;
+      direction = Math.sign(move);
+      length = 0;
+    }
+    if (++length === 3 && previousLength >= 3) arcs++;
+  }
+  return Math.min(3, arcs) * 8;
+}
+
+// Only a rhythmic song has internal cadences. A whole-bar CF may also be
+// stored as 'melody' (notably with iso companions).
+function songArrivalCost(piece, validation, endings) {
+  const { activeVoiceIds: ids, voices, harmonies } = piece;
+  const q = piece.stepsPerQuarter ?? 1;
+  const bar = barStepsFor(piece.meter, q);
+  const melody = voices[ids.find(id => voices[id].role === 'melody')];
+  if (piece.foundation || !melody || !isSongLine(melody.notes, bar)) return 0;
+  const penult = harmonies.at(-2)?.startStep ?? 0;
+  const goals = (endings ?? phraseEndNotes(melody.notes, bar, q)).filter(n => n.startStep < penult);
+  const last = melody.notes.at(-1);
+  if (last && last.startStep >= penult) goals.push(last);
+  let cost = 0;
+  for (const note of goals) {
+    const s = note.startStep;
+    const before = melody.atStep[s-1];
+    if (!before) continue; // entry after a rest
+    const motion = note.pitch - before.pitch;
+    const from = piece.harmonyAtStep[s-1]?.chord;
+    const to = piece.harmonyAtStep[s]?.chord;
+    const final = note === last;
+    if (!final && from && to && from.rootDeg !== to.rootDeg && to.inversion === 0) {
+      if (to.rootDeg === 0 && [3,4,6].includes(from.rootDeg)) cost -= 16;
+      else if (to.rootDeg === 4 || (from.rootDeg === 4 && to.rootDeg === 5)) cost -= 10;
+      else if (piece.keyCtx.isAncient && [2,3,6].includes(to.rootDeg)) cost -= 8;
+    }
+    let reply = false, restless = false;
+    for (const id of ids) {
+      const track = voices[id];
+      if (track === melody) continue;
+      const prior = track.atStep[s-1], target = track.atStep[s];
+      if (!prior || !target) continue;
+      const delta = target.pitch - prior.pitch;
+      if (target.isOnset && delta * motion < 0 && Math.abs(delta) <= 2) reply = true;
+      const labels = validation?.nctMap?.get(id);
+      const resolving = labels?.[prior.noteIndex]?.resSpanIndex === target.noteIndex;
+      if (id !== ids.at(-1) && Math.abs(delta) > 4 && !resolving) cost += final ? 18 : 10;
+      // Leave space under a long syllable. A suspension and its resolution
+      // are one gesture, not a series of fresh attacks.
+      if (final || track.role !== 'sp5') continue;
+      let attacks = 0;
+      for (let k = s+1; k < Math.min(note.endStep, s+2*q); k++) {
+        const st = track.atStep[k];
+        if (st?.isOnset && labels?.[target.noteIndex]?.resSpanIndex !== st.noteIndex) attacks++;
+      }
+      if (attacks >= 2) restless = true;
+    }
+    if (reply) cost -= final ? 22 : 12;
+    if (restless) cost += 12;
   }
   return cost;
 }
@@ -10105,6 +10502,20 @@ function computeMusicalityPenalty(piece, validation) {
   const isLydian = keyCtx.mode === 'lydian';
   let pen = 0;
   let totalIdiomBonus = 0;
+  // Passing notes in thirds, sixths or tenths are one motion to the ear (§67), not a heap of dissonances.
+  const foreignNotesMoveAsOne = s => {
+    if (hasFixedMelody) return false;
+    const foreign = [];
+    let bass = Infinity;
+    for (const id of activeVoiceIds) {
+      const st = voices[id].atStep[s];
+      if (!st) continue;
+      bass = Math.min(bass, st.pitch);
+      const nct = validation?.nctMap?.get(id)?.[st.noteIndex];
+      if (nct && !isChordToneAtStep(nct, s)) foreign.push({ st, nct });
+    }
+    return movesAsOne(foreign, bass, 2 * quarter);
+  };
 
   // 1. Harmonic progression, modal authenticity & chord-color quality
   let interiorHarmonyCount = 0;
@@ -10218,9 +10629,10 @@ function computeMusicalityPenalty(piece, validation) {
   const firstOnset = songLine ? songMelody.notes[0].startStep : 0;
   if (songLine && (hasTruePickup || (firstOnset > 0 && firstOnset < barSteps)) && harmonies[0]?.chord) pen += upbeatChordCost(harmonies[0].chord);
   // A song breathes on a cadence: the chord under each phrase ending (before the final cadence)
+  const endings = songLine ? phraseEndNotes(songMelody.notes, barSteps, quarter) : [];
   if (songLine) {
     const cadenceStart = harmonies.at(-2)?.startStep ?? 0;
-    for (const note of phraseEndNotes(songMelody.notes, barSteps, quarter)) {
+    for (const note of endings) {
       const h = harmonies.find(item => note.startStep >= item.startStep && note.startStep < item.endStep);
       if (h?.chord && h.startStep < cadenceStart) pen += phraseCadenceCost(h.chord, keyCtx);
     }
@@ -10230,6 +10642,7 @@ function computeMusicalityPenalty(piece, validation) {
     for (const harmony of harmonies) if (harmony.chord) pen += stressedToneCost(harmony, songMelody.atStep, barSteps, quarter);
     pen *= PLAIN_SONG_HARMONY_WEIGHT;
   }
+  if (songLine) pen += songArrivalCost(piece, validation, endings);
   // Bass 1st-inversion corridor (ideal ~18-48% for CF; grounded <=35% for chorale/fixed melodies)
   if (measures >= 6 && interiorHarmonyCount >= 4) {
     const inv1Ratio = interiorFirstInvCount / interiorHarmonyCount;
@@ -10288,6 +10701,8 @@ function computeMusicalityPenalty(piece, validation) {
     let scalarRun = 0;
     let scalarDir = 0;
     let prevMove = 0;
+    let runStart = 0;
+    if (track.role !== 'iso') pen -= melodicArcBonus(notes);
     let cambiataCount = 0;
     let dntCount = 0;
     let ornamentedSusCount = 0;
@@ -10299,8 +10714,8 @@ function computeMusicalityPenalty(piece, validation) {
       pen += pitchRegisterCost(vId, notes[i].pitch, i === 0, ranges) * regWeight;
 
       const info = ncts[i];
-      if (info?.type === 'cambiata' && info.role === 'n1') cambiataCount++;
-      if (info?.type === 'dnt' && info.role === 'n1') {
+      if (info?.type === 'cambiata' && info.role === 'n1' && (hasFixedMelody || notes[i].pitch < notes[i - 1].pitch)) cambiataCount++;
+      if (hasFixedMelody && info?.type === 'dnt' && info.role === 'n1') {
         let harshDnt = false;
         for (const dIdx of [i, i + 1]) {
           const dn = notes[dIdx];
@@ -10341,7 +10756,11 @@ function computeMusicalityPenalty(piece, validation) {
         }
       }
 
-      if (i === 0) continue;
+      if (i === 0 || notes[i-1].endStep !== notes[i].startStep) {
+        runStart = i;
+        scalarRun = scalarDir = prevMove = 0;
+        continue;
+      }
       const move = notes[i].pitch - notes[i - 1].pitch;
       const dist = Math.abs(move);
       const inIdiomFigure = info?.type === 'cambiata' || info?.type === 'dnt'
@@ -10380,7 +10799,7 @@ function computeMusicalityPenalty(piece, validation) {
       if (dist <= 2 && dist > 0) pen -= 4; // stepwise vocal beauty
 
       // §25 + von Hippel & Huron (2000) tessitura-sensitive post-leap compensation
-      if (dist >= 5 && i + 1 < notes.length && !inIdiomFigure) {
+      if (dist >= 5 && notes[i+1]?.startStep === notes[i].endStep && !inIdiomFigure) {
         const nextMove = notes[i + 1].pitch - notes[i].pitch;
         const revStep = Math.sign(nextMove) === -Math.sign(move) && Math.abs(nextMove) <= 2;
         if (!revStep) {
@@ -10421,7 +10840,7 @@ function computeMusicalityPenalty(piece, validation) {
       }
 
       // Immediate sawtooth / wiggle `A -> B -> A -> B` (exempt DNT/Cambiata idioms)
-      if (i >= 3) {
+      if (i - runStart >= 3) {
         const hasIdiom = [i - 3, i - 2, i - 1, i].some(idx => ncts[idx]?.type === 'dnt' || ncts[idx]?.type === 'cambiata');
         const p0 = notes[i - 3].pitch, p1 = notes[i - 2].pitch, p2 = notes[i - 1].pitch, p3 = notes[i].pitch;
         if (!hasIdiom && p0 === p2 && p1 === p3 && p0 !== p1) {
@@ -10430,7 +10849,7 @@ function computeMusicalityPenalty(piece, validation) {
       }
 
       // Local 3-reversal zigzag (`up-down-up-down` across 5 notes, exempt DNT/Cambiata idioms)
-      if (i >= 4) {
+      if (i - runStart >= 4) {
         const hasIdiom = [i - 4, i - 3, i - 2, i - 1, i].some(idx => ncts[idx]?.type === 'dnt' || ncts[idx]?.type === 'cambiata');
         const d1 = Math.sign(notes[i - 3].pitch - notes[i - 4].pitch);
         const d2 = Math.sign(notes[i - 2].pitch - notes[i - 3].pitch);
@@ -10451,7 +10870,7 @@ function computeMusicalityPenalty(piece, validation) {
       for (let i = 1; i < notes.length; i++) {
         const prevNote = notes[i - 1];
         const currNote = notes[i];
-        if (currNote.pitch - prevNote.pitch < 1 || currNote.pitch - prevNote.pitch > 2) continue;
+        if (prevNote.endStep !== currNote.startStep || currNote.pitch - prevNote.pitch < 1 || currNote.pitch - prevNote.pitch > 2) continue;
         const bPrev = botTrack.atStep[prevNote.startStep];
         const bCurr = botTrack.atStep[currNote.startStep];
         if (!bPrev || !bCurr || currNote.pitch <= bCurr.pitch || prevNote.pitch <= bPrev.pitch) continue;
@@ -10587,12 +11006,16 @@ function computeMusicalityPenalty(piece, validation) {
       const b1Pitches = [];
       for (let m = 1; m < measures - 1; m++) {
         const st = track.atStep[m * barSteps];
-        if (st) b1Pitches.push(st.pitch);
+        b1Pitches.push(st?.pitch ?? null);
       }
       let zugBonus = 0;
       let zugRun = 0;
       let zugDir = 0;
       for (let k = 1; k < b1Pitches.length; k++) {
+        if (b1Pitches[k] == null || b1Pitches[k-1] == null) {
+          zugDir = zugRun = 0;
+          continue;
+        }
         const dm = b1Pitches[k] - b1Pitches[k - 1];
         if (Math.abs(dm) >= 1 && Math.abs(dm) <= 2) {
           const d = Math.sign(dm);
@@ -10762,7 +11185,7 @@ function computeMusicalityPenalty(piece, validation) {
           if (voices[vId].role !== 'melody') beat3EditableNcts++;
         }
       }
-      if (beat3Ncts >= 2 && beat3EditableNcts >= 1) pen += hasFixedMelody ? 280 : 210;
+      if (beat3Ncts >= 2 && beat3EditableNcts >= 1 && !foreignNotesMoveAsOne(s)) pen += hasFixedMelody ? 280 : 210;
     }
 
     // 3c. Pairwise dissonance beauty: harsh minor 2nds/9ths, M7, clashing simultaneous NCTs, bass dissonances, hollow Beat-3 triads
@@ -10793,16 +11216,20 @@ function computeMusicalityPenalty(piece, validation) {
       // Hollow mid-bar Beat-3 triad missing its 3rd (all voices are chord tones -> open 5th hole)
       if (beat === 2 && m > 0 && !isLastBar && sounding.length >= 3 && nonSusNctCount === 0 && activeSusCount === 0) {
         const ch3 = piece.harmonyAtStep?.[s]?.chord;
-        if (ch3 && !sounding.some(x => mod12(x.st.pitch) === ch3.thirdPc)) {
-          pen += hasFixedMelody ? 220 : 70;
-        }
+        if (hasFixedMelody && ch3 && !sounding.some(x => mod12(x.st.pitch) === ch3.thirdPc)) pen += 220;
       }
 
       for (let i = 0; i < sounding.length; i++) {
         for (let j = i + 1; j < sounding.length; j++) {
           const a = sounding[i];
           const b = sounding[j];
-          if (!a.st.isOnset && !b.st.isOnset && beat !== 0) continue;
+          if (!a.st.isOnset && !b.st.isOnset && beat !== 0) {
+            if (activeVoiceIds.length >= 3 && (a.info?.susStep === s || b.info?.susStep === s)) {
+              const low = Math.min(a.st.pitch, b.st.pitch);
+              pen += overlapCost(a,b,s,quarter,Math.abs(a.st.pitch-b.st.pitch)%12,low === lowest.st.pitch);
+            }
+            continue;
+          }
 
           const lo = Math.min(a.st.pitch, b.st.pitch);
           const hi = Math.max(a.st.pitch, b.st.pitch);
@@ -10896,7 +11323,7 @@ function computeMusicalityPenalty(piece, validation) {
         }
       }
       // Two+ mutually consonant NCTs that still create >=2 dissonant clashes against chord tones/Bass
-      if (nonSusNctCount >= 2 && dissPairCount >= 2 && sounding.some(x => x.st.isOnset)) {
+      if (nonSusNctCount >= 2 && dissPairCount >= 2 && sounding.some(x => x.st.isOnset) && !foreignNotesMoveAsOne(s)) {
         pen += hasFixedMelody ? 220 : 95;
       }
     }
@@ -11025,11 +11452,16 @@ function computeMusicalityPenalty(piece, validation) {
     pen += Math.min(90, sameMaskPen);
   }
 
+  // How conspicuous the remaining roughness is. Songs keep the weights they were tuned with.
+  if (!hasFixedMelody) pen += earCost(piece, validation?.nctMap);
+
   return Math.round(pen);
 }
 
 __exports.GREEN_COST_WEIGHT = GREEN_COST_WEIGHT;
 __exports.cadenceLeadingToneCost = cadenceLeadingToneCost;
+__exports.melodicArcBonus = melodicArcBonus;
+__exports.songArrivalCost = songArrivalCost;
 __exports.computeMusicalityPenalty = computeMusicalityPenalty;
 },
 "src/solver/texture.js": function(__exports, __require) {
@@ -11149,6 +11581,7 @@ const { validatePiece } = __require("src/validator/validator.js");
 const { evaluateProfile } = __require("src/validator/ruleProfile.js");
 const { computeMusicalityPenalty, GREEN_COST_WEIGHT } = __require("src/solver/musicality.js");
 const { textureIssues } = __require("src/solver/texture.js");
+const { roughMoments } = __require("src/solver/ear.js");
 function replacePitch(piece,id,n,pitch) {
   const track=piece.voices[id], notes=track.notes.slice();
   notes[n.index]={pitch,startStep:n.startStep,durationSteps:n.durationSteps};
@@ -11161,7 +11594,10 @@ function describe(piece,reference,profile) {
   const texture=textureIssues(piece,reference);
   const clashes=texture.reduce((sum,x)=>sum+x.cost,0);
   const music=computeMusicalityPenalty(piece,reference);
-  return {piece,reference,validation:v,texture,clashes,music,style:music+v.greenCost*GREEN_COST_WEIGHT};
+  // Songs keep their own weights; their search does not listen for these moments.
+  const rough=piece.activeVoiceIds.some(id=>piece.voices[id].role==='melody') ? [] : roughMoments(piece,reference.nctMap);
+  const roughness=rough.reduce((sum,x)=>sum+x.cost,0);
+  return {piece,reference,validation:v,rough,roughness,texture,clashes,music,style:music+v.greenCost*GREEN_COST_WEIGHT};
 }
 
 // Never accept a lateral move or exchange a yellow for a harsher overlap.
@@ -11175,6 +11611,7 @@ function improves(a,b) {
   if (x.redCount<y.redCount || x.redCost<y.redCost) return true;
   if (a.style>b.style) return false;
   return x.yellowCount<y.yellowCount || x.yellowCost<y.yellowCost || a.clashes<b.clashes ||
+    (a.roughness<b.roughness && a.style<b.style) ||
     (x.greenCost<y.greenCost && a.style<b.style);
 }
 
@@ -11182,7 +11619,7 @@ function locations(state,locks,manual) {
   const {piece,validation:v,texture}=state;
   const result=new Map();
   const reds=v.violations.filter(x=>x.severity==='red');
-  const others=[...texture,...v.violations.filter(x=>x.severity==='yellow')];
+  const others=[...texture,...v.violations.filter(x=>x.severity==='yellow'),...state.rough];
   if (manual) others.push(...v.violations.filter(x=>x.severity==='green'));
   const collect=list=>{
     for (const delta of [0,-1,1,-2,2]) for (const issue of list) {
@@ -11311,7 +11748,7 @@ async function repairScore(piece,{dissonance,reference=validatePiece(piece,{diss
   };
   for (let pass=0;pass<(manual?4:2) && tested<budget;pass++) {
     const start=best;
-    if (!manual && !best.texture.length && !best.validation.redCount && !best.validation.yellowCount) break;
+    if (!manual && !best.texture.length && !best.rough.length && !best.validation.redCount && !best.validation.yellowCount) break;
     const chordLimit=tested+Math.floor((budget-tested)/2);
     for (const candidate of reharmonizations(start,locks,preview)) {
       if (tested>=chordLimit) break;
@@ -11374,6 +11811,236 @@ async function repairScore(piece,{dissonance,reference=validatePiece(piece,{diss
 }
 
 __exports.repairScore = repairScore;
+},
+"src/solver/variants.js": function(__exports, __require) {
+const { diatonicPos, isPitchAllowedForChord, mod12 } = __require("src/theory/key.js");
+const { timeBounds } = __require("src/theory/meter.js");
+const { replaceVoiceInPiece } = __require("src/theory/score.js");
+const { validatePiece } = __require("src/validator/validator.js");
+const { evaluateProfile } = __require("src/validator/ruleProfile.js");
+const { computeMusicalityPenalty } = __require("src/solver/musicality.js");
+const { roughMoments } = __require("src/solver/ear.js");
+const { textureIssues } = __require("src/solver/texture.js");
+const given = track => track.role === 'cantus' || track.role === 'melody';
+const costs = ['redCount', 'redCost', 'yellowCost', 'yellowCount', 'greenCost', 'greenCount'];
+
+// Keep both views. A personal downgrade or a Y61 finding visible only in the
+// editor must never buy a melodic imitation. Strict annotations cost zero.
+function sameRuleCosts(a, b) {
+  return !a.aborted && !b.aborted && costs.every(k => a[k] === b[k]) &&
+    (a.styleExceptions?.length ?? 0) === (b.styleExceptions?.length ?? 0);
+}
+
+function position(note, key) {
+  const spelling = note.spelling;
+  if (spelling && Number.isInteger(spelling.octave) && /^[A-G]$/.test(spelling.step)) {
+    return 7 * spelling.octave + 'CDEFGAB'.indexOf(spelling.step);
+  }
+  return diatonicPos(note.pitch, key);
+}
+
+function connected(notes, i) {
+  return i + 3 < notes.length && notes[i].endStep === notes[i+1].startStep &&
+    notes[i+1].endStep === notes[i+2].startStep && notes[i+2].endStep === notes[i+3].startStep;
+}
+
+// A recognizable four-note turn from the given line. Repeated notes and
+// unbroken scales would produce numerous incidental matches.
+function subject(piece) {
+  const voice = piece.activeVoiceIds.find(id => given(piece.voices[id]));
+  if (voice == null) return null;
+  const notes = piece.voices[voice].notes;
+  for (let i = 0; i < 4 && i+3 < notes.length; i++) {
+    if (!connected(notes, i)) continue;
+    const source = notes.slice(i, i+4);
+    const staff = source.map(n => position(n, piece.keyCtx));
+    const steps = staff.slice(1).map((p, j) => p - staff[j]);
+    if (steps.includes(0) || !steps.some(x => x > 0) || !steps.some(x => x < 0) ||
+        new Set(staff).size < 3) continue;
+    return { voice, source, offsets: staff.map(p => p - staff[0]) };
+  }
+  return null;
+}
+
+function matchesRhythm(theme, notes, i) {
+  if (!connected(notes, i) || notes[i].startStep <= theme.source[0].startStep) return false;
+  const a = theme.source[0].durationSteps, b = notes[i].durationSteps;
+  return theme.source.every((n, k) => n.durationSteps * b === notes[i+k].durationSteps * a);
+}
+function motifReply(piece) {
+  const theme = subject(piece);
+  if (!theme) return null;
+  const limit = (piece.measures - 2) * timeBounds(piece).bar;
+  for (const id of piece.activeVoiceIds) {
+    const track = piece.voices[id];
+    if (given(track)) continue;
+    const notes = track.notes;
+    for (let i = 0; i+3 < notes.length && notes[i+3].endStep <= limit; i++) {
+      if (!matchesRhythm(theme, notes, i)) continue;
+      const base = position(notes[i], piece.keyCtx);
+      if (theme.offsets.every((d,j) => position(notes[i+j], piece.keyCtx) - base === d)) {
+        return { sourceVoice: theme.voice, sourceStep: theme.source[0].startStep,
+          voice: id, startStep: notes[i].startStep, endStep: notes[i+3].endStep };
+      }
+    }
+  }
+  return null;
+}
+
+// Move a pair together, since changing either pitch alone can introduce a
+// parallel. Borrow only notes already sung in this voice, with their spelling.
+function* exchanges(piece, limitCount) {
+  const { bar } = timeBounds(piece);
+  const limit = (piece.measures - 2) * bar;
+  const theme = subject(piece);
+  const ordinary = [];
+  for (const id of piece.activeVoiceIds) {
+    const {role, notes} = piece.voices[id];
+    if (!['sp2', 'sp3', 'sp5', 'iso'].includes(role)) continue;
+    const palette = new Map(notes.map(n => [position(n, piece.keyCtx), n]));
+    for (let i = 0; i+3 < notes.length && notes[i+3].endStep <= limit; i++) {
+      if (!connected(notes, i)) continue;
+      const a = notes[i+1], b = notes[i+2];
+      if (Math.floor(a.startStep/bar) !== Math.floor((b.endStep-1)/bar)) continue;
+      const fits = (x,y) => x && y && (a.pitch !== x.pitch || b.pitch !== y.pitch) &&
+        Math.abs(notes[i].pitch-x.pitch) <= 5 && Math.abs(x.pitch-y.pitch) <= 5 &&
+        Math.abs(notes[i+3].pitch-y.pitch) <= 5 &&
+        isPitchAllowedForChord(mod12(x.pitch), piece.keyCtx, piece.harmonyAtStep[a.startStep]?.chord) &&
+        isPitchAllowedForChord(mod12(y.pitch), piece.keyCtx, piece.harmonyAtStep[b.startStep]?.chord);
+      const change = (x,y) => {
+        const updated = notes.slice();
+        updated[i+1] = { ...a, pitch: x.pitch, spelling: x.spelling };
+        updated[i+2] = { ...b, pitch: y.pitch, spelling: y.spelling };
+        return replaceVoiceInPiece(piece, id, updated);
+      };
+      if (theme && matchesRhythm(theme, notes, i)) {
+        const base = position(notes[i], piece.keyCtx);
+        if (position(notes[i+3], piece.keyCtx) === base + theme.offsets[3]) {
+          const x = palette.get(base + theme.offsets[1]), y = palette.get(base + theme.offsets[2]);
+          if (fits(x,y)) yield change(x,y);
+        }
+      }
+      if (ordinary.length < limitCount && a.durationSteps === b.durationSteps && fits(b,a)) {
+        ordinary.push(() => change(b,a));
+      }
+    }
+  }
+  for (const swap of ordinary) yield swap();
+}
+
+function review(piece, profile, dissonance) {
+  const reference = validatePiece(piece, { dissonance });
+  const display = dissonance ? reference : validatePiece(piece, { dissonance: true });
+  const validation = evaluateProfile(reference, profile);
+  const views = [reference, display, validation, evaluateProfile(display, profile)];
+  const overlaps = textureIssues(piece, display);
+  const rough = roughMoments(piece, display.nctMap);
+  const rhythm = reference.violations.filter(v => ['Y21_SP5_RHYTHM','Y21_SP5_QUAVERS'].includes(v.code));
+  return { piece, reference, validation, views, rhythmWarnings: rhythm.length, overlaps: overlaps.length,
+    clashCost: overlaps.reduce((n,x) => n+x.cost, 0),
+    roughCost: rough.reduce((n,x) => n+x.cost, 0) };
+}
+
+function compatible(a, b) {
+  if (a.keyCtx.root !== b.keyCtx.root || a.keyCtx.mode !== b.keyCtx.mode ||
+      a.keyCtx.musicaFicta !== b.keyCtx.musicaFicta || a.measures !== b.measures ||
+      a.meter !== b.meter || a.stepsPerQuarter !== b.stepsPerQuarter ||
+      a.pickupSteps !== b.pickupSteps || a.finalSteps !== b.finalSteps ||
+      a.harmonicRhythm !== b.harmonicRhythm || a.activeVoiceIds.join() !== b.activeVoiceIds.join()) return false;
+  return a.activeVoiceIds.every(id => {
+    const x = a.voices[id], y = b.voices[id];
+    return x.role === y.role && (!given(x) || (x.notes.length === y.notes.length &&
+      x.notes.every((n,i) => n.pitch === y.notes[i].pitch && n.startStep === y.notes[i].startStep &&
+        n.durationSteps === y.notes[i].durationSteps && JSON.stringify(n.spelling) === JSON.stringify(y.notes[i].spelling))));
+  });
+}
+
+function soundKey(piece) {
+  return JSON.stringify(piece.activeVoiceIds.map(id =>
+    piece.voices[id].notes.map(n => [n.startStep,n.durationSteps,n.pitch])));
+}
+
+function lessCostly(a,b) {
+  return a.yellowCost < b.yellowCost || (a.yellowCost === b.yellowCost && a.greenCost < b.greenCost);
+}
+
+function noWorse(a,b) {
+  return costs.every(k=>a[k]<=b[k]) && (a.styleExceptions?.length ?? 0)<=(b.styleExceptions?.length ?? 0);
+}
+
+// Only after normal search and repair. Keep the best rule class separate
+// from all style decisions: there is no motif bonus in any search score.
+function chooseVariants(result, finalists, { profile, dissonance, effort, shouldCancel, compareVersions }) {
+  if (result.validation.redCount || result.piece.foundation) return;
+  const original = review(result.piece, profile, dissonance);
+  if (original.views.some(v => v.aborted || v.redCount)) return;
+  const keyOf = (p,sound) => sound + JSON.stringify(p.harmonies.map(h=>[h.startStep,h.endStep,h.chord?.id]));
+  const originalSound = soundKey(original.piece);
+  const seen = new Set([keyOf(original.piece,originalSound)]);
+  const tied = [original];
+  const limit = ({ fast: 12, standard: 24, thorough: 40, deep: 56 })[effort] ?? 24;
+  let cheaper = false, improvement = null;
+  function consider(piece) {
+    if (shouldCancel?.()) throw new Error('Abgebrochen.');
+    const sound = soundKey(piece);
+    const key = keyOf(piece,sound);
+    if (seen.has(key)) return;
+    seen.add(key);
+    const candidate = review(piece, profile, dissonance);
+    if (candidate.views.some(v => v.aborted || v.redCount)) return;
+    // A saving in even one view vetoes motif selection. A move to a cheaper
+    // score is safe only when none of the other views or textures deteriorate.
+    const saves = candidate.views.some((v,i) => lessCostly(v, original.views[i]));
+    if (saves) cheaper = true;
+    if (candidate.rhythmWarnings > original.rhythmWarnings ||
+        candidate.overlaps > original.overlaps || candidate.clashCost > original.clashCost ||
+        candidate.roughCost > original.roughCost) return;
+    if (saves && candidate.views.every((v,i) => noWorse(v,(improvement ?? original).views[i]))) {
+      candidate.music = computeMusicalityPenalty(piece,candidate.reference);
+      if (!improvement || candidate.views.some((v,i)=>lessCostly(v,improvement.views[i])) ||
+          candidate.music < improvement.music) improvement = candidate;
+    } else if (sound !== originalSound && candidate.views.every((v,i) => sameRuleCosts(v,original.views[i]))) {
+      tied.push(candidate);
+    }
+  }
+  for (const p of finalists) if (compatible(result.piece, p)) consider(p);
+  let count = 0;
+  for (const p of exchanges(result.piece, limit)) {
+    if (++count > limit) break;
+    consider(p);
+  }
+  if (cheaper) {
+    if (improvement) applyCandidate(result,improvement);
+    return;
+  }
+  if (tied.length === 1) return;
+  for (const x of tied) {
+    x.motif = motifReply(x.piece);
+    x.music = computeMusicalityPenalty(x.piece, x.reference);
+  }
+  const replies = tied.filter(x => x.motif).sort((a,b) => a.music-b.music);
+  const winner = replies[0] ?? original;
+  const other = winner === original
+    ? tied.slice(1).sort((a,b) => Number(!!a.motif) - Number(!!b.motif) || a.music-b.music)[0] : original;
+  if (winner !== original) applyCandidate(result,winner);
+  if (winner.motif) result.motif = winner.motif;
+  if (compareVersions) {
+    result.alternative = { piece: other.piece, musicalityPenalty: other.music,
+      motif: other.motif, cantusTranspositionSemitones: result.cantusTranspositionSemitones };
+  }
+}
+
+function applyCandidate(result,winner) {
+  result.piece = winner.piece;
+  result.keyCtx = winner.piece.keyCtx;
+  result.validation = winner.validation;
+  result.musicalityPenalty = winner.music;
+  if (result.reference) result.reference = winner.reference;
+}
+
+__exports.sameRuleCosts = sameRuleCosts;
+__exports.motifReply = motifReply;
+__exports.chooseVariants = chooseVariants;
 },
 "src/solver/skeleton.js": function(__exports, __require) {
 /**
@@ -12575,7 +13242,8 @@ function evaluateMeasureCombination({
     const has5 = effPcs.has(chord.fifthPc);
     if (!has3 || (!has1 && !has5)) cost += 590;
     else if (isPenult && !chord.isSeventh && (!has1 || !has3 || !has5)) cost += 380;
-    else if (!has1 || !has5) cost += 255; // G58_FULL_TRIAD strongly avoid incomplete triads!
+    else if (!has1) cost += 255; // G58_FULL_TRIAD.root
+    else if (!has5) cost += 200; // G58_FULL_TRIAD.fifth: the gentlest gap
 
     // §52 Avoid doubling a chord tone that forms a harmonic tritone with another sounding chord tone
     if (!keyCtx.isAncient) {
@@ -14371,7 +15039,8 @@ function redViolationMeasures(validation, measures) {
 
 /** Joint harmony and accompaniment search for a supplied, immutable rhythmic line. */
 async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/4', vocalRanges = VOCAL_RANGES, mode, tonic, musicaFicta = true, autoTransposeCf, effort,
-  harmonicRhythm, onProgress, onPreview, shouldCancel, onCandidate, workerPool = null, foundation = false }) {
+  harmonicRhythm, onProgress, onPreview, shouldCancel, onCandidate, workerPool = null, foundation = false,
+  dissonance = false, finalists = null }) {
   const started = Date.now();
   const report = (phase, percent, message) => onProgress?.({ phase, percent, message, elapsedMs: Date.now() - started });
   const checkCancelled = () => { if (shouldCancel?.()) throw new Error('Abgebrochen.'); };
@@ -14456,7 +15125,7 @@ async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/
         }
       }
     }
-    return { ...createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRoles, melodyId, ranges, harmonicRhythm, entrySteps, foundation }),
+    return { ...createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRoles, melodyId, ranges, harmonicRhythm, entrySteps, foundation, dissonance }),
       shift, onCandidate };
   };
 
@@ -14535,9 +15204,10 @@ async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/
   const passes = Object.hasOwn(POLISH_PASSES, effort) ? POLISH_PASSES[effort] : POLISH_PASSES.standard;
   const budgetMs = Object.hasOwn(POLISH_BUDGET_MS, effort) ? POLISH_BUDGET_MS[effort] : POLISH_BUDGET_MS.standard;
   const remainingPasses = alreadyPolished ? Math.max(1, passes - 1) : passes;
+  finalists?.push(best.piece);
   best = await polishMelodyAccompaniment(best, remainingPasses, checkCancelled, showPolish, { deadlineMs: Date.now() + budgetMs });
   const { piece, music, context, tier } = best;
-  const validation = validatePiece(piece);
+  const validation = validatePiece(piece, { dissonance });
   const elapsedMs = Date.now() - started;
   report('done', 100, `Fertig · Rot: ${validation.redCount} · Gelb: ${validation.yellowCount}`);
   return { piece, validation, keyCtx: piece.keyCtx, elapsedMs, musicalityPenalty: music,
@@ -14548,7 +15218,7 @@ async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/
  * Everything the search needs to know about one registration of the melody. The main thread and
  * the helper workers build it here, so that both judge every bar alike.
  */
-function createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRoles, melodyId, ranges, harmonicRhythm, entrySteps, foundation, freeChordChoice = false }) {
+function createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRoles, melodyId, ranges, harmonicRhythm, entrySteps, foundation, dissonance, freeChordChoice = false }) {
   const barSteps = barStepsFor(meterId, QUARTER);
   const bounds = timeBounds({ ...timing, meter: meterId, stepsPerQuarter: QUARTER, measures });
   const activeIds = VOICE_IDS.filter(id => voiceRoles[id] && voiceRoles[id] !== 'off');
@@ -14575,7 +15245,7 @@ function createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRo
     .filter(step => step != null && step % grid === 0).map(step => step - m * barSteps)
     .filter(offset => offset > 0 && offset < barSteps));
   return {
-    timing, bounds, measures, meterId, barSteps, qPerBar: quartersPerMeasure(meterId),
+    timing, bounds, dissonance, measures, meterId, barSteps, qPerBar: quartersPerMeasure(meterId),
     ranges, customRanges: ranges === VOCAL_RANGES ? null : ranges,
     track, keyCtx, ivLookup: getIntervalLookup(keyCtx), shift: 0, onCandidate: null,
     voiceRoles, activeIds, activeIndexById, companionIds, melodyId, bassId,
@@ -14881,6 +15551,7 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       keySpec: { root: keyCtx.root, mode: keyCtx.mode, musicaFicta: keyCtx.musicaFicta },
       voiceRoles: context.voiceRoles,
       foundation: context.foundation,
+      dissonance: context.dissonance,
       freeChordChoice: context.freeChordChoice,
       melodyId,
       harmonicRhythm,
@@ -15057,6 +15728,7 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       const piece = materialize(context, state, melodyTrack);
       const maxRed = final && !context.onCandidate && best && best.validation.redCount === 0 ? 0 : Infinity;
       const validation = validatePiece(piece, {
+        dissonance: context.dissonance,
         fromStep: winFromStep,
         scoreFromStep: winScoreFrom,
         splitStep: winSplitStep,
@@ -16125,6 +16797,7 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
       const localFrom = Math.max(0, (measure - 2) * barSteps);
       const localThrough = Math.min(piece.totalSteps, (measure + 2) * barSteps);
       const localCheck = validatePiece(piece, {
+        dissonance: context.dissonance,
         fromStep: localFrom,
         scoreFromStep: localFrom,
         throughStep: localThrough,
@@ -16137,6 +16810,7 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
       if (localCheck.aborted || localCheck.redCount > 0) return;
     }
     const validation = validatePiece(piece, {
+      dissonance: context.dissonance,
       includeStrictNotes: false,
       includeInputWarnings: false,
       skipDetails: true,
@@ -16156,6 +16830,7 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
     if (betterCandidate(candidate, best, allowHalfBars)) {
       if (!needViolations) {
         candidate.validation = validatePiece(piece, {
+          dissonance: context.dissonance,
           includeStrictNotes: false,
           includeInputWarnings: false,
           skipDetails: true,
@@ -16547,6 +17222,7 @@ function runFixedMeasureGroupTask(workerCtx, task) {
       const piece = materialize(context, state, melodyTrack);
       const maxRed = best && best.validation.redCount === 0 ? 0 : Infinity;
       const validation = validatePiece(piece, {
+        dissonance: context.dissonance,
         fromStep: 0,
         scoreFromStep: 0,
         splitStep: null,
@@ -16587,6 +17263,7 @@ function runFixedMeasureGroupTask(workerCtx, task) {
   for (const state of arrivals) {
     const piece = materialize(context, state, melodyTrack);
     const validation = validatePiece(piece, {
+      dissonance: context.dissonance,
       fromStep: winFromStep,
       scoreFromStep: winScoreFrom,
       splitStep: winSplitStep,
@@ -16707,11 +17384,11 @@ async function solveSpeciesFive(options, solveFoundation) {
     const foundation = await solveFoundation({
       ...options, ...registration, voiceRoles: foundationRoles, foundation: true,
       effort: primary ? effort : 'fast',
-      onProgress: null, onCandidate: null,
+      onProgress: null, onCandidate: null, finalists: null,
       onPreview: preview && (frame => preview({ ...frame, foundation: true })),
     }, plannedEntries);
 
-    let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles));
+    let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles), options.dissonance);
     candidate = await searchRhythms(candidate, floridIds, {
       passes: effort === 'thorough' || effort === 'deep' ? 3 : 2, effort, report: update, onPreview: preview, shouldCancel,
     });
@@ -16736,6 +17413,7 @@ async function solveSpeciesFive(options, solveFoundation) {
   }
 
   const profile = Object.hasOwn(VOICE_LEADING_PROFILES, effort) ? VOICE_LEADING_PROFILES[effort] : VOICE_LEADING_PROFILES.standard;
+  options.finalists?.push(best.piece);
   best = await polishVoiceLeading(best, floridIds, { ...profile, report, onPreview, shouldCancel });
   if (best.validation.redCount === 0 && best.validation.yellowCount > 0 && effort !== 'fast') {
     best = await repairYellowsInSpeciesFive(best, options, shouldCancel);
@@ -16767,7 +17445,7 @@ async function solveSpeciesFive(options, solveFoundation) {
   }
 
   const { piece, music, cantusShift } = best;
-  const validation = validatePiece(piece);
+  const validation = validatePiece(piece, { dissonance: options.dissonance });
   const elapsedMs = Date.now() - start;
   report('done', 100, `Spezies 5 fertig · Rot: ${validation.redCount} · Gelb: ${validation.yellowCount}`);
   return {
@@ -16830,8 +17508,8 @@ function liftToEighthGrid(piece, voiceRoles) {
     harmonicRhythm: piece.harmonicRhythm, meter: piece.meter || '4/4', vocalRanges: piece.vocalRanges || null });
 }
 
-function evaluate(piece) {
-  const validation = validatePiece(piece, { includeStrictNotes: false });
+function evaluate(piece, dissonance = false) {
+  const validation = validatePiece(piece, { dissonance, includeStrictNotes: false });
   const music = computeMusicalityPenalty(piece, validation);
   let protectedCost = 0;
   let rhythmWarnings = 0;
@@ -16857,7 +17535,7 @@ function evaluate(piece) {
   const softStyleExc = allowHalfBars ? (validation.styleExceptions?.length ?? 0) * 55 : 0;
   const rank = [validation.redCount, hardStyleExc, rhythmWarnings, validation.yellowCount, validation.yellowCost,
     protectedCost, floridReady ? 0 : 1, validation.greenCost * GREEN_COST_WEIGHT + music + softStyleExc - Math.min(rhythmicVariety, 800) * 0.2];
-  return { piece, validation, music, rank, floridReady, rhythmWarnings };
+  return { piece, validation, dissonance, music, rank, floridReady, rhythmWarnings };
 }
 
 function summarizeRhythms(track, measures, meter = '4/4') {
@@ -16911,7 +17589,7 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
         if (piece.pickupSteps && measure === 0) {
           const pickupRhythm = { lengths: [piece.pickupSteps], rest: barSteps - piece.pickupSteps, tieIn: false, tieOut: false };
           for (const notes of generateReplacements(piece, voiceId, 0, pickupRhythm, limit)) {
-            const candidate = evaluate(rebuild(piece, voiceId, notes));
+            const candidate = evaluate(rebuild(piece, voiceId, notes), initial.dissonance);
             if (better(candidate, best)) { best = candidate; changed = true; }
           }
           continue;
@@ -16953,7 +17631,7 @@ async function searchRhythms(initial, floridIds, { passes, effort, report, onPre
             const signature = notes.map(note => `${note.pitch}:${note.startStep}:${note.durationSteps}`).join('|');
             if (seen.has(signature)) continue;
             seen.add(signature);
-            const candidate = evaluate(rebuild(piece, voiceId, notes));
+            const candidate = evaluate(rebuild(piece, voiceId, notes), initial.dissonance);
             if (better(candidate, best)) {
               best = candidate;
               changed = true;
@@ -17006,6 +17684,7 @@ async function polishVoiceLeading(initial, floridIds, { passes, limit, alternate
               pitch === track.notes[i].pitch && startStep === track.notes[i].startStep && durationSteps === track.notes[i].durationSteps)) continue;
             const revised = rebuild(piece, voiceId, notes);
             const validation = validatePiece(revised, {
+              dissonance: initial.dissonance,
               includeStrictNotes: false,
               includeInputWarnings: false,
               skipDetails: true,
@@ -17132,7 +17811,7 @@ function repairAccompaniment(incumbent) {
         if (index === next?.index) return { ...note, pitch: nextPitch };
         return note;
       });
-      const candidate = evaluate(rebuild(piece, choice.id, notes));
+      const candidate = evaluate(rebuild(piece, choice.id, notes), incumbent.dissonance);
       if (candidate.validation.redCount < best.validation.redCount && better(candidate, repaired)) repaired = candidate;
     };
     for (const choice of choices) {
@@ -17212,7 +17891,7 @@ async function repairYellowsInSpeciesFive(incumbent, options, shouldCancel) {
       if (Date.now() > deadline) break;
       for (const pitch of choice.pitches) {
         const notes = piece.voices[choice.id].notes.map((note, idx) => idx === choice.index ? { ...note, pitch } : note);
-        const cand = evaluate(rebuild(piece, choice.id, notes));
+        const cand = evaluate(rebuild(piece, choice.id, notes), incumbent.dissonance);
         if (accepts(cand, repaired)) repaired = cand;
       }
     }
@@ -17233,7 +17912,7 @@ async function repairYellowsInSpeciesFive(incumbent, options, shouldCancel) {
               ...shortBars(piece), measures: piece.measures, keyCtx: piece.keyCtx, voices, harmonies: piece.harmonies,
               stepsPerQuarter: QUARTER, harmonicRhythm: piece.harmonicRhythm, meter: meterId, vocalRanges: piece.vocalRanges || null,
             });
-            const cand = evaluate(candPiece);
+            const cand = evaluate(candPiece, incumbent.dissonance);
             if (accepts(cand, repaired)) repaired = cand;
           }
         }
@@ -17274,7 +17953,7 @@ function searchPenultimateHarmony(incumbent) {
         ...current,
         ...piece.harmonies.slice(idx + 1),
       ].map(harmony => ({ ...harmony }));
-      const candidate = evaluate(rebuild(piece, null, null, harmonies));
+      const candidate = evaluate(rebuild(piece, null, null, harmonies), incumbent.dissonance);
       if (better(candidate, best)) best = candidate;
     }
   }
@@ -17629,7 +18308,7 @@ const { validatePiece } = __require("src/validator/validator.js");
 const { buildPiece } = __require("src/theory/score.js");
 const { VOCAL_RANGES } = __require("src/theory/constants.js");
 const { GREEN_COST_WEIGHT, computeMusicalityPenalty } = __require("src/solver/musicality.js");
-function rank(v, music, allowHalfBars = false) {
+function profileRank(v, music, allowHalfBars = false) {
   const hardStyle = allowHalfBars ? 0 : (v.styleExceptions?.length || 0);
   const softStyle = allowHalfBars ? (v.styleExceptions?.length || 0) * 55 : 0;
   return [v.redCount, v.redCost, hardStyle, v.yellowCost, v.greenCost * GREEN_COST_WEIGHT + music + softStyle];
@@ -17646,14 +18325,14 @@ function better(a,b) {
 async function searchWithProfile(input, solve) {
   const preview = scorePreview(input.onPreview, 'profile');
   const profile=normalizeProfile(input.ruleProfile);
-  const dissonance=Object.keys(profile).some(id=>id.startsWith('Y61_')) || undefined;
+  const dissonance=input.dissonance || Object.keys(profile).some(id=>id.startsWith('Y61_'));
   const started=Date.now();
   let best;
   const consider=(found,piece,music,shift,tier)=>{
     const reference=dissonance ? validatePiece(piece,{dissonance}) : found;
     const validation=evaluateProfile(reference,profile);
-    input.onCandidate?.(validation);
-    const score=rank(validation,music,piece.harmonicRhythm==='half-bars');
+    input.onCandidate?.(validation,piece,music,shift,tier,reference);
+    const score=profileRank(validation,music,piece.harmonicRhythm==='half-bars');
     if (!best || better(score,best.score)) {
       best={piece,validation,reference,score,musicalityPenalty:music,keyCtx:piece.keyCtx,
         cantusTranspositionSemitones:shift,fallbackTier:tier};
@@ -17707,6 +18386,7 @@ async function searchWithProfile(input, solve) {
   return best;
 }
 
+__exports.profileRank = profileRank;
 __exports.searchWithProfile = searchWithProfile;
 },
 "src/solver/solver.js": function(__exports, __require) {
@@ -17735,9 +18415,12 @@ const { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } = __requ
 const { normalizeProfile } = __require("src/validator/ruleProfile.js");
 const { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } = __require("src/solver/musicality.js");
 const { lowerIntervalMaskingCost } = __require("src/solver/texture.js");
+const { EAR, roughMoments } = __require("src/solver/ear.js");
+const { dissonantInterval } = __require("src/theory/dissonance.js");
 const { solveSpeciesFive } = __require("src/solver/speciesFive.js");
 const { repairScore } = __require("src/solver/repair.js");
-const { searchWithProfile } = __require("src/solver/profileSearch.js");
+const { chooseVariants } = __require("src/solver/variants.js");
+const { profileRank, searchWithProfile } = __require("src/solver/profileSearch.js");
 const { solveFixedMelody } = __require("src/solver/fixedMelody.js");
 const SEARCH_PROFILES = {
   fast: { skeletons: 9, structureWidth: 175, floridWidth: 60, validateTopK: 25, probeWidth: 0, deepCount: 0 },
@@ -17815,9 +18498,15 @@ async function solveCounterpoint(options, plannedEntries = null) {
   const started=Date.now();
   const profile=options.ruleProfile ? normalizeProfile(options.ruleProfile) : {};
   const custom=Object.keys(profile).length>0;
-  const input={...options,onProgress:info=>{if(info.phase!=='done') options.onProgress?.(info);}};
+  const finalists = [];
+  const explore = !options.foundation && !options.donor;
+  const dissonance=options.dissonance || Object.keys(profile).some(key => key.startsWith('Y61_'));
+  const input={...options, dissonance, finalists: explore ? finalists : null,
+    onProgress:info=>{if(info.phase!=='done') options.onProgress?.(info);}};
   const result=custom ? await searchWithProfile(input, solveBase) : await solveBase(input);
+  if (explore) finalists.push(result.piece);
   const polished=await repairScore(result.piece,{
+    dissonance,
     reference:result.reference??result.validation,profile:custom?profile:null,
     manual:false,budget:({fast:110,standard:210,thorough:310,deep:460})[options.effort]??120,
     shouldCancel:options.shouldCancel, onPreview:options.onPreview,
@@ -17830,6 +18519,14 @@ async function solveCounterpoint(options, plannedEntries = null) {
     result.musicalityPenalty=polished.music;
     if (!result.validation.redCount && result.fallbackTier==='best_effort') result.fallbackTier='expanded';
   }
+  if (explore) {
+    chooseVariants(result, finalists, {
+      profile, effort: options.effort, compareVersions: options.compareVersions,
+      dissonance,
+      shouldCancel: options.shouldCancel,
+    });
+  }
+  if (custom) result.score=profileRank(result.validation,result.musicalityPenalty,result.piece.harmonicRhythm==='half-bars');
   result.elapsedMs=Date.now()-started;
   options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
   return result;
@@ -17851,6 +18548,8 @@ async function solveBase({
   onPreview = null,
   shouldCancel = null,
   onCandidate = null,
+  finalists = null,
+  dissonance = false,
   workerPool = null,
   foundation = false,
 }, plannedEntries = null) {
@@ -17891,7 +18590,7 @@ async function solveBase({
     }
     const options = { fixedMelody, voiceRoles: { ...voiceRoles, [cantusVoiceId]: 'melody' }, harmonicRhythm,
       meter: fixedMelody.meter || meterId, vocalRanges: ranges, mode, tonic, musicaFicta,
-      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool, foundation };
+      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool, foundation, dissonance, finalists };
     return activeVoiceIds.some(id => voiceRoles[id] === 'sp5')
       ? solveSpeciesFive(options, solveCounterpoint) : solveFixedMelody({ ...options, melodyId: cantusVoiceId });
   }
@@ -17899,6 +18598,7 @@ async function solveBase({
 
   if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
     return solveSpeciesFive({
+      dissonance, finalists,
       cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, musicaFicta, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool,
     }, solveCounterpoint);
   }
@@ -18053,7 +18753,7 @@ async function solveBase({
       if (floridVoiceIds.length === 0) {
         const piece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skel.harmonies, skel.fixedVoiceNotes, meterId, ranges);
         if (preview?.due('florid')) preview.piece('florid', 'searching', 0, measures - 1, piece);
-        const validation = validatePiece(piece);
+        const validation = validatePiece(piece, { dissonance });
         result = { piece, validation, music: computeMusicalityPenalty(piece, validation) };
       } else {
         result = solveFloridForSkeleton({
@@ -18067,7 +18767,7 @@ async function solveBase({
           meter: meterId,
           vocalRanges: ranges,
           beamWidth: width,
-          validateTopK,
+          validateTopK, dissonance,
           allowSoftFallback: tier !== 'strict',
           isBestEffort: tier === 'best_effort',
           preview,
@@ -18105,7 +18805,7 @@ async function solveBase({
             meter: meterId,
             vocalRanges: ranges === VOCAL_RANGES ? null : ranges,
             beamWidth: width,
-            validateTopK,
+            validateTopK, dissonance,
             allowSoftFallback: tier !== 'strict',
             isBestEffort: tier === 'best_effort',
           }),
@@ -18182,9 +18882,10 @@ async function solveBase({
   // Pre-polish Top-1 strict candidate briefly (1 pass) before escalating on yellows so easily-fixed strict pieces don't waste time in Tier 1!
   const sp1VoiceIdsEarly = activeVoiceIds.filter(v => voiceRoles[v] === 'sp1');
   const sp4VoiceIdsEarly = activeVoiceIds.filter(v => voiceRoles[v] === 'sp4');
-  const yellowEscalateThreshold = isFast ? 4 : 3;
+  const yellowEscalateThreshold = isFast ? 3 : 2;
   if (allCandidates.length > 0 && allCandidates[0].validation.redCount === 0 && allCandidates[0].validation.yellowCount >= yellowEscalateThreshold && (floridVoiceIds.length > 0 || sp1VoiceIdsEarly.length > 0 || sp4VoiceIdsEarly.length > 0)) {
     const quickPol = await polishWithLNS({
+      dissonance,
       piece: allCandidates[0].piece,
       validation: allCandidates[0].validation,
       music: allCandidates[0].music,
@@ -18276,7 +18977,7 @@ async function solveBase({
   // Ultimate safety net: guarantee a counterpoint is ALWAYS produced even on bizarre 3-note chromatic inputs
   if (allCandidates.length === 0) {
     const emergencyPiece = buildUltimateEmergencyPiece(measures, keyCtx, voiceRoles, effectiveCf, cantusVoiceId, entrySteps, meterId, ranges);
-    const val = validatePiece(emergencyPiece);
+    const val = validatePiece(emergencyPiece, { dissonance });
     const music = computeMusicalityPenalty(emergencyPiece, val);
     allCandidates.push({ piece: emergencyPiece, validation: val, music, skeleton: { harmonies: emergencyPiece.harmonies }, tier: 'best_effort' });
     usedTier = 'best_effort';
@@ -18321,19 +19022,26 @@ async function solveBase({
 
   // === STAGE 3: MULTI-PASS LNS GLOBAL POLISHING ON TOP CANDIDATES ===
   let best = allCandidates[0];
+  if (finalists) {
+    // Keep the least costly completed counterpoint even if the style
+    // component of the ordinary ranking preferred another finalist.
+    const byCost = allCandidates.slice().sort((a,b) => a.validation.redCount - b.validation.redCount ||
+      a.validation.yellowCost - b.validation.yellowCost || a.validation.greenCost - b.validation.greenCost);
+    for (const candidate of byCost.slice(0, 5)) finalists.push(candidate.piece);
+  }
   const sp1VoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'sp1');
   const sp4VoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'sp4');
 
   if (floridVoiceIds.length > 0 || sp1VoiceIds.length > 0 || sp4VoiceIds.length > 0) {
-    const polishCount = Math.min(allCandidates.length, isFast ? 1 : effort === 'deep' ? 4 : isThorough ? 3 : 2);
+    // As many finalists as the budget allows: a score without findings is not yet the one that sounds best.
+    const polishCount = Math.min(allCandidates.length, isFast ? 3 : 8);
     const lnsPasses = isFast ? 2 : isThorough ? 4 : 3;
-    const totalBudgetMs = isFast ? 850 : isThorough ? 4200 : 2100;
+    const totalBudgetMs = isFast ? 850 : isThorough ? 4200 : 3000;
     const lnsDeadline = Date.now() + totalBudgetMs;
 
     for (let cIdx = 0; cIdx < polishCount; cIdx++) {
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
       if (cIdx > 0 && Date.now() > lnsDeadline) break;
-      if (cIdx > 0 && best.validation.redCount === 0 && best.validation.yellowCount === 0 && best.validation.greenCount <= 1) break;
       const cand = allCandidates[cIdx];
       // Skip polishing a second candidate if it's strictly worse in redCount than current best
       if (cIdx > 0 && cand.validation.redCount > best.validation.redCount) continue;
@@ -18347,6 +19055,7 @@ async function solveBase({
         : lnsDeadline;
 
       const polished = await polishWithLNS({
+        dissonance,
         piece: cand.piece,
         validation: cand.validation,
         music: cand.music,
@@ -18369,6 +19078,7 @@ async function solveBase({
         preview,
       });
 
+      finalists?.push(polished.piece);
       if (isBetterResult(polished.validation, best.validation, polished.music, best.music)) {
         best = { ...cand, piece: polished.piece, validation: polished.validation, music: polished.music };
       }
@@ -18414,6 +19124,7 @@ function solveFloridForSkeleton({
   vocalRanges = VOCAL_RANGES,
   beamWidth = 85,
   validateTopK = 45,
+  dissonance = false,
   allowSoftFallback = false,
   isBestEffort = false,
   preview = null,
@@ -18795,6 +19506,7 @@ function solveFloridForSkeleton({
     }
     const cand = replaceVoicesInPiece(fixedPiece, floridUpdates);
     const val = validatePiece(cand, {
+      dissonance,
       includeStrictNotes: false,
       skipDetails: true,
       collectViolations: false,
@@ -18811,7 +19523,7 @@ function solveFloridForSkeleton({
     }
   }
 
-  return bestPiece && { piece: bestPiece, validation: validatePiece(bestPiece), music: bestMusic };
+  return bestPiece && { piece: bestPiece, validation: validatePiece(bestPiece, { dissonance }), music: bestMusic };
 }
 
 function checkFigureAgainstFixedVoices({
@@ -19655,6 +20367,28 @@ function scorePairMotion(bar, state, picked, uId, lId, isAdjPair) {
   return { cost, perfInfo };
 }
 
+// How strongly the elaboration hears ahead: enough to break ties, too little to drop a line
+// whose flaw the polish can still mend.
+const EAR_AHEAD = 0.5;
+
+/** Stage 2 counterpart of movesAsOne (§67): foreign notes struck together, by step, all agreeing with each other. */
+function foreignNotesMoveAsOne(foreign, { qPerBar, scratch }, k, bassPitch) {
+  const { pitchAt, onsetAt } = scratch;
+  if (k === 0 || k >= qPerBar) return false;
+  for (const [i, v] of foreign.entries()) {
+    const pitch = pitchAt[k][v], before = pitchAt[k - 1][v];
+    if (!onsetAt[k][v] || before == null || Math.abs(pitch - before) > 2) return false;
+    let after = k + 1;
+    while (after < qPerBar && !onsetAt[after][v]) after++;
+    if (after - k > 2 || pitchAt[after][v] == null || Math.abs(pitchAt[after][v] - pitch) > 2) return false;
+    for (const other of foreign.slice(i + 1)) {
+      const low = Math.min(pitch, pitchAt[k][other]), high = Math.max(pitch, pitchAt[k][other]);
+      if (dissonantInterval(low, high, low === bassPitch)) return false;
+    }
+  }
+  return true;
+}
+
 function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
   const {
     m, measures, mStart, isFirstBar, isNextLast, chord, nextChord, floridVoiceIds, fixedPiece, activeVoiceIds,
@@ -19772,7 +20506,8 @@ function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
         const has1 = effPcs.has(nextChord.rootPc);
         const has5 = effPcs.has(nextChord.fifthPc);
         if (!has3 || (!has1 && !has5)) cost += 590;
-        else if (!has1 || !has5) cost += 255; // G58_FULL_TRIAD
+        else if (!has1) cost += 255; // G58_FULL_TRIAD.root
+        else if (!has5) cost += 200; // G58_FULL_TRIAD.fifth
       }
 
       // Choral spacing check on beat 1 of `m+1`
@@ -19870,7 +20605,7 @@ function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
         if (chordToneAt[k][v]) ctCount++;
         else if (!(voiceRoles[v] === 'sp4' && k < (qPerBar === 3 ? 1 : 2))) nonSusNcts.push(v);
       }
-      if (nonSusNcts.length >= 2) {
+      if (nonSusNcts.length >= 2 && !foreignNotesMoveAsOne(nonSusNcts, bar, k, bassPitch)) {
         let dissPairs = 0;
         let hasSevere = false;
         let hasModHarsh = false;
@@ -19890,6 +20625,10 @@ function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
         }
         if (hasSevere && rejectOrPen(10000)) return null; // R67_VERT_DISS.cluster [RED]
         if (hasModHarsh || dissPairs >= 3 || (k === 2 && qPerBar === 4 && dissPairs >= 2)) cost += 585;
+      }
+      // After the downbeat §58 is silent, but the ear still misses the third (ear.js, 'open')
+      if (k > 0 && !isFirstBar && ctCount === sounding.length && !sounding.some(v => mod12(pitchAt[k][v]) === chord.thirdPc)) {
+        cost += EAR_AHEAD * EAR.open * (qPerBar === 4 && k === 2 ? 1.4 : 0.7);
       }
       if (nonSusNcts.includes(lowestV)) {
         let consWithCt = 0;
@@ -20090,6 +20829,23 @@ function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
             }
           }
         }
+        // Two voices striking a dissonance together, with no third voice already holding the chord tone (ear.js)
+        if (numVoices >= 3 && k > 0 && k < qPerBar && onsetAt[k][uId] && onsetAt[k][lId] && uCT !== lCT
+          && !hChord.isSeventh && dissonantInterval(lo, hi, lo === bassPitch)) {
+          const ctPc = mod12(uCT ? pU : pL);
+          const held = sounding.some(v => v !== uId && v !== lId && !onsetAt[k][v] && mod12(pitchAt[k][v]) === ctPc);
+          if (!held) cost += EAR_AHEAD * (qPerBar === 4 && k === 2 ? EAR.fault.attack * 1.3 : EAR.lightRub * 1.5);
+        }
+        // A chord tone running into a held passing note may only slip past it by step (ear.js, 'loose')
+        if (numVoices >= 3 && k > 0 && k < qPerBar && uCT !== lCT && !hChord.isSeventh && dissonantInterval(lo, hi, lo === bassPitch)) {
+          const mover = uCT ? uId : lId, holder = uCT ? lId : uId;
+          const heldSus = voiceRoles[holder] === 'sp4' && k < 2;
+          if (onsetAt[k][mover] && !onsetAt[k][holder] && !heldSus) {
+            const before = pitchAt[k - 1][mover], now = pitchAt[k][mover], after = pitchAt[k + 1]?.[mover];
+            if ((before != null && Math.abs(now - before) > 2) || (after != null && Math.abs(after - now) > 2)) cost += EAR_AHEAD * EAR.fault.loose * 0.6;
+          }
+        }
+
         // Discourage simultaneous non-chord tones grinding in a tritone!
         if (semiMod === 6 && !uCT && !lCT) cost += 140;
 
@@ -20221,6 +20977,7 @@ function pruneFloridBeam(sortedBeam, maxKeep, floridVoiceIds) {
  *   - Pass 3+: Full-piece Fine-Weighting Musicality Sweep optimizing `(redCount, yellowCost, greenCost + musicalityPenalty)`!
  */
 async function polishWithLNS({
+  dissonance,
   piece,
   validation,
   music,
@@ -20271,6 +21028,7 @@ async function polishWithLNS({
     let improvedInPass = false;
     const tryCandidate = (candPiece, firstMeasure, lastMeasure = firstMeasure) => {
       const candVal = validatePiece(candPiece, {
+        dissonance,
         includeStrictNotes: false,
         skipDetails: true,
         collectViolations: false,
@@ -20281,7 +21039,7 @@ async function polishWithLNS({
         const candMusic = computeMusicalityPenalty(candPiece, candVal);
         if (isBetterResult(candVal, bestVal, candMusic, bestMusic)) {
           bestPiece = candPiece;
-          bestVal = validatePiece(candPiece, { includeStrictNotes: false, skipDetails: true });
+          bestVal = validatePiece(candPiece, { dissonance, includeStrictNotes: false, skipDetails: true });
           bestMusic = candMusic;
           improvedInPass = accepted = true;
         }
@@ -20298,6 +21056,10 @@ async function polishWithLNS({
         hotMeasures.add(mIdx);
         if (mIdx > 0) hotMeasures.add(mIdx - 1);
       }
+    }
+    // Then listen: bars that break no rule but sound rough are worth the same second look.
+    for (const moment of roughMoments(bestPiece, bestVal.nctMap).slice(0, 4)) {
+      hotMeasures.add(Math.min(measures - 2, Math.floor(moment.step / qPerBar)));
     }
     const windowStarts = [...hotMeasures];
     for (let m = 0; m < measures - 1; m++) {
@@ -20857,7 +21619,7 @@ async function polishWithLNS({
     if (!improvedInPass) break;
   }
 
-  return { piece: bestPiece, validation: validatePiece(bestPiece), music: bestMusic };
+  return { piece: bestPiece, validation: validatePiece(bestPiece, { dissonance }), music: bestMusic };
 }
 
 /**
@@ -20974,6 +21736,7 @@ function runElaborateSkeletonTask(task) {
     vocalRanges: task.vocalRanges || VOCAL_RANGES,
     beamWidth: task.beamWidth,
     validateTopK: task.validateTopK,
+    dissonance: task.dissonance,
     allowSoftFallback: task.allowSoftFallback,
     isBestEffort: task.isBestEffort,
     preview: null,
@@ -21004,7 +21767,7 @@ const { quartersPerMeasure, resolveMeter } = __require("src/theory/meter.js");
 const { mod12, diatonicPos } = __require("src/theory/key.js");
 const { lockSteps } = __require("src/theory/locks.js");
 const { floridEntriesForMeter, floridRhythmsForMeasure } = __require("src/theory/floridRhythm.js");
-const { dissonanceFaults, dissonantInterval } = __require("src/theory/dissonance.js");
+const { dissonanceFaults, rubs } = __require("src/theory/dissonance.js");
 const { classifyAllVoiceNotes } = __require("src/validator/nct.js");
 const { validatePiece } = __require("src/validator/validator.js");
 const { isLegalMelodicStepOrLeap, pitchRegisterCost } = __require("src/solver/entryPlan.js");
@@ -21099,10 +21862,7 @@ function createComposer(setup) {
   const endOf = note => note.endStep ?? note.end;
 
   function clashes(a, b, bassPitch) {
-    const low = Math.min(a, b), high = Math.max(a, b);
-    if (!dissonantInterval(low, high, low === bassPitch)) return false;
-    return !(low !== bassPitch && mod12(high - low) === 6
-      && !dissonantInterval(bassPitch, low, true) && !dissonantInterval(bassPitch, high, true));
+    return rubs(Math.min(a, b), Math.max(a, b), bassPitch);
   }
 
   /**
@@ -21137,7 +21897,7 @@ function createComposer(setup) {
         const passing = attack && !theyAttack && !downbeat && to - from <= passLimit
           && line?.end === from && line.pitch != null && isStep(line.pitch, pitch);
         const remaining = endOf(note) - from;
-        const suspended = !theyAttack && isStrong(from) && remaining <= 4 && endOf(note) <= barStart(measure) + bar
+        const suspended = !theyAttack && isStrong(from) && remaining <= 4 && endOf(note) < barStart(measure) + bar
           && from - startOf(note) >= remaining;
         if (passing) {
           duties.push({ id, must: 'step' });
@@ -21188,7 +21948,7 @@ function createComposer(setup) {
           continue;
         }
         const remaining = to - t;
-        if (isStrong(t) && remaining <= 4 && to <= barStart(Math.floor(t / bar)) + bar && t - noteStart >= remaining) {
+        if (isStrong(t) && remaining <= 4 && to < barStart(Math.floor(t / bar)) + bar && t - noteStart >= remaining) {
           duties.push({ id, must: 'down' });
           cost -= 20;
           if (Math.abs(pitch - note.pitch) === 1 || Math.abs(pitch - note.pitch) === 13) cost += 260;
@@ -21829,7 +22589,7 @@ const { repairScore } = __require("src/solver/repair.js");
 const { timeBounds } = __require("src/theory/meter.js");
 const { buildPiece } = __require("src/theory/score.js");
 const { assertLocks, lockSteps } = __require("src/theory/locks.js");
-const { validatePiece, withDissonanceRule } = __require("src/validator/validator.js");
+const { validatePiece } = __require("src/validator/validator.js");
 const { evaluateProfile } = __require("src/validator/ruleProfile.js");
 const { computeMusicalityPenalty, GREEN_COST_WEIGHT } = __require("src/solver/musicality.js");
 const { textureIssues } = __require("src/solver/texture.js");
@@ -22022,13 +22782,13 @@ async function recompose({piece,locks,profile,effort='standard',shouldCancel,onP
   }
   // The harmony solver invents its own bass and chords. Its results, spliced
   // around the locks, are a second source of candidates.
-  async function harmonize(list,from,to) {
+  async function harmonize(list,from,to,dissonance=false) {
     try {
       const solved=await solveCounterpoint({...input,effort,shouldCancel,meter:piece.meter,
         voiceRoles:Object.fromEntries(ids.map(id=>[id,piece.voices[id].role])),
         vocalRanges:piece.vocalRanges,mode:piece.keyCtx.mode,tonic:piece.keyCtx.root,
         musicaFicta:Boolean(piece.keyCtx.musicaFicta),
-        autoTransposeCf:false,ruleProfile:profile,onPreview:show,
+        autoTransposeCf:false,ruleProfile:profile,onPreview:show,donor:true,dissonance,
         onProgress:info=>onProgress?.(from+Math.round(info.percent*(to-from)/100)),
         onCandidate:(_,donor)=>collect(donor,null,list)});
       collect(solved.piece,null,list);
@@ -22040,7 +22800,7 @@ async function recompose({piece,locks,profile,effort='standard',shouldCancel,onP
   await harmonize(pool,composedShare,constrained ? 55 : 70);
   // Around locks, also search while judging the dissonances, unless a clean
   // version is already there.
-  if (constrained && !settled()) await withDissonanceRule(()=>harmonize(aware,55,70));
+  if (constrained && !settled()) await harmonize(aware,55,70,true);
   // Preserve complete phrases on either side of a join. Only cross at
   // boundaries where no voice sustains a note and no harmony is split.
   const {start,end}=timeBounds(piece);
@@ -22551,7 +23311,12 @@ const DICT = Object.freeze({
     resumeBtn: '▶ Resume',
     stopBtn: 'Stop',
     closeEditorLabel: 'Close editor',
-    followPlaybackBtn: 'Follow playback',
+    mixerBtn: 'Mixer',
+    mixerTitle: 'Mixer',
+    mixerMute: 'Mute',
+    mixerSolo: 'Solo',
+    mixerReset: 'Reset',
+    mixerVolume: 'Volume',
     tempoAria: 'Tempo',
     exportAria: 'Download score',
     dlSatb: 'MusicXML · Voices',
@@ -22687,7 +23452,12 @@ const DICT = Object.freeze({
     resumeBtn: '▶ Weiter',
     stopBtn: 'Stopp',
     closeEditorLabel: 'Editor schließen',
-    followPlaybackBtn: 'Wiedergabe folgen',
+    mixerBtn: 'Mixer',
+    mixerTitle: 'Mixer',
+    mixerMute: 'Stumm',
+    mixerSolo: 'Solo',
+    mixerReset: 'Zurücksetzen',
+    mixerVolume: 'Lautstärke',
     tempoAria: 'Tempo',
     exportAria: 'Partitur herunterladen',
     dlSatb: 'MusicXML · Stimmen',
@@ -23221,25 +23991,41 @@ class CounterpointAudioPlayer {
     this.voiceGains.clear();
   }
 
-  setVoiceMuted(id, muted) {
+  setVoiceGain(id, value) {
     const gain = this.voiceGains.get(id);
-    if (gain) gain.gain.setTargetAtTime(muted ? 0 : 1,this.ctx.currentTime,0.008);
+    if (gain && this.ctx) {
+      gain.gain.setTargetAtTime(Math.max(0, Math.min(1.5, value)), this.ctx.currentTime, 0.01);
+    }
+  }
+
+  setVoiceMuted(id, muted) {
+    this.setVoiceGain(id, muted ? 0 : 1);
+  }
+
+  _clampStep(step) {
+    return Math.max(this.rangeStart, Math.min(this.totalSteps - 1, Math.floor(step)));
   }
 
   play(piece, bpm = 96, opts = {}) {
-    const { startStep = 0, onStepChange = null, onEnded = null, mutedVoices = new Set() } = opts;
+    const { startStep = 0, onStepChange = null, onEnded = null, mutedVoices = new Set(), getVoiceGain = null } = opts;
+    const { start, end } = timeBounds(piece);
+    const rangeStart = Math.max(start, opts.rangeStart ?? start);
+    const endStep = Math.min(piece.finalSteps ? end : piece.totalSteps, opts.endStep ?? Infinity);
+    if (!Number.isInteger(rangeStart) || !Number.isInteger(endStep) || endStep <= rangeStart) {
+      throw new RangeError('Ungültiger Hörbereich.');
+    }
     this._teardownAudio();
     this.ensureContext();
 
     this.lastPiece = piece;
     this.lastBpm = bpm;
-    this.lastOpts = { onStepChange, onEnded, mutedVoices };
+    this.lastOpts = { onStepChange, onEnded, mutedVoices, getVoiceGain, rangeStart, endStep };
     this.onStepChange = onStepChange;
     this.onEnded = onEnded;
     this.secondsPerStep = 60 / Math.max(40, Math.min(200, bpm)) / (piece.stepsPerQuarter ?? 1);
-    const {start, end} = timeBounds(piece);
-    this.totalSteps = piece.finalSteps ? end : piece.totalSteps;
-    const clampedStart = Math.max(start, Math.min(Math.max(0, this.totalSteps - 1), Math.floor(startStep)));
+    this.rangeStart = rangeStart;
+    this.totalSteps = endStep;
+    const clampedStart = this._clampStep(startStep);
     this.startStep = clampedStart;
     this.currentStep = clampedStart;
     this.pausedStep = clampedStart;
@@ -23257,7 +24043,7 @@ class CounterpointAudioPlayer {
 
     for (const vId of piece.activeVoiceIds) {
       const level = this.ctx.createGain();
-      level.gain.value = mutedVoices.has(vId) ? 0 : 1;
+      level.gain.value = getVoiceGain ? Math.max(0, Math.min(1.5, getVoiceGain(vId))) : (mutedVoices.has(vId) ? 0 : 1);
       level.connect(master);
       this.voiceGains.set(vId,level);
       this.activeNodes.push(level);
@@ -23283,7 +24069,8 @@ class CounterpointAudioPlayer {
       this.activeNodes.push(vibrato);
 
       for (const span of track.notes) {
-        const spanEnd = span.endStep ?? (span.startStep + span.durationSteps);
+        if (span.startStep >= endStep) break;
+        const spanEnd = Math.min(endStep, span.endStep ?? (span.startStep + span.durationSteps));
         if (spanEnd <= clampedStart) continue;
         const effStart = Math.max(span.startStep, clampedStart);
         const tStart = now + (effStart - clampedStart) * this.secondsPerStep;
@@ -23348,7 +24135,7 @@ class CounterpointAudioPlayer {
     const step = this.ctx && this.secondsPerStep > 0
       ? this.startStep + Math.floor(Math.max(0, this.ctx.currentTime - this.startAudioTime) / this.secondsPerStep)
       : this.currentStep;
-    this.pausedStep = Math.max(0, Math.min(Math.max(0, this.totalSteps - 1), step));
+    this.pausedStep = this._clampStep(step);
     this.currentStep = this.pausedStep;
     this.isPlaying = false;
     this.isPaused = true;
@@ -23362,7 +24149,8 @@ class CounterpointAudioPlayer {
   }
 
   seek(step) {
-    const clamped = Math.max(0, Math.min(Math.max(0, this.totalSteps - 1), Math.floor(step)));
+    if (!this.lastPiece) return;
+    const clamped = this._clampStep(step);
     this.pausedStep = clamped;
     this.currentStep = clamped;
     if (this.isPlaying && this.lastPiece) {
@@ -25223,6 +26011,18 @@ function initMelodyEditor(onChange, options = {}) {
         if (next !== draft) commit(next, 0, clefForMelody(next, voiceId));
       }, false);
     },
+    hasSelection() {
+      return picks.length > 0 || hasRange() || (mode === 'write' && Boolean(selectedNote()));
+    },
+    transposeSelection(semitones) {
+      let moved = false;
+      act(() => {
+        if (picks.length || hasRange() || (mode === 'write' && selectedNote())) {
+          moved = transposeRangeOrNote(semitones);
+        }
+      }, false);
+      return moved;
+    },
     transpose(semitones, targetKeyCtx = null) {
       act(() => {
         const next = transposeDraft(draft, semitones, targetKeyCtx);
@@ -25514,6 +26314,8 @@ function describeIssue(piece, issue, origin, lang) {
     'This voice enters on the third of the opening chord. Without syncopation, the root or fifth is more usual');
   if (code === 'Y66_SP5_DOWNBEAT') return tr('Der Durchgangs- oder Wechselton fällt auf eine betonte Zählzeit. Auf einer unbetonten Zählzeit träte die Dissonanz weniger hervor',
     'The passing or neighbor tone falls on a strong beat. A weak beat would draw less attention to the dissonance');
+  if (issue.ruleId === 'G58_FULL_TRIAD.fifth') return tr('Dem Dreiklang fehlt die Quinte. Das ist die unauffälligste Lücke; voller klänge er mit ihr',
+    'The triad lacks its fifth. That is the least noticeable gap; it would sound fuller with it');
   if (code === 'G58_FULL_TRIAD' && detail.includes('ohne alle')) return tr('Der Dreiklang ist unvollständig. Grundton, Terz und Quinte zusammen würden die Harmonie deutlicher machen',
     'The triad is incomplete. Sounding the root, third and fifth together would make the harmony clearer');
   if (code === 'S_FICTA_LT') return tr(
@@ -27051,6 +27853,12 @@ function initResultEditor({
   }, true);
 
   container.addEventListener('keydown', event => {
+    if (event.key === ' ') {
+      if (!getResult() || event.target !== container || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      if (!event.repeat) onTogglePlay?.();
+      return;
+    }
     if (!drawer.classList.contains('open') || activeVoiceId == null || isPlaying()) return;
     const key = event.key.toLowerCase();
     const modKey = event.metaKey || event.ctrlKey;
@@ -27115,7 +27923,6 @@ function initResultEditor({
       return;
     }
 
-    if (key === ' ') { event.preventDefault(); onTogglePlay?.(); return; }
     if (key === 'insert' && !event.altKey) { event.preventDefault(); act(insertBar); return; }
     if (key === 'n' && !event.altKey) {
       event.preventDefault();
@@ -27268,7 +28075,7 @@ __exports.initResultEditor = initResultEditor;
 },
 "src/ui/scoreControls.js": function(__exports, __require) {
 const { textureIssues } = __require("src/solver/texture.js");
-const { issuePosition } = __require("src/ui/diagnostics.js");
+const { issueOrigin, issuePosition } = __require("src/ui/diagnostics.js");
 const { formatSpelling, getLang, MODE_LABELS, TONIC_NAMES, voiceName, voiceRoleLabel } = __require("src/ui/i18n.js");
 const { buildKeyContext, mod12, spellPitch } = __require("src/theory/key.js");
 const { VOICE_IDS } = __require("src/theory/constants.js");
@@ -27288,6 +28095,89 @@ function action(text, handler) {
   button.type = 'button';
   button.onclick = handler;
   return button;
+}
+
+// Keep both auditions on the same musical time axis, including pickups and
+// scores lifted to a finer grid by the editor or fifth species.
+function scoreStep(step, from, to) {
+  if (step < 0 || from === to) return step;
+  return timeBounds(to).start + Math.floor((step-timeBounds(from).start) *
+    (to.stepsPerQuarter ?? 1) / (from.stepsPerQuarter ?? 1));
+}
+function comparisonWindow(a,b,motif) {
+  const {start,end,bar} = timeBounds(a);
+  const ids = new Set([...a.activeVoiceIds,...b.activeVoiceIds]);
+  // Compare attacks as well as sounding pitches. A note tied across a
+  // barline and a second attack at that pitch sound different.
+  const differs = (first,second,id,step) => {
+    const x = first.voices[id]?.atStep[step], y = second.voices[id]?.atStep[scoreStep(step,first,second)];
+    return x?.pitch !== y?.pitch || (!!x && x.isOnset !== (y.isOnset && scoreStep(y.span.startStep,second,first) === step));
+  };
+  let at, voice;
+  if (motif) {
+    for (let s=motif.startStep;s<motif.endStep;s++) {
+      if (differs(a,b,motif.voice,s)) { at=motif.startStep; voice=motif.voice; break; }
+    }
+  }
+  const answer = at != null;
+  if (!answer) {
+    // Sample on the finer grid to catch a changed eighth between two quarters.
+    const [fine,other] = (b.stepsPerQuarter ?? 1) > (a.stepsPerQuarter ?? 1) ? [b,a] : [a,b];
+    const bounds = timeBounds(fine);
+    first: for (let s=bounds.start; s<bounds.end; s++) {
+      for (const id of ids) {
+        if (differs(fine,other,id,s)) {
+          at=scoreStep(s,fine,a); voice=id; break first;
+        }
+      }
+    }
+  }
+  const measure = Math.floor((at ?? start)/bar);
+  const from = Math.max(start,(measure-1)*bar);
+  const until = Math.min(end,Math.max((measure+2)*bar,answer ? motif.endStep+(a.stepsPerQuarter ?? 1) : 0));
+  return {voice,measure,answer,from,until};
+}
+function renderComparison(state, play, decide) {
+  const root = document.getElementById('scoreComparison');
+  root.replaceChildren();
+  root.hidden = !state;
+  if (!state) return;
+  const {base,next,window:w,kind} = state;
+  const title = element('strong',kind === 'solve'
+    ? uiText('Zwei Fassungen mit gleichen Regelkosten','Two versions with identical rule costs')
+    : kind === 'repair' ? uiText('Punktuelle Änderung','Local revision')
+      : uiText('Neuer Satz mit Fixierungen','Recomposition with locks'));
+  title.id='comparisonTitle';
+  const copy = element('p');
+  copy.append(title);
+  const where = (w.voice == null ? '' : voiceName(w.voice)+' · ') +
+    (base.piece.pickupSteps && !w.measure ? '' : uiText('Takt ','Bar ')) + barLabel(base.piece,w.measure,getLang());
+  if (w.answer) {
+    const pitches=(id,step)=>{
+      const track=base.piece.voices[id], first=track.atStep[step].noteIndex;
+      return track.notes.slice(first,first+4).map(n=>
+        formatSpelling(n.spelling || spellPitch(n.pitch,base.piece.keyCtx),getLang(),false)).join('–');
+    };
+    const m=state.motif, source=pitches(m.sourceVoice,m.sourceStep), reply=pitches(m.voice,m.startStep);
+    copy.append(element('small',uiText('Motiv in A','Motif in A')+' · '+voiceName(m.sourceVoice)+' '+source+
+      ' → '+where+' · '+reply));
+  } else {
+    copy.append(element('small',uiText('A ist die Partitur','A is the current score')+' · '+where));
+  }
+  const full = element('label'), check = element('input');
+  check.type='checkbox';
+  check.checked=!!state.full;
+  check.onchange=()=>{state.full=check.checked;};
+  full.append(check,uiText('Ganzes Stück','Whole piece'));
+  const listen = (letter,piece) => {
+    const button = action(uiText(letter+' hören','Play '+letter),()=>play(state,piece));
+    button.setAttribute('aria-pressed',String(state.playing === piece));
+    return button;
+  };
+  state.buttons = [listen('A',base.piece),listen('B',next.piece)];
+  root.append(copy,...state.buttons,full,
+    action(uiText('A behalten','Keep A'),()=>decide(state,false)),
+    action(uiText('B übernehmen','Use B'),()=>decide(state,true)));
 }
 function choice(parent, title, values, current) {
   const label = element('label', title);
@@ -27358,6 +28248,24 @@ function renderAssignments(result, apply) {
   if (!result.imported && !result.revision) section.open = false;
   for (const notice of result.notices) section.append(element('p',notice,'muted'));
 }
+
+// Include both sides of a marked progression. A suspension needs the
+// preparation, the actual dissonance and the end of the resolving note.
+function issueWindow(piece,reference,issue) {
+  const {start,end}=timeBounds(piece), q=piece.stepsPerQuarter ?? 1;
+  const origin=issueOrigin(piece,{...issue,voices:issue.voices ?? []}) ?? issue.step;
+  let from=Math.min(origin,issue.step)-q, until=issue.step+2*q;
+  for (const id of issue.voices ?? []) {
+    const track=piece.voices[id], held=track?.atStep[issue.step];
+    if (!held) continue;
+    const info=reference.nctMap.get(id)?.[held.noteIndex];
+    if (info?.type!=='suspension') continue;
+    from=Math.min(from,held.span.startStep-q);
+    const res=track.notes[info.resSpanIndex];
+    if (res) until=Math.max(until,res.endStep+q);
+  }
+  return [Math.max(start,from),Math.min(end,until)];
+}
 function renderReview(result,focus,commit,play) {
   const {piece:p,reference,locks}=result;
   const q=p.stepsPerQuarter??1, {bar}=timeBounds(p);
@@ -27378,7 +28286,7 @@ function renderReview(result,focus,commit,play) {
     });
     review.append(action('▶ '+position(issue.step)+' · '+labels.join(' / '),()=>{
       focus(issue);
-      play(Math.max(timeBounds(p).start,issue.step-q));
+      play(...issueWindow(p,reference,issue));
     }));
   }
   const lockList=document.getElementById('scoreLocks');
@@ -27455,9 +28363,13 @@ function openChordDialog(result, step, apply) {
 __exports.uiText = uiText;
 __exports.element = element;
 __exports.action = action;
+__exports.scoreStep = scoreStep;
+__exports.comparisonWindow = comparisonWindow;
+__exports.renderComparison = renderComparison;
 __exports.choice = choice;
 __exports.assignParts = assignParts;
 __exports.renderAssignments = renderAssignments;
+__exports.issueWindow = issueWindow;
 __exports.renderReview = renderReview;
 __exports.openChordDialog = openChordDialog;
 },
@@ -27468,16 +28380,15 @@ const { PROFILE_RULES, normalizeProfile, profileRule } = __require("src/validato
 const tr = uiText;
 const KEY = 'counterpoint.ruleProfile.1';
 const chapters = [
-  ['Besetzung und Aufgabe','Scoring and texture',[3,10,14,11,1,15,2,12,13,20]],
-  ['Einsatz, Rhythmus und Schluss','Entries, rhythm and endings',[16,18,22,17,21,23,19]],
+  ['Einsatz, Rhythmus und Schluss','Entries, rhythm and endings',[18,22,17,20,21,23,19]],
   ['Melodiebogen und Sprünge','Melodic shape and leaps',[32,31,24,27,25,26,28]],
-  ['Tonart und Stufen','Key and scale degrees',[4,33,35,34,36,60]],
-  ['Lage der Stimmen','Voice placement',[49,53,50,51]],
-  ['Bewegung der Stimmen','Motion between parts',[37,39,38,42,44,45,43,40,41]],
-  ['Intervalle und Dissonanzen','Intervals and dissonance',[7,54,55,48,46,47]],
+  ['Tonart und Stufen','Key and scale degrees',[35,34,36]],
+  ['Stimmumfang und Lage','Vocal range and placement',[11,53,50,51]],
+  ['Bewegung der Stimmen','Motion between parts',[37,39,38,42,44,45,43,40]],
+  ['Intervalle und Dissonanzen','Intervals and dissonance',[54,55,48,46,47]],
   ['Akkordwechsel und Kadenz','Chord changes and cadences',[6,8,5,59,58,52,56,57]],
-  ['Vorhalte und Auflösung','Suspensions and resolutions',[29,63,61,62,65,64,30]],
-  ['Melodische Figuren','Melodic figures',[9,66,70,68,69,67,71]],
+  ['Vorhalte und Auflösung','Suspensions and resolutions',[63,61,65,64,30]],
+  ['Melodische Figuren','Melodic figures',[66,70,68,69,67]],
 ];
 const english = `Counterpoint · How independent lines fit together
 Strict writing · Vocal phrases and limits on changes of key
@@ -27630,18 +28541,18 @@ function sections(sec) {
   return values;
 }
 const speciesTopics = {
-  1:[12,17,18,24,25,32,52,70], 2:[12,17,18,20,24,25,27,32,61,70],
-  3:[12,17,20,24,32], 4:[12,17,19,20,25,32,61,62,63,64,65],
-  5:[12,17,18,21,22,23,25,32],
+  1:[17,18,24,25,32,52,70], 2:[17,18,20,24,25,27,32,61,70],
+  3:[17,20,24,32], 4:[17,19,20,25,32,61,63,64,65],
+  5:[17,18,21,22,23,25,32],
 };
 const voiceTopics = {
   2:[18,31,40,45,50,54,55,58,65], 3:[17,20,31,36,39,42,44,47,50,55,58,65],
-  4:[8,10,20,43,50,53,57,65], 5:[12,18,23,32,43,45,50,52,53],
+  4:[8,20,43,50,53,57,65], 5:[18,23,32,43,45,50,52,53],
 };
 const catalog = chapters.flatMap(chapter=>chapter[2].map(number=>({
   number, chapter, de:summaries[number-1], title:english[number-1],
   rules:PROFILE_RULES.filter(rule=>sections(rule.sec).has(number)),
-})));
+}))).filter(entry=>entry.rules.length>0);
 // Explanations for the distinctions that are easy to miss in a single warning.
 const examples = {
   25: ['C–G–F. Das F führt nach der Quinte sofort zurück. Der weitere schrittweise Ausgleich wird getrennt beurteilt.',
@@ -27707,7 +28618,7 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
     showHits.type = 'checkbox';
     const onlyHits = element('label');
     onlyHits.append(showHits,tr(' Nur Befunde im Satz',' Only issues in score'));
-    const color=choice(filters,tr('Stufe','Level'),[all,...colors,['changed',tr('Geändert','Changed')]],'');
+    const color=choice(filters,tr('Stufe','Level'),[all,...colors,['off',tr('Ausgeschaltet','Disabled')],['changed',tr('Geändert','Changed')]],'');
     const species=choice(filters,tr('Spezies','Species'),[all,...[1,2,3,4,5].map(n=>[n,n])],'');
     const voices=choice(filters,tr('Stimmen','Voices'),[all,...[2,3,4,5].map(n=>[n,n])],'');
     if (getReference()) {
@@ -27753,7 +28664,15 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
       const name=lang==='de'?germanTitle.replace(/Gerade Bewegung/g,'Gleichgerichtete Bewegung')
         .replace(/gerade Bewegung/g,'gleichgerichtete Bewegung').replace(/gerader Bewegung/g,'gleichgerichteter Bewegung')
         .replace(/schiefe Annäherung/g,'Annäherung durch Seitenbewegung').replace(/auf Takt-Eins/g,'auf dem ersten Schlag'):rule.en || translateRuleTitle(rule.code,rule.title,lang);
-      const caption=element('div',name.replace(/\s*\(§[^)]*\)/g,''));
+      const cleanName=name.replace(/\s*\(§[^)]*\)/g,'');
+      const toggleLabel=element('label',null,'rule-enable-toggle');
+      const toggle=element('input');
+      toggle.type='checkbox';
+      toggle.setAttribute('aria-label',tr('Regel aktivieren · ','Enable rule · ')+cleanName);
+      toggleLabel.title=tr('Regel ein- oder ausschalten','Enable or disable rule');
+      toggleLabel.append(toggle);
+      row.append(toggleLabel);
+      const caption=element('div',cleanName);
       const original=element('small',tr('Standard','Default')+' · '+colors.find(([c])=>c===rule.severity)[1]+' · '+rule.cost);
       caption.append(original);
       const impact = element('small');
@@ -27769,33 +28688,57 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
       }
       function sync() {
         const value=current()[rule.id] || rule;
-        range.value=number.value=value.cost;
-        if (count) impact.textContent=tr('Im Satz','In score')+' · '+count+' × '+value.cost+' = '+(count*value.cost)+' '+tr('Punkte','points');
-        level.value=value.severity;
-        row.className='score-fields weight-control severity-'+value.severity;
+        const isOff=value.severity==='off';
+        toggle.checked=!isOff;
+        if (!isOff) {
+          range.value=number.value=value.cost;
+          level.value=value.severity;
+        } else {
+          range.value=number.value=rule.cost;
+          level.value=rule.severity;
+        }
+        level.disabled=isOff;
+        range.disabled=isOff;
+        number.disabled=isOff;
+        if (count) impact.textContent=isOff
+          ? tr('Im Satz','In score')+' · '+count+' × ('+tr('ausgeschaltet','disabled')+')'
+          : tr('Im Satz','In score')+' · '+count+' × '+value.cost+' = '+(count*value.cost)+' '+tr('Punkte','points');
+        row.className='score-fields weight-control'+(isOff ? ' severity-off' : ' severity-'+value.severity);
+        row.dataset.off=String(isOff);
         row.dataset.changed=String(!!custom[rule.id]);
       }
-      function set(cost) {
-        const overrides=normalizeProfile({[rule.id]:{severity:level.value,cost}});
+      function set(severity, cost) {
+        const overrides=normalizeProfile({[rule.id]:severity==='off' ? {severity:'off',cost:0} : {severity,cost}});
         if (overrides[rule.id]) custom[rule.id]=overrides[rule.id];
         else delete custom[rule.id];
         active=true;
         save();
         for (const other of list.querySelectorAll('[data-rule]')) other.sync();
+        syncSectionBadges();
       }
-      level.onchange=()=>set(+range.value);
+      toggle.onchange=()=>set(toggle.checked ? level.value : 'off', +range.value || rule.cost);
+      level.onchange=()=>set(level.value, +range.value);
       range.oninput=()=>{ number.value=range.value; };
-      range.onchange=()=>set(+range.value);
+      range.onchange=()=>set(level.value, +range.value);
       number.oninput=()=>{ if (number.value && number.validity.valid) range.value=number.value; };
-      number.onchange=()=>{if(number.value && number.validity.valid) set(+number.value); else sync();};
-      row.append(action('↺',()=>{level.value=rule.severity;set(rule.cost);}));
+      number.onchange=()=>{if(number.value && number.validity.valid) set(level.value, +number.value); else sync();};
+      row.append(action('↺',()=>{level.value=rule.severity;set(rule.severity,rule.cost);}));
       row.lastChild.title=tr('Regel zurücksetzen','Reset rule');
       row.sync=sync;
       sync();
       return row;
     }
+    const sectionBadges = [];
+    function syncSectionBadges() {
+      const activeRules = current();
+      for (const { badge, rules } of sectionBadges) {
+        const offCount = rules.filter(r => activeRules[r.id]?.severity === 'off').length;
+        badge.textContent = offCount ? ` · ${offCount} ${tr('aus','off')}` : '';
+      }
+    }
     function render() {
       list.replaceChildren();
+      sectionBadges.length = 0;
       let chapter;
       const query=search.value.toLowerCase().trim();
       for (const section of catalog) {
@@ -27813,13 +28756,17 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
           list.append(element('h3',chapter[lang==='de'?0:1]));
         }
         const item=element('details');
-        item.append(element('summary',(lang==='de'?de:title)));
+        const summaryEl=element('summary',(lang==='de'?de:title));
+        const offBadge=element('span','','rule-section-off');
+        summaryEl.append(offBadge);
+        sectionBadges.push({ badge: offBadge, rules });
+        item.append(summaryEl);
         if (examples[number]) item.append(element('p',examples[number][lang==='de'?0:1],'muted'));
-        if (!rules.length) item.append(element('p',tr('Kein eigener Regler für diesen Abschnitt.','No separate control for this section.'),'muted'));
         for (const r of shown) item.append(control(r));
         item.open=showHits.checked || !!query || !!color.value || !!target && shown.some(r=>r.id===target.id);
         list.append(item);
       }
+      syncSectionBadges();
       if (!list.childElementCount) list.append(element('p',tr('Keine Treffer','No matches')));
     }
     search.oninput=render;
@@ -27928,6 +28875,11 @@ const variants = {
     ['inner','58','Fehlende Terz oder fehlender zweiter Akkordton','Missing third or second chord tone'],
     ['penult','58','Unvollständiger vorletzter Akkord','Incomplete penultimate chord'],
   ],
+  G58_FULL_TRIAD: [
+    ['root','58','Dreiklang ohne Grundton','Triad without its root'],
+    ['fifth','58','Dreiklang ohne Quinte','Triad without its fifth'],
+    ['duet','58','Vorletzter Akkord zweistimmig mit nur einem Akkordton','Two-part penultimate chord with a single chord tone'],
+  ],
   R52_DOUBLING: [
     ['leading','52','Verdopplung des Leittons','Doubled leading tone'],
     ['suspension','52','Verdopplung eines Vorhaltstons','Doubled suspension tone'],
@@ -27975,6 +28927,7 @@ const index = new Map(PROFILE_RULES.map(rule=>[rule.id,rule]));function profile
     ['Y26_BAR_LEAP','Y26_BAR_LEAP.large'],
     ['Y57_MOD_CAD','Y57_MOD_CAD.mod'],
     ['Y59_HARM_RHYTHM','Y59_HARM_RHYTHM.repeat'],
+    ['G58_FULL_TRIAD','G58_FULL_TRIAD.root'],
   ]) {
     if (Object.hasOwn(settings,legacy)) {
       if (!Object.hasOwn(settings,updated)) settings[updated]=settings[legacy];
@@ -27983,21 +28936,28 @@ const index = new Map(PROFILE_RULES.map(rule=>[rule.id,rule]));function profile
   }
   for (const [id,value] of Object.entries(settings)) {
     const rule = index.get(id);
-    if (!rule || !['red','yellow','green'].includes(value?.severity) || !Number.isInteger(value.cost) || value.cost<1 || value.cost>20000)
+    const isOff = value?.severity === 'off';
+    const validCost = isOff
+      ? (value.cost == null || value.cost === 0)
+      : (Number.isInteger(value?.cost) && value.cost >= 1 && value.cost <= 20000);
+    if (!rule || !['red','yellow','green','off'].includes(value?.severity) || !validCost)
       throw new TypeError('Invalid rule setting · '+id);
-    if (value.severity!==rule.severity || value.cost!==rule.cost) profile[id] = {severity:value.severity,cost:value.cost};
+    if (isOff) profile[id] = {severity:'off',cost:0};
+    else if (value.severity!==rule.severity || value.cost!==rule.cost) profile[id] = {severity:value.severity,cost:value.cost};
   }
   return profile;
 }function evaluateProfile(reference, overrides) {
   if (!overrides || !Object.keys(overrides).length) return reference;
   const result = {...reference,redCount:0,yellowCount:0,greenCount:0,redCost:0,yellowCost:0,greenCost:0};
-  result.violations = reference.violations.map(v=>{
+  result.violations = [];
+  for (const v of reference.violations) {
     const change = overrides[v.ruleId || v.code];
+    if (change?.severity === 'off') continue;
     const issue = change ? {...v,...change} : v;
     result[issue.severity+'Count']++;
     result[issue.severity+'Cost'] += issue.cost;
-    return issue;
-  });
+    result.violations.push(issue);
+  }
   result.totalCost = result.redCost+result.yellowCost+result.greenCost;
   result.validStrict = !result.redCount && !result.styleExceptions?.length;
   if (reference.strictNotes) {
@@ -28021,7 +28981,7 @@ __exports.evaluateProfile = evaluateProfile;
  * Main Browser UI Controller for the Artinfuser Mixed Species Counterpoint Generator
  * Supports GitHub Pages (ES Module Worker) AND local standalone file:// execution.
  */
-const { barLabel } = __require("src/theory/meter.js");
+const { barLabel, timeBounds } = __require("src/theory/meter.js");
 const { fitMelodyToVoiceRange } = __require("src/theory/score.js");
 const { buildVocalRange, shiftVocalRanges, VOCAL_RANGES, VOICE_IDS, VOICE_NAMES } = __require("src/theory/constants.js");
 const { buildKeyContext, detectKey, detectKeyFromMelody, mod12, spellPitch } = __require("src/theory/key.js");
@@ -28034,12 +28994,12 @@ const { checkedResult, sketchScore } = __require("src/theory/checkedScore.js");
 const { recompose } = __require("src/solver/recompose.js");
 const { assertLocks } = __require("src/theory/locks.js");
 const { repairScore } = __require("src/solver/repair.js");
-const { renderReview, renderAssignments, openChordDialog, uiText } = __require("src/ui/scoreControls.js");
+const { renderReview, renderAssignments, openChordDialog, uiText, comparisonWindow, scoreStep, renderComparison, issueWindow, action } = __require("src/ui/scoreControls.js");
 const { CLEFS } = __require("src/ui/notation.js");
 const { exportMidiBytes, exportMusicXML } = __require("src/io/musicxml.js");
 const { solveCounterpoint } = __require("src/solver/solver.js");
 const { CounterpointAudioPlayer } = __require("src/ui/audioPlayer.js");
-const { EFFORT_LABELS, ENSEMBLE_PRESET_LABELS, MODE_LABELS, PRESET_LABELS, TONIC_NAMES, VOICE_ROLE_LABELS, voiceRoleLabel, formatKeyLabel, formatSpelling, getLang, onLangChange, severityInfo, t, toggleLang, translateDiagnosticDetail, voiceName } = __require("src/ui/i18n.js");
+const { EFFORT_LABELS, ENSEMBLE_PRESET_LABELS, MODE_LABELS, PRESET_LABELS, TONIC_NAMES, VOICE_ROLE_LABELS, voiceRoleLabel, formatSpelling, getLang, onLangChange, severityInfo, t, toggleLang, translateDiagnosticDetail, voiceName } = __require("src/ui/i18n.js");
 const { initMelodyEditor } = __require("src/ui/melodyEditor.js");
 const { detectAutoPickup, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, parseMelodyDraft } = __require("src/ui/melodyDraft.js");
 const { initResultEditor } = __require("src/ui/resultEditor.js");
@@ -28070,6 +29030,8 @@ let currentRunId = 0;
 let isSolving = false;
 let cancelMainThread = false;
 let lastResult = null;
+let comparison = null;
+let activeSearch = null;
 let playReview = null;
 let lastAdaptedRanges = VOCAL_RANGES;
 const customVocalRanges = {};
@@ -28078,8 +29040,7 @@ let scoreView;
 let resultEditor = null;
 let importedPolyphonyTracks = null;
 let lastPlaybackStep = -1;
-let followPlayback = false;
-let followSearch = true;
+let followCamera = true;
 let playbackActive = false;
 let lastPreviewFrame = null;
 let scoreWidth;
@@ -28092,6 +29053,8 @@ let previewAnimation = 0;
 let previewSystems = [];
 let melodyPlayingState = false;
 const mutedVoices = new Set();
+const soloVoices = new Set();
+const voiceVolumes = new Map();
 const visibleSeverities = new Set(['red', 'yellow', 'green', 'strict']);
 
 let poolWorkers = [];
@@ -28162,6 +29125,7 @@ function initApp() {
   };
   ruleMenu = initRuleMenu(()=>{
     if (isSolving) cancelSolve();
+    clearComparison();
     showReference=false;
     refreshProfile();
   },triggerDownload,()=>lastResult?.reference);
@@ -28194,7 +29158,8 @@ function initApp() {
   const playBtn = document.getElementById('playBtn');
   const pauseAudioBtn = document.getElementById('pauseAudioBtn');
   const stopAudioBtn = document.getElementById('stopAudioBtn');
-  const followPlaybackBtn = document.getElementById('followPlaybackBtn');
+  const mixerBtn = document.getElementById('mixerBtn');
+  const mixerPopover = document.getElementById('mixerPopover');
   const bpmSlider = document.getElementById('bpmSlider');
   const bpmLabel = document.getElementById('bpmLabel');
   const langToggleBtn = document.getElementById('langToggleBtn');
@@ -28323,6 +29288,10 @@ function initApp() {
 
   const handleTransposeSemitones = (semitones) => {
     if (!editor.draft.notes.length || !semitones) return;
+    if (editor.hasSelection()) {
+      editor.transposeSelection(semitones);
+      return;
+    }
     const currentKey = resolvePreviewKeyCtx(editor.draft);
     const effectiveMode = modeSelect.value === 'auto' ? (currentKey?.mode ?? 'major') : modeSelect.value;
     let nextRoot;
@@ -28552,6 +29521,7 @@ function initApp() {
   textToggle.addEventListener('click', () => showText(textPanel.hidden));
   melodyInput.addEventListener('input', () => {
     textDirty = true;
+    if (isSolving) cancelSolve();
     textStatus.className = 'muted';
     textStatus.textContent = t('textModified');
   });
@@ -28587,6 +29557,7 @@ function initApp() {
   }
   function clearFileResult() {
     if (isSolving) cancelSolve();
+    clearComparison();
     player.stop();
     closeIssuePopup();
     resultEditor?.close();
@@ -28687,6 +29658,7 @@ function initApp() {
 
   melodyPlay.addEventListener('click', () => {
     if (melodyPlayingState) { player.stop(); return; }
+    player.stop();
     const playDraft = detectAutoPickup(editor.draft);
     const { measures, stepsPerQuarter, notes } = playDraft;
     player.play({ ...playDraft, totalSteps: measures * draftBarSteps(playDraft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
@@ -28713,27 +29685,34 @@ function initApp() {
     bpmLabel.textContent = `${bpmSlider.value} BPM`;
   });
 
-  const startResultPlayback = (startAtStep = 0) => {
+  const startResultPlayback = (startAtStep = 0, piece = lastResult?.piece, endStep) => {
     if (!lastResult) return;
+    if (player.isPlaying || player.isPaused) player.stop();
+    const displayed = lastResult.piece;
     playBtn.disabled = true;
     pauseAudioBtn.disabled = false;
     pauseAudioBtn.textContent = t('pauseBtn');
     stopAudioBtn.disabled = false;
     playbackActive = true;
     syncFollowButtons();
-    player.play(lastResult.piece, parseInt(bpmSlider.value, 10), {
+    player.play(piece, parseInt(bpmSlider.value, 10), {
       startStep: startAtStep,
+      ...(endStep == null ? {} : {rangeStart:startAtStep,endStep}),
       mutedVoices,
+      getVoiceGain: effectiveVoiceGain,
       onStepChange: (step) => {
-        lastPlaybackStep = step;
+        lastPlaybackStep = scoreStep(step,piece,displayed);
         if (step < 0) {
+          comparisonPlaying(null);
           playbackActive = false;
           syncFollowButtons();
         }
-        scoreView?.setPlayback(step, followPlayback);
+        scoreView?.setPlayback(lastPlaybackStep, followCamera);
         resultEditor?.paint();
       },
       onEnded: () => {
+        playbackActive = false;
+        syncFollowButtons();
         playBtn.disabled = false;
         pauseAudioBtn.disabled = true;
         pauseAudioBtn.textContent = t('pauseBtn');
@@ -28744,15 +29723,16 @@ function initApp() {
     resultEditor?.paint();
   };
 
-  playReview=step=>{
-    player.stop();
-    startResultPlayback(step);
+  playReview=(step,endStep,piece)=>{
+    startResultPlayback(step,piece,endStep);
   };
 
   playBtn.addEventListener('click', () => {
     if (!lastResult) return;
     if (player.isPaused) {
       player.resume();
+      playbackActive = true;
+      syncFollowButtons();
       playBtn.disabled = true;
       pauseAudioBtn.disabled = false;
       pauseAudioBtn.textContent = t('pauseBtn');
@@ -28767,11 +29747,15 @@ function initApp() {
     if (!lastResult) return;
     if (player.isPlaying) {
       player.pause();
+      playbackActive = false;
+      syncFollowButtons();
       pauseAudioBtn.textContent = t('resumeBtn');
       playBtn.disabled = false;
       resultEditor?.paint();
     } else if (player.isPaused) {
       player.resume();
+      playbackActive = true;
+      syncFollowButtons();
       pauseAudioBtn.textContent = t('pauseBtn');
       playBtn.disabled = true;
       resultEditor?.paint();
@@ -28780,6 +29764,8 @@ function initApp() {
 
   stopAudioBtn.addEventListener('click', () => {
     player.stop();
+    playbackActive = false;
+    syncFollowButtons();
     playBtn.disabled = false;
     pauseAudioBtn.disabled = true;
     pauseAudioBtn.textContent = t('pauseBtn');
@@ -28787,16 +29773,37 @@ function initApp() {
     resultEditor?.paint();
   });
 
-  followPlaybackBtn.addEventListener('click', () => setFollowPlayback(!followPlayback));
-  // The floating button stays in sight, so the camera can always be released.
-  document.getElementById('cameraBtn').addEventListener('click', () => {
-    if (document.getElementById('searchPreview').hidden) {
-      setFollowPlayback(!followPlayback);
-      return;
+  mixerBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!lastResult) return;
+    const willOpen = mixerPopover.hidden;
+    setMixerOpen(willOpen);
+    if (willOpen) renderMixer(lastResult.piece);
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!mixerPopover.hidden && !event.target.closest('#mixerWrap')) setMixerOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !mixerPopover.hidden) {
+      setMixerOpen(false);
+      mixerBtn.focus({ preventScroll: true });
     }
-    followSearch = !followSearch;
+  });
+  window.addEventListener('resize', () => {
+    if (!mixerPopover.hidden) positionMixerPopover(mixerPopover);
+  });
+
+  // One unified camera toggle controls following during both search and playback, visible only while active.
+  document.getElementById('cameraBtn').addEventListener('click', () => {
+    followCamera = !followCamera;
     syncFollowButtons();
-    if (followSearch && lastPreviewFrame) queueSearchPreview(lastPreviewFrame);
+    if (followCamera) {
+      if (!document.getElementById('searchPreview').hidden && lastPreviewFrame) {
+        queueSearchPreview(lastPreviewFrame);
+      } else if (playbackActive) {
+        scoreView?.setPlayback(lastPlaybackStep, true);
+      }
+    }
   });
 
   resultEditor = initResultEditor({
@@ -28809,12 +29816,14 @@ function initApp() {
     isPlaying: () => player.isPlaying,
     getBpm: () => parseInt(bpmSlider.value, 10) || 96,
     onSeek: (step) => {
-      if (player.isPlaying) player.seek(step);
+      if (player.isPlaying) player.seek(scoreStep(step,lastResult.piece,player.lastPiece));
       else startResultPlayback(step);
     },
     onApplyResult: (nextData) => {
       if (isSolving) cancelSolve();
+      clearComparison();
       player.stop();
+      resetTransport();
       focusedIssue = null;
       lastResult = nextData;
       refreshLocalizedResult(nextData);
@@ -28830,7 +29839,7 @@ function initApp() {
   const composeBtn=document.getElementById('recomposeBtn');
   const composeLabel=()=>uiText('Mit Fixierungen neu berechnen','Recompose with locks');
   const repairLabel=()=>uiText('Satz punktuell verbessern','Improve score locally');
-  let activeSearch=null, stopped=false, rejectJob;
+  let stopped=false, rejectJob;
   repairBtn.onclick=()=>search(false);
   composeBtn.onclick=()=>search(true);
   async function search(full) {
@@ -28842,7 +29851,9 @@ function initApp() {
       return;
     }
     if (!lastResult || isSolving) return;
+    clearComparison();
     player.stop();
+    resetTransport();
     const cur=lastResult, profile=ruleMenu.current();
     const settings=JSON.stringify(profile);
     const stale=()=>lastResult!==cur || isSolving || JSON.stringify(ruleMenu.current())!==settings;
@@ -28886,9 +29897,14 @@ function initApp() {
         assertLocks(cur.piece,result.piece,cur.locks);
         const next=checkedResult(result.piece,cur,Number(bpmSlider.value),result.reference);
         next.musicalityPenalty=result.music;
-        showReference=false;
-        resultEditor.commitResult(next);
-        repairStatus.textContent=uiText('Neu komponiert · Fixierungen erhalten','Recomposed · Locks preserved');
+        if (isUnwritten(cur)) {
+          showReference=false;
+          resultEditor.commitResult(next);
+          repairStatus.textContent=uiText('Neu komponiert · Fixierungen erhalten','Recomposed · Locks preserved');
+        } else {
+          stageComparison(next,'compose');
+          repairStatus.textContent=uiText('Fassung B ist bereit. Fixierungen erhalten.','Version B is ready. Locks preserved.');
+        }
         return;
       }
       const r=await repairScore(cur.piece,{
@@ -28903,8 +29919,7 @@ function initApp() {
       if (r.changed) {
         const next=checkedResult(r.piece,cur,parseInt(bpmSlider.value,10)||96,r.reference);
         next.musicalityPenalty=r.music;
-        showReference=false;
-        resultEditor.commitResult(next);
+        stageComparison(next,'repair');
       }
       const summary=v=>[v.validation.redCount,v.validation.yellowCount,v.validation.greenCount,v.texture.length].join('/');
       repairStatus.textContent=r.changed
@@ -28939,6 +29954,11 @@ function initApp() {
     triggerDownload(exportMidiBytes(lastResult.piece, Number(bpmSlider.value)), 'counterpoint.mid', 'audio/midi');
   });
 
+  const inputSignature = () => JSON.stringify([editor.draft, textDirty && melodyInput.value,
+    VOICE_IDS.map(id=>voiceSelects[id].value), modeSelect.value, tonicSelect.value,
+    musicaFictaCheck?.checked, autoTransposeCheck.checked, halfBarHarmony.checked,
+    computeAdaptedVocalRanges(editor.draft,lastCantusVoice)]);
+  let solvingInput;
   solveBtn.addEventListener('click', async () => {
     if (isSolving) {
       cancelSolve();
@@ -28994,10 +30014,14 @@ function initApp() {
       autoTransposeCf: autoTransposeCheck.checked,
       effort: effortSelect.value,
       ruleProfile: ruleMenu.current(),
+      compareVersions: true,
       bpm: parseInt(bpmSlider.value, 10),
     };
 
-    if (canReplaceResult()) startSolve(payload);
+    if (canReplaceResult()) {
+      solvingInput=inputSignature();
+      startSolve(payload);
+    }
   });
 
   function applyI18n() {
@@ -29113,7 +30137,8 @@ function initApp() {
     playBtn.textContent = t('playBtn');
     pauseAudioBtn.textContent = t(player.isPaused ? 'resumeBtn' : 'pauseBtn');
     stopAudioBtn.textContent = t('stopBtn');
-    followPlaybackBtn.textContent = t('followPlaybackBtn');
+    document.getElementById('mixerBtnLabel').textContent = t('mixerBtn');
+    mixerPopover.setAttribute('aria-label', t('mixerTitle'));
     syncFollowButtons();
     const seClose = document.querySelector('[data-se-action="close"]');
     if (seClose) {
@@ -29130,7 +30155,6 @@ function initApp() {
     composeBtn.textContent=activeSearch===composeBtn?t('cancelBtn'):composeLabel();
     document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
     document.getElementById('dlMidiBtn').textContent = t('dlMidi');
-    document.getElementById('voiceMuteBar').setAttribute('aria-label', t('voiceMuteAria'));
     document.getElementById('ruleHeading').textContent = t('ruleHeading');
     document.getElementById('rulePillsGroup').setAttribute('aria-label', t('filterRulesAria'));
     document.getElementById('thSeverity').textContent = t('thSeverity');
@@ -29189,6 +30213,7 @@ function initApp() {
 
   let sketchSignature = '';
   refreshSketch = () => {
+    if (isSolving && solvingInput !== inputSignature()) { cancelSolve(); return; }
     if (isSolving || activeSearch || (lastResult && !lastResult.sketch)) return;
     let next;
     try { next = buildSketch(); } catch (err) { console.error('Sketch failed:', err); return; }
@@ -29244,18 +30269,193 @@ function resetTransport() {
 
 function syncFollowButtons() {
   const searching = !document.getElementById('searchPreview').hidden;
-  const following = searching ? followSearch : followPlayback;
   const camera = document.getElementById('cameraBtn');
   camera.hidden = !(searching || playbackActive);
-  camera.setAttribute('aria-pressed', String(following));
-  camera.textContent = t(following ? 'cameraRelease' : 'cameraFollow');
-  document.getElementById('followPlaybackBtn').setAttribute('aria-pressed', String(followPlayback));
+  camera.setAttribute('aria-pressed', String(followCamera));
+  camera.textContent = t(followCamera ? 'cameraRelease' : 'cameraFollow');
 }
 
-function setFollowPlayback(follow) {
-  followPlayback = follow;
-  if (follow) scoreView?.setPlayback(lastPlaybackStep, true);
-  syncFollowButtons();
+function effectiveVoiceGain(vId) {
+  if (mutedVoices.has(vId)) return 0;
+  if (soloVoices.size > 0 && !soloVoices.has(vId)) return 0;
+  return (voiceVolumes.get(vId) ?? 100) / 100;
+}
+
+function syncAudioGains(piece) {
+  if (!piece || player.lastPiece !== piece) return;
+  for (const vId of piece.activeVoiceIds) {
+    player.setVoiceGain(vId, effectiveVoiceGain(vId));
+  }
+}
+
+function positionMixerPopover(popover) {
+  popover.style.left = '0px';
+  const rect = popover.getBoundingClientRect();
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const overflowRight = rect.right - (viewportWidth - 12);
+  if (overflowRight > 0) {
+    const shift = Math.min(overflowRight, Math.max(0, rect.left - 12));
+    popover.style.left = `${-shift}px`;
+  }
+}
+
+function setMixerOpen(open) {
+  const popover = document.getElementById('mixerPopover');
+  const btn = document.getElementById('mixerBtn');
+  popover.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+  if (!open) popover.style.left = '';
+}
+
+function updateMixerButton(piece) {
+  const badge = document.getElementById('mixerBadge');
+  if (!piece) {
+    badge.hidden = true;
+    return;
+  }
+  const activeIds = piece.activeVoiceIds;
+  const silentCount = activeIds.filter(id => effectiveVoiceGain(id) === 0).length;
+  const altered = silentCount > 0 || activeIds.some(id => (voiceVolumes.get(id) ?? 100) !== 100);
+  badge.hidden = !altered;
+  badge.textContent = soloVoices.size > 0 ? `S${soloVoices.size}` : silentCount > 0 ? `−${silentCount}` : '•';
+}
+
+function renderMixer(piece) {
+  const popover = document.getElementById('mixerPopover');
+  if (!piece) {
+    setMixerOpen(false);
+    updateMixerButton(null);
+    return;
+  }
+  const lang = getLang();
+  const activeIds = piece.activeVoiceIds;
+  // Prune stale mute/solo flags for voices no longer active in this piece.
+  for (const id of [...mutedVoices]) if (!activeIds.includes(id)) mutedVoices.delete(id);
+  for (const id of [...soloVoices]) if (!activeIds.includes(id)) soloVoices.delete(id);
+  updateMixerButton(piece);
+  if (popover.hidden) return;
+
+  const head = document.createElement('div');
+  head.className = 'mixer-head';
+  const title = document.createElement('strong');
+  title.textContent = t('mixerTitle');
+  const headActions = document.createElement('div');
+  headActions.className = 'mixer-head-actions';
+  const resetBtn = document.createElement('button');
+  resetBtn.type = 'button';
+  resetBtn.className = 'btn-sm';
+  resetBtn.textContent = t('mixerReset');
+  const isModified = () =>
+    mutedVoices.size > 0 || soloVoices.size > 0 || activeIds.some(id => (voiceVolumes.get(id) ?? 100) !== 100);
+  resetBtn.disabled = !isModified();
+  resetBtn.addEventListener('click', () => {
+    mutedVoices.clear();
+    soloVoices.clear();
+    for (const id of activeIds) voiceVolumes.set(id, 100);
+    syncAudioGains(piece);
+    renderMixer(piece);
+  });
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'btn-sm';
+  closeBtn.textContent = '×';
+  closeBtn.setAttribute('aria-label', t('closeEditorLabel'));
+  closeBtn.addEventListener('click', () => setMixerOpen(false));
+  headActions.append(resetBtn, closeBtn);
+  head.append(title, headActions);
+
+  const strips = document.createElement('div');
+  strips.className = 'mixer-strips';
+  const stripUpdaters = [];
+  const refreshAllStrips = () => {
+    syncAudioGains(piece);
+    updateMixerButton(piece);
+    resetBtn.disabled = !isModified();
+    for (const fn of stripUpdaters) fn();
+  };
+
+  for (const vId of activeIds) {
+    const name = voiceName(vId, lang);
+    const strip = document.createElement('div');
+    strip.className = 'mixer-strip';
+    const label = document.createElement('span');
+    label.className = 'mixer-strip-name';
+    label.textContent = name;
+    label.title = name;
+
+    const ms = document.createElement('div');
+    ms.className = 'mixer-ms';
+    const muteBtn = document.createElement('button');
+    muteBtn.type = 'button';
+    muteBtn.className = 'mixer-toggle';
+    muteBtn.dataset.kind = 'mute';
+    muteBtn.textContent = 'M';
+    muteBtn.title = `${name} · ${t('mixerMute')}`;
+    muteBtn.setAttribute('aria-label', `${name} · ${t('mixerMute')}`);
+    const soloBtn = document.createElement('button');
+    soloBtn.type = 'button';
+    soloBtn.className = 'mixer-toggle';
+    soloBtn.dataset.kind = 'solo';
+    soloBtn.textContent = 'S';
+    soloBtn.title = `${name} · ${t('mixerSolo')}`;
+    soloBtn.setAttribute('aria-label', `${name} · ${t('mixerSolo')}`);
+    ms.append(muteBtn, soloBtn);
+
+    const faderWrap = document.createElement('div');
+    faderWrap.className = 'mixer-fader-wrap';
+    const fader = document.createElement('input');
+    fader.type = 'range';
+    fader.className = 'mixer-fader';
+    fader.min = '0';
+    fader.max = '100';
+    fader.step = '5';
+    fader.value = String(voiceVolumes.get(vId) ?? 100);
+    fader.setAttribute('aria-label', `${name} · ${t('mixerVolume')}`);
+    faderWrap.append(fader);
+
+    const volReadout = document.createElement('span');
+    volReadout.className = 'mixer-vol';
+
+    const syncStrip = () => {
+      const muted = mutedVoices.has(vId);
+      const soloed = soloVoices.has(vId);
+      const vol = voiceVolumes.get(vId) ?? 100;
+      muteBtn.setAttribute('aria-pressed', String(muted));
+      soloBtn.setAttribute('aria-pressed', String(soloed));
+      fader.value = String(vol);
+      volReadout.textContent = `${vol}%`;
+      strip.dataset.silent = String(effectiveVoiceGain(vId) === 0);
+    };
+    stripUpdaters.push(syncStrip);
+
+    muteBtn.addEventListener('click', () => {
+      if (mutedVoices.has(vId)) mutedVoices.delete(vId);
+      else {
+        mutedVoices.add(vId);
+        soloVoices.delete(vId);
+      }
+      refreshAllStrips();
+    });
+    soloBtn.addEventListener('click', () => {
+      if (soloVoices.has(vId)) soloVoices.delete(vId);
+      else {
+        soloVoices.add(vId);
+        mutedVoices.delete(vId);
+      }
+      refreshAllStrips();
+    });
+    fader.addEventListener('input', () => {
+      voiceVolumes.set(vId, Number(fader.value));
+      refreshAllStrips();
+    });
+
+    syncStrip();
+    strip.append(label, ms, faderWrap, volReadout);
+    strips.append(strip);
+  }
+
+  popover.replaceChildren(head, strips);
+  positionMixerPopover(popover);
 }
 
 function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
@@ -29281,6 +30481,7 @@ function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
 
 
 function startSolve(payload) {
+  clearComparison();
   isSolving = true;
   cancelMainThread = false;
   currentRunId++;
@@ -29334,7 +30535,7 @@ async function runOnMainThread(runId, payload) {
     });
     if (runId !== currentRunId) return;
 
-    presentResult(checkedResult(result.piece,result));
+    presentSolve(result);
   } catch (err) {
     if (runId === currentRunId) {
       finishSolvingUI();
@@ -29353,7 +30554,7 @@ function handleWorkerMessage(event) {
   } else if (msg.type === 'preview') {
     queueSearchPreview(msg.frame);
   } else if (msg.type === 'result') {
-    presentResult(checkedResult(msg.data.piece,msg.data));
+    presentSolve(msg.data);
   } else if (msg.type === 'error') {
     finishSolvingUI();
     refreshSketch();
@@ -29378,7 +30579,7 @@ function updatePreviewControl() {
 
 // The search is shown inside the score window, in place of the score.
 function showSearchPreview(kind) {
-  followSearch = true;
+  setMixerOpen(false);
   lastPreviewFrame = null;
   previewSystems = [];
   document.getElementById('searchPreview').hidden = false;
@@ -29419,7 +30620,7 @@ function queueSearchPreview(frame) {
     document.getElementById('searchPreviewCaption').textContent = `${stage} · ${t(outcomeKeys[outcome] || outcome)} · ${position}`;
     const score = document.getElementById('searchPreviewScore');
     score.hidden = false;
-    previewSystems = renderScore(score, piece, null, null, { focus, outcome, follow: followSearch, systems: previewSystems });
+    previewSystems = renderScore(score, piece, null, null, { focus, outcome, follow: followCamera, systems: previewSystems });
     pendingPreview = null;
   });
 }
@@ -29474,7 +30675,7 @@ function updateScore() {
       player.stop();
       openChordDialog(lastResult,step,next=>resultEditor.commitResult(next));
     },lastResult.locks,()=>resultEditor.addBar());
-    scoreView.setPlayback(lastPlaybackStep, followPlayback && playbackActive);
+    scoreView.setPlayback(lastPlaybackStep, followCamera && playbackActive);
     scoreView.showIssue(focusedIssue, false);
   } catch (err) {
     console.error('Score rendering failed:', err);
@@ -29500,29 +30701,22 @@ function updateRecomposeControl(data) {
       'Requires at least three bars, one given voice and at least one other voice.')
     : !hasMelody ? uiText('Die Vorgabestimme braucht Noten.', 'The given voice needs notes.')
     : ready ? ''
-    : data.sketch ? uiText('Hier kannst du selbst schreiben: Noten setzen, auswählen und fixieren – den Rest komponiert die Maschine.',
-      'You can write here: enter notes, select and lock them – the machine composes the rest.')
+    : data.sketch ? ''
     : uiText('Noten auswählen und fixieren.', 'Select and lock notes.');
   hint.hidden = !hint.textContent;
 }
 
 function refreshLocalizedResult(data) {
   document.getElementById('repairStatus').textContent='';
-  const lang = getLang();
   const custom = Object.keys(ruleMenu.current()).length>0;
   data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());
-  const { piece, validation, cantusTranspositionSemitones, elapsedMs, fallbackTier } = data;
+  const { piece, validation, elapsedMs, fallbackTier } = data;
   const blank = isUnwritten(data);
   document.getElementById('resultSection').toggleAttribute('data-blank', blank);
   const toggle = document.getElementById('referenceBtn');
   const label = showReference ? uiText('Referenz','Reference') : ruleMenu.label();
   toggle.textContent = custom ? label + ' · ' + (showReference ? uiText('Persönlich anzeigen','View custom') : uiText('Referenz anzeigen','View reference'))
     : uiText('Regeln · Standard','Rules · Default');
-  const melody = piece.activeVoiceIds.some(id => piece.voices[id].role === 'melody');
-  const absShift = Math.abs(cantusTranspositionSemitones);
-  const shiftTxt = cantusTranspositionSemitones !== 0
-    ? ` · ${melody ? (lang === 'en' ? 'Melody' : 'Melodie') : 'Cantus'} ${cantusTranspositionSemitones > 0 ? '+' : '−'}${absShift} ${t(absShift === 1 ? 'semitoneSingular' : 'semitonePlural')}`
-    : '';
 
   const exceptions = validation.styleExceptions ?? [];
   const summary = [
@@ -29534,6 +30728,7 @@ function refreshLocalizedResult(data) {
     }),
   ];
   if (exceptions.length) summary.push(`${exceptions.length} ${t(exceptions.length === 1 ? 'extraHarmonySingular' : 'extraHarmonyPlural')}`);
+  if (data.extraDissonanceCheck) summary.push(uiText('inkl. zusätzlicher Dissonanzprüfung','includes an additional dissonance check'));
   const checked = data.imported || data.revision>0;
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
@@ -29541,39 +30736,13 @@ function refreshLocalizedResult(data) {
   if (blank) document.getElementById('statusBanner').hidden = true;
   else setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length ? 'warn' : 'success');
 
-  document.getElementById('resultKey').textContent = `${formatKeyLabel(piece.keyCtx, lang)}${shiftTxt}`;
-
   updateRecomposeControl(data);
   document.getElementById('lockedRepairBtn').hidden = !data.locks?.length;
-  const muteBar = document.getElementById('voiceMuteBar');
-  const heading = document.createElement('span');
-  heading.textContent = uiText('Wiedergabe','Playback');
-  muteBar.replaceChildren(heading);
-  for (const vId of piece.activeVoiceIds) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'btn-sm voice-chip';
-    const name = voiceName(vId,lang);
-    const refresh = () => {
-      const muted = mutedVoices.has(vId);
-      chip.classList.toggle('muted',muted);
-      chip.textContent = name + (muted ? uiText(' · stumm',' · muted') : uiText(' · an',' · on'));
-      chip.title = name + (muted ? uiText(' einschalten',' · Unmute') : uiText(' stummschalten',' · Mute'));
-      chip.setAttribute('aria-label',name+' · '+heading.textContent);
-      chip.setAttribute('aria-pressed',String(!muted));
-    };
-    refresh();
-    chip.addEventListener('click', () => {
-      if (mutedVoices.has(vId)) mutedVoices.delete(vId);
-      else mutedVoices.add(vId);
-      if (player.lastPiece === piece) player.setVoiceMuted(vId,mutedVoices.has(vId));
-      refresh();
-    });
-    muteBar.appendChild(chip);
-  }
+  renderMixer(piece);
 
   renderAssignments(data,next=>resultEditor.commitResult(next));
   renderReview(data,issue=>selectIssue(issue),next=>resultEditor.commitResult(next),playReview);
+  if (comparison) renderComparison(comparison,audition,decideComparison);
   updateScore();
 
   document.getElementById('badgeRed').textContent = `${validation.redCount} ${t(validation.redCount === 1 ? 'redSingular' : 'redPlural')}`;
@@ -29588,7 +30757,69 @@ function refreshLocalizedResult(data) {
   renderViolationTable(piece, validation);
 }
 
+// A remains the only editable and exportable score until the listener accepts B.
+function clearComparison() {
+  if (!comparison) return;
+  if (comparison.playing) { player.stop(); resetTransport(); }
+  comparison=null;
+  renderComparison(null);
+  document.getElementById('repairStatus').textContent='';
+}
+
+function comparisonPlaying(piece) {
+  if (!comparison || comparison.playing===piece) return;
+  comparison.playing=piece;
+  const [a,b]=comparison.buttons;
+  a.setAttribute('aria-pressed',String(piece===comparison.base.piece));
+  b.setAttribute('aria-pressed',String(piece===comparison.next.piece));
+}
+
+function stageComparison(next,kind,motif) {
+  const base=lastResult;
+  comparison={base,next,kind,motif,revision:base.revision,settings:JSON.stringify(ruleMenu.current()),
+    window:comparisonWindow(base.piece,next.piece,motif)};
+  renderComparison(comparison,audition,decideComparison);
+}
+
+function currentComparison(state) {
+  return comparison===state && !isSolving && !activeSearch && state.base===lastResult &&
+    state.revision===lastResult.revision && state.settings===JSON.stringify(ruleMenu.current());
+}
+
+function audition(state,piece) {
+  if (!currentComparison(state)) return;
+  const a=state.base.piece;
+  const {start,end}=timeBounds(piece);
+  const from=state.full ? start : Math.max(start,scoreStep(state.window.from,a,piece));
+  const until=state.full ? end : Math.min(end,scoreStep(state.window.until,a,piece));
+  if (until<=from) return;
+  playReview(from,until,piece);
+  comparisonPlaying(piece);
+}
+
+function decideComparison(state,useB) {
+  if (!currentComparison(state)) return;
+  player.stop();
+  resetTransport();
+  if (useB) {
+    // commitResult rechecks all locks, keeps one undo step and clears the preview.
+    resultEditor.commitResult(state.next);
+  } else clearComparison();
+  document.getElementById('scoreContainer').focus({preventScroll:true});
+}
+
+function presentSolve(result) {
+  const bpm=Number(document.getElementById('bpmSlider').value);
+  const base=checkedResult(result.piece,result,bpm);
+  const foundDissonance = v=>v.violations.some(x=>x.code.startsWith('Y61_'));
+  base.extraDissonanceCheck=foundDissonance(base.reference) && !foundDissonance(result.reference ?? result.validation);
+  presentResult(base);
+  const alt=result.alternative;
+  if (alt) stageComparison(checkedResult(alt.piece,{...alt,revision:base.revision},bpm),'solve',result.motif);
+}
+
 function presentResult(data) {
+  clearComparison();
   finishSolvingUI();
   player.stop();
   resultEditor?.clearHistory();
@@ -29597,6 +30828,8 @@ function presentResult(data) {
   showReference = false;
   focusedIssue = null;
   mutedVoices.clear();
+  soloVoices.clear();
+  setMixerOpen(false);
 
   resetTransport();
 
@@ -29659,6 +30892,16 @@ function renderViolationTable(piece, validation) {
         jump.textContent = issuePosition(piece, v, lang);
         jump.addEventListener('click', () => selectIssue(v, false));
         location.append(jump);
+        const [from,until]=issueWindow(piece,validation,v);
+        if (until>from) {
+          const listen=action('▶ '+uiText('Hören','Listen'),()=>{
+            if (focusedIssue!==v) selectIssue(v,false);
+            playReview(from,until);
+          });
+          listen.className='rule-listen';
+          listen.setAttribute('aria-label',uiText('Anhören bei ','Listen at ')+jump.textContent+' · '+voicesCell.textContent);
+          location.append(listen);
+        }
       } else {
         location.textContent = issuePosition(piece, v, lang);
       }

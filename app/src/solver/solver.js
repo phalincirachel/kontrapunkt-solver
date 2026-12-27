@@ -23,9 +23,12 @@ import { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } from '.
 import { normalizeProfile } from '../validator/ruleProfile.js';
 import { cadenceLeadingToneCost, computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { lowerIntervalMaskingCost } from './texture.js';
+import { EAR, roughMoments } from './ear.js';
+import { dissonantInterval } from '../theory/dissonance.js';
 import { solveSpeciesFive } from './speciesFive.js';
 import { repairScore } from './repair.js';
-import { searchWithProfile } from './profileSearch.js';
+import { chooseVariants } from './variants.js';
+import { profileRank, searchWithProfile } from './profileSearch.js';
 import { solveFixedMelody } from './fixedMelody.js';
 
 const SEARCH_PROFILES = {
@@ -105,9 +108,15 @@ export async function solveCounterpoint(options, plannedEntries = null) {
   const started=Date.now();
   const profile=options.ruleProfile ? normalizeProfile(options.ruleProfile) : {};
   const custom=Object.keys(profile).length>0;
-  const input={...options,onProgress:info=>{if(info.phase!=='done') options.onProgress?.(info);}};
+  const finalists = [];
+  const explore = !options.foundation && !options.donor;
+  const dissonance=options.dissonance || Object.keys(profile).some(key => key.startsWith('Y61_'));
+  const input={...options, dissonance, finalists: explore ? finalists : null,
+    onProgress:info=>{if(info.phase!=='done') options.onProgress?.(info);}};
   const result=custom ? await searchWithProfile(input, solveBase) : await solveBase(input);
+  if (explore) finalists.push(result.piece);
   const polished=await repairScore(result.piece,{
+    dissonance,
     reference:result.reference??result.validation,profile:custom?profile:null,
     manual:false,budget:({fast:110,standard:210,thorough:310,deep:460})[options.effort]??120,
     shouldCancel:options.shouldCancel, onPreview:options.onPreview,
@@ -120,6 +129,14 @@ export async function solveCounterpoint(options, plannedEntries = null) {
     result.musicalityPenalty=polished.music;
     if (!result.validation.redCount && result.fallbackTier==='best_effort') result.fallbackTier='expanded';
   }
+  if (explore) {
+    chooseVariants(result, finalists, {
+      profile, effort: options.effort, compareVersions: options.compareVersions,
+      dissonance,
+      shouldCancel: options.shouldCancel,
+    });
+  }
+  if (custom) result.score=profileRank(result.validation,result.musicalityPenalty,result.piece.harmonicRhythm==='half-bars');
   result.elapsedMs=Date.now()-started;
   options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
   return result;
@@ -141,6 +158,8 @@ async function solveBase({
   onPreview = null,
   shouldCancel = null,
   onCandidate = null,
+  finalists = null,
+  dissonance = false,
   workerPool = null,
   foundation = false,
 }, plannedEntries = null) {
@@ -181,7 +200,7 @@ async function solveBase({
     }
     const options = { fixedMelody, voiceRoles: { ...voiceRoles, [cantusVoiceId]: 'melody' }, harmonicRhythm,
       meter: fixedMelody.meter || meterId, vocalRanges: ranges, mode, tonic, musicaFicta,
-      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool, foundation };
+      autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool, foundation, dissonance, finalists };
     return activeVoiceIds.some(id => voiceRoles[id] === 'sp5')
       ? solveSpeciesFive(options, solveCounterpoint) : solveFixedMelody({ ...options, melodyId: cantusVoiceId });
   }
@@ -189,6 +208,7 @@ async function solveBase({
 
   if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
     return solveSpeciesFive({
+      dissonance, finalists,
       cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, musicaFicta, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool,
     }, solveCounterpoint);
   }
@@ -343,7 +363,7 @@ async function solveBase({
       if (floridVoiceIds.length === 0) {
         const piece = assemblePieceFromVoices(measures, keyCtx, voiceRoles, skel.harmonies, skel.fixedVoiceNotes, meterId, ranges);
         if (preview?.due('florid')) preview.piece('florid', 'searching', 0, measures - 1, piece);
-        const validation = validatePiece(piece);
+        const validation = validatePiece(piece, { dissonance });
         result = { piece, validation, music: computeMusicalityPenalty(piece, validation) };
       } else {
         result = solveFloridForSkeleton({
@@ -357,7 +377,7 @@ async function solveBase({
           meter: meterId,
           vocalRanges: ranges,
           beamWidth: width,
-          validateTopK,
+          validateTopK, dissonance,
           allowSoftFallback: tier !== 'strict',
           isBestEffort: tier === 'best_effort',
           preview,
@@ -395,7 +415,7 @@ async function solveBase({
             meter: meterId,
             vocalRanges: ranges === VOCAL_RANGES ? null : ranges,
             beamWidth: width,
-            validateTopK,
+            validateTopK, dissonance,
             allowSoftFallback: tier !== 'strict',
             isBestEffort: tier === 'best_effort',
           }),
@@ -472,9 +492,10 @@ async function solveBase({
   // Pre-polish Top-1 strict candidate briefly (1 pass) before escalating on yellows so easily-fixed strict pieces don't waste time in Tier 1!
   const sp1VoiceIdsEarly = activeVoiceIds.filter(v => voiceRoles[v] === 'sp1');
   const sp4VoiceIdsEarly = activeVoiceIds.filter(v => voiceRoles[v] === 'sp4');
-  const yellowEscalateThreshold = isFast ? 4 : 3;
+  const yellowEscalateThreshold = isFast ? 3 : 2;
   if (allCandidates.length > 0 && allCandidates[0].validation.redCount === 0 && allCandidates[0].validation.yellowCount >= yellowEscalateThreshold && (floridVoiceIds.length > 0 || sp1VoiceIdsEarly.length > 0 || sp4VoiceIdsEarly.length > 0)) {
     const quickPol = await polishWithLNS({
+      dissonance,
       piece: allCandidates[0].piece,
       validation: allCandidates[0].validation,
       music: allCandidates[0].music,
@@ -566,7 +587,7 @@ async function solveBase({
   // Ultimate safety net: guarantee a counterpoint is ALWAYS produced even on bizarre 3-note chromatic inputs
   if (allCandidates.length === 0) {
     const emergencyPiece = buildUltimateEmergencyPiece(measures, keyCtx, voiceRoles, effectiveCf, cantusVoiceId, entrySteps, meterId, ranges);
-    const val = validatePiece(emergencyPiece);
+    const val = validatePiece(emergencyPiece, { dissonance });
     const music = computeMusicalityPenalty(emergencyPiece, val);
     allCandidates.push({ piece: emergencyPiece, validation: val, music, skeleton: { harmonies: emergencyPiece.harmonies }, tier: 'best_effort' });
     usedTier = 'best_effort';
@@ -611,19 +632,26 @@ async function solveBase({
 
   // === STAGE 3: MULTI-PASS LNS GLOBAL POLISHING ON TOP CANDIDATES ===
   let best = allCandidates[0];
+  if (finalists) {
+    // Keep the least costly completed counterpoint even if the style
+    // component of the ordinary ranking preferred another finalist.
+    const byCost = allCandidates.slice().sort((a,b) => a.validation.redCount - b.validation.redCount ||
+      a.validation.yellowCost - b.validation.yellowCost || a.validation.greenCost - b.validation.greenCost);
+    for (const candidate of byCost.slice(0, 5)) finalists.push(candidate.piece);
+  }
   const sp1VoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'sp1');
   const sp4VoiceIds = activeVoiceIds.filter(v => voiceRoles[v] === 'sp4');
 
   if (floridVoiceIds.length > 0 || sp1VoiceIds.length > 0 || sp4VoiceIds.length > 0) {
-    const polishCount = Math.min(allCandidates.length, isFast ? 1 : effort === 'deep' ? 4 : isThorough ? 3 : 2);
+    // As many finalists as the budget allows: a score without findings is not yet the one that sounds best.
+    const polishCount = Math.min(allCandidates.length, isFast ? 3 : 8);
     const lnsPasses = isFast ? 2 : isThorough ? 4 : 3;
-    const totalBudgetMs = isFast ? 850 : isThorough ? 4200 : 2100;
+    const totalBudgetMs = isFast ? 850 : isThorough ? 4200 : 3000;
     const lnsDeadline = Date.now() + totalBudgetMs;
 
     for (let cIdx = 0; cIdx < polishCount; cIdx++) {
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
       if (cIdx > 0 && Date.now() > lnsDeadline) break;
-      if (cIdx > 0 && best.validation.redCount === 0 && best.validation.yellowCount === 0 && best.validation.greenCount <= 1) break;
       const cand = allCandidates[cIdx];
       // Skip polishing a second candidate if it's strictly worse in redCount than current best
       if (cIdx > 0 && cand.validation.redCount > best.validation.redCount) continue;
@@ -637,6 +665,7 @@ async function solveBase({
         : lnsDeadline;
 
       const polished = await polishWithLNS({
+        dissonance,
         piece: cand.piece,
         validation: cand.validation,
         music: cand.music,
@@ -659,6 +688,7 @@ async function solveBase({
         preview,
       });
 
+      finalists?.push(polished.piece);
       if (isBetterResult(polished.validation, best.validation, polished.music, best.music)) {
         best = { ...cand, piece: polished.piece, validation: polished.validation, music: polished.music };
       }
@@ -704,6 +734,7 @@ function solveFloridForSkeleton({
   vocalRanges = VOCAL_RANGES,
   beamWidth = 85,
   validateTopK = 45,
+  dissonance = false,
   allowSoftFallback = false,
   isBestEffort = false,
   preview = null,
@@ -1085,6 +1116,7 @@ function solveFloridForSkeleton({
     }
     const cand = replaceVoicesInPiece(fixedPiece, floridUpdates);
     const val = validatePiece(cand, {
+      dissonance,
       includeStrictNotes: false,
       skipDetails: true,
       collectViolations: false,
@@ -1101,7 +1133,7 @@ function solveFloridForSkeleton({
     }
   }
 
-  return bestPiece && { piece: bestPiece, validation: validatePiece(bestPiece), music: bestMusic };
+  return bestPiece && { piece: bestPiece, validation: validatePiece(bestPiece, { dissonance }), music: bestMusic };
 }
 
 function checkFigureAgainstFixedVoices({
@@ -1945,6 +1977,28 @@ function scorePairMotion(bar, state, picked, uId, lId, isAdjPair) {
   return { cost, perfInfo };
 }
 
+// How strongly the elaboration hears ahead: enough to break ties, too little to drop a line
+// whose flaw the polish can still mend.
+const EAR_AHEAD = 0.5;
+
+/** Stage 2 counterpart of movesAsOne (§67): foreign notes struck together, by step, all agreeing with each other. */
+function foreignNotesMoveAsOne(foreign, { qPerBar, scratch }, k, bassPitch) {
+  const { pitchAt, onsetAt } = scratch;
+  if (k === 0 || k >= qPerBar) return false;
+  for (const [i, v] of foreign.entries()) {
+    const pitch = pitchAt[k][v], before = pitchAt[k - 1][v];
+    if (!onsetAt[k][v] || before == null || Math.abs(pitch - before) > 2) return false;
+    let after = k + 1;
+    while (after < qPerBar && !onsetAt[after][v]) after++;
+    if (after - k > 2 || pitchAt[after][v] == null || Math.abs(pitchAt[after][v] - pitch) > 2) return false;
+    for (const other of foreign.slice(i + 1)) {
+      const low = Math.min(pitch, pitchAt[k][other]), high = Math.max(pitch, pitchAt[k][other]);
+      if (dissonantInterval(low, high, low === bassPitch)) return false;
+    }
+  }
+  return true;
+}
+
 function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
   const {
     m, measures, mStart, isFirstBar, isNextLast, chord, nextChord, floridVoiceIds, fixedPiece, activeVoiceIds,
@@ -2062,7 +2116,8 @@ function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
         const has1 = effPcs.has(nextChord.rootPc);
         const has5 = effPcs.has(nextChord.fifthPc);
         if (!has3 || (!has1 && !has5)) cost += 590;
-        else if (!has1 || !has5) cost += 255; // G58_FULL_TRIAD
+        else if (!has1) cost += 255; // G58_FULL_TRIAD.root
+        else if (!has5) cost += 200; // G58_FULL_TRIAD.fifth
       }
 
       // Choral spacing check on beat 1 of `m+1`
@@ -2160,7 +2215,7 @@ function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
         if (chordToneAt[k][v]) ctCount++;
         else if (!(voiceRoles[v] === 'sp4' && k < (qPerBar === 3 ? 1 : 2))) nonSusNcts.push(v);
       }
-      if (nonSusNcts.length >= 2) {
+      if (nonSusNcts.length >= 2 && !foreignNotesMoveAsOne(nonSusNcts, bar, k, bassPitch)) {
         let dissPairs = 0;
         let hasSevere = false;
         let hasModHarsh = false;
@@ -2180,6 +2235,10 @@ function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
         }
         if (hasSevere && rejectOrPen(10000)) return null; // R67_VERT_DISS.cluster [RED]
         if (hasModHarsh || dissPairs >= 3 || (k === 2 && qPerBar === 4 && dissPairs >= 2)) cost += 585;
+      }
+      // After the downbeat §58 is silent, but the ear still misses the third (ear.js, 'open')
+      if (k > 0 && !isFirstBar && ctCount === sounding.length && !sounding.some(v => mod12(pitchAt[k][v]) === chord.thirdPc)) {
+        cost += EAR_AHEAD * EAR.open * (qPerBar === 4 && k === 2 ? 1.4 : 0.7);
       }
       if (nonSusNcts.includes(lowestV)) {
         let consWithCt = 0;
@@ -2380,6 +2439,23 @@ function checkAndScoreMeasureCoupling(bar, state, picked, pairs, snapshot) {
             }
           }
         }
+        // Two voices striking a dissonance together, with no third voice already holding the chord tone (ear.js)
+        if (numVoices >= 3 && k > 0 && k < qPerBar && onsetAt[k][uId] && onsetAt[k][lId] && uCT !== lCT
+          && !hChord.isSeventh && dissonantInterval(lo, hi, lo === bassPitch)) {
+          const ctPc = mod12(uCT ? pU : pL);
+          const held = sounding.some(v => v !== uId && v !== lId && !onsetAt[k][v] && mod12(pitchAt[k][v]) === ctPc);
+          if (!held) cost += EAR_AHEAD * (qPerBar === 4 && k === 2 ? EAR.fault.attack * 1.3 : EAR.lightRub * 1.5);
+        }
+        // A chord tone running into a held passing note may only slip past it by step (ear.js, 'loose')
+        if (numVoices >= 3 && k > 0 && k < qPerBar && uCT !== lCT && !hChord.isSeventh && dissonantInterval(lo, hi, lo === bassPitch)) {
+          const mover = uCT ? uId : lId, holder = uCT ? lId : uId;
+          const heldSus = voiceRoles[holder] === 'sp4' && k < 2;
+          if (onsetAt[k][mover] && !onsetAt[k][holder] && !heldSus) {
+            const before = pitchAt[k - 1][mover], now = pitchAt[k][mover], after = pitchAt[k + 1]?.[mover];
+            if ((before != null && Math.abs(now - before) > 2) || (after != null && Math.abs(after - now) > 2)) cost += EAR_AHEAD * EAR.fault.loose * 0.6;
+          }
+        }
+
         // Discourage simultaneous non-chord tones grinding in a tritone!
         if (semiMod === 6 && !uCT && !lCT) cost += 140;
 
@@ -2511,6 +2587,7 @@ function pruneFloridBeam(sortedBeam, maxKeep, floridVoiceIds) {
  *   - Pass 3+: Full-piece Fine-Weighting Musicality Sweep optimizing `(redCount, yellowCost, greenCost + musicalityPenalty)`!
  */
 async function polishWithLNS({
+  dissonance,
   piece,
   validation,
   music,
@@ -2561,6 +2638,7 @@ async function polishWithLNS({
     let improvedInPass = false;
     const tryCandidate = (candPiece, firstMeasure, lastMeasure = firstMeasure) => {
       const candVal = validatePiece(candPiece, {
+        dissonance,
         includeStrictNotes: false,
         skipDetails: true,
         collectViolations: false,
@@ -2571,7 +2649,7 @@ async function polishWithLNS({
         const candMusic = computeMusicalityPenalty(candPiece, candVal);
         if (isBetterResult(candVal, bestVal, candMusic, bestMusic)) {
           bestPiece = candPiece;
-          bestVal = validatePiece(candPiece, { includeStrictNotes: false, skipDetails: true });
+          bestVal = validatePiece(candPiece, { dissonance, includeStrictNotes: false, skipDetails: true });
           bestMusic = candMusic;
           improvedInPass = accepted = true;
         }
@@ -2588,6 +2666,10 @@ async function polishWithLNS({
         hotMeasures.add(mIdx);
         if (mIdx > 0) hotMeasures.add(mIdx - 1);
       }
+    }
+    // Then listen: bars that break no rule but sound rough are worth the same second look.
+    for (const moment of roughMoments(bestPiece, bestVal.nctMap).slice(0, 4)) {
+      hotMeasures.add(Math.min(measures - 2, Math.floor(moment.step / qPerBar)));
     }
     const windowStarts = [...hotMeasures];
     for (let m = 0; m < measures - 1; m++) {
@@ -3147,7 +3229,7 @@ async function polishWithLNS({
     if (!improvedInPass) break;
   }
 
-  return { piece: bestPiece, validation: validatePiece(bestPiece), music: bestMusic };
+  return { piece: bestPiece, validation: validatePiece(bestPiece, { dissonance }), music: bestMusic };
 }
 
 /**
@@ -3264,6 +3346,7 @@ export function runElaborateSkeletonTask(task) {
     vocalRanges: task.vocalRanges || VOCAL_RANGES,
     beamWidth: task.beamWidth,
     validateTopK: task.validateTopK,
+    dissonance: task.dissonance,
     allowSoftFallback: task.allowSoftFallback,
     isBestEffort: task.isBestEffort,
     preview: null,

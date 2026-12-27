@@ -169,6 +169,7 @@ function makeMxlBuffer(entries) {
   let fakeNow = 0;
   let startedOscs = 0;
   let stoppedOscs = 0;
+  const endTimes = [];
   globalThis.window = {
     AudioContext: class {
       constructor() { this.state = 'running'; }
@@ -184,7 +185,7 @@ function makeMxlBuffer(entries) {
           setPeriodicWave() {},
           connect() { return this; },
           start() { startedOscs++; },
-          stop() { stoppedOscs++; },
+          stop(time) { if (Number.isFinite(time)) endTimes.push(time); stoppedOscs++; },
           disconnect() {},
         };
       }
@@ -217,6 +218,19 @@ function makeMxlBuffer(entries) {
     assert.equal(player.isPaused, false);
     assert.equal(steps.at(-1), -1);
     assert.ok(stoppedOscs > 0);
+    endTimes.length=0;
+    player.play(res.piece,120,{rangeStart:2,endStep:6});
+    assert.equal(player.startStep,2);
+    assert.ok(endTimes.length && endTimes.every(t=>t<=player.startAudioTime+4*player.secondsPerStep+1e-8));
+    player.seek(10);
+    assert.equal(player.startStep,5);
+    player.pause();
+    player.seek(0);
+    player.resume();
+    assert.equal(player.startStep,2);
+    assert.equal(player.totalSteps,6);
+    player.stop();
+    assert.throws(()=>player.play(res.piece,120,{rangeStart:6,endStep:6}),RangeError);
   } finally {
     globalThis.window = origWin;
     globalThis.requestAnimationFrame = origRaf;

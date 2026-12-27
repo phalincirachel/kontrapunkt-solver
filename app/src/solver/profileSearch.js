@@ -5,7 +5,7 @@ import { buildPiece } from '../theory/score.js';
 import { VOCAL_RANGES } from '../theory/constants.js';
 import { GREEN_COST_WEIGHT, computeMusicalityPenalty } from './musicality.js';
 
-function rank(v, music, allowHalfBars = false) {
+export function profileRank(v, music, allowHalfBars = false) {
   const hardStyle = allowHalfBars ? 0 : (v.styleExceptions?.length || 0);
   const softStyle = allowHalfBars ? (v.styleExceptions?.length || 0) * 55 : 0;
   return [v.redCount, v.redCost, hardStyle, v.yellowCost, v.greenCost * GREEN_COST_WEIGHT + music + softStyle];
@@ -22,14 +22,14 @@ function better(a,b) {
 export async function searchWithProfile(input, solve) {
   const preview = scorePreview(input.onPreview, 'profile');
   const profile=normalizeProfile(input.ruleProfile);
-  const dissonance=Object.keys(profile).some(id=>id.startsWith('Y61_')) || undefined;
+  const dissonance=input.dissonance || Object.keys(profile).some(id=>id.startsWith('Y61_'));
   const started=Date.now();
   let best;
   const consider=(found,piece,music,shift,tier)=>{
     const reference=dissonance ? validatePiece(piece,{dissonance}) : found;
     const validation=evaluateProfile(reference,profile);
-    input.onCandidate?.(validation);
-    const score=rank(validation,music,piece.harmonicRhythm==='half-bars');
+    input.onCandidate?.(validation,piece,music,shift,tier,reference);
+    const score=profileRank(validation,music,piece.harmonicRhythm==='half-bars');
     if (!best || better(score,best.score)) {
       best={piece,validation,reference,score,musicalityPenalty:music,keyCtx:piece.keyCtx,
         cantusTranspositionSemitones:shift,fallbackTier:tier};

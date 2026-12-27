@@ -4,7 +4,7 @@ import { repairScore } from './repair.js';
 import { timeBounds } from '../theory/meter.js';
 import { buildPiece } from '../theory/score.js';
 import { assertLocks, lockSteps } from '../theory/locks.js';
-import { validatePiece, withDissonanceRule } from '../validator/validator.js';
+import { validatePiece } from '../validator/validator.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { textureIssues } from './texture.js';
@@ -200,13 +200,13 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
   }
   // The harmony solver invents its own bass and chords. Its results, spliced
   // around the locks, are a second source of candidates.
-  async function harmonize(list,from,to) {
+  async function harmonize(list,from,to,dissonance=false) {
     try {
       const solved=await solveCounterpoint({...input,effort,shouldCancel,meter:piece.meter,
         voiceRoles:Object.fromEntries(ids.map(id=>[id,piece.voices[id].role])),
         vocalRanges:piece.vocalRanges,mode:piece.keyCtx.mode,tonic:piece.keyCtx.root,
         musicaFicta:Boolean(piece.keyCtx.musicaFicta),
-        autoTransposeCf:false,ruleProfile:profile,onPreview:show,
+        autoTransposeCf:false,ruleProfile:profile,onPreview:show,donor:true,dissonance,
         onProgress:info=>onProgress?.(from+Math.round(info.percent*(to-from)/100)),
         onCandidate:(_,donor)=>collect(donor,null,list)});
       collect(solved.piece,null,list);
@@ -218,7 +218,7 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
   await harmonize(pool,composedShare,constrained ? 55 : 70);
   // Around locks, also search while judging the dissonances, unless a clean
   // version is already there.
-  if (constrained && !settled()) await withDissonanceRule(()=>harmonize(aware,55,70));
+  if (constrained && !settled()) await harmonize(aware,55,70,true);
   // Preserve complete phrases on either side of a join. Only cross at
   // boundaries where no voice sustains a note and no harmony is split.
   const {start,end}=timeBounds(piece);

@@ -4,6 +4,8 @@
  * A dissonance is in order when one voice passes or returns by step on a weak
  * beat against a held note, or when a prepared note is struck against on a
  * strong beat and then resolves (§61-67).
+ * Two notes struck together may be dissonant where a third voice accounts for them, as in
+ * Palestrina and Victoria (Sigler, Wild and Handelman, ISMIR 2015, table 3).
  */
 import { mod12, diatonicPos } from './key.js';
 import { quartersPerMeasure } from './meter.js';
@@ -14,6 +16,45 @@ const FIGURES = new Set(['cambiata', 'dnt', 'suspension-ornament', 'pdd', 'antic
 export function dissonantInterval(low, high, lowIsBass) {
   const semi = mod12(high - low);
   return semi === 1 || semi === 2 || semi === 6 || semi === 10 || semi === 11 || (semi === 5 && lowIsBass);
+}
+
+/** Whether two notes really rub: a tritone between upper voices is covered where both agree with the bass. */
+export function rubs(low, high, bass) {
+  if (!dissonantInterval(low, high, low === bass)) return false;
+  return !(low !== bass && mod12(high - low) === 6
+    && !dissonantInterval(bass, low, true) && !dissonantInterval(bass, high, true));
+}
+
+/** The first quarter or half of a bar and its middle in 4/4 are heard; the quarters between them are light. */
+export function isLightQuarter(offset, quarter, qPerBar) {
+  return qPerBar === 4 ? offset % (2 * quarter) !== 0 : offset !== 0;
+}
+
+/**
+ * Whether v, struck at step s, only joins a tone that another voice already sounds and
+ * holds until v ends: the ear hears nothing new, so v cannot be the dissonance.
+ */
+export function joinsHeldTone(piece, v, s) {
+  if (!v.st.isOnset) return false;
+  const pc = mod12(v.st.pitch), end = v.st.span.endStep;
+  return piece.activeVoiceIds.some(id => {
+    const other = id !== v.id && piece.voices[id].atStep[s];
+    return other && !other.isOnset && mod12(other.pitch) === pc && other.span.endStep >= end;
+  });
+}
+
+/**
+ * Whether foreign notes struck together move as one: in thirds, sixths or tenths they are
+ * heard as a single passing motion, however many voices take part. Items are { st, nct }.
+ */
+export function movesAsOne(items, bassPitch, longest) {
+  return items.length > 1
+    && items.every(({ st, nct }) => st.isOnset && st.span.durationSteps <= longest
+      && (nct?.type === 'passing' || nct?.type === 'neighbor'))
+    && items.every((a, i) => items.slice(i + 1).every(b => {
+      const low = Math.min(a.st.pitch, b.st.pitch), high = Math.max(a.st.pitch, b.st.pitch);
+      return !dissonantInterval(low, high, low === bassPitch);
+    }));
 }
 
 export function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
@@ -52,7 +93,8 @@ export function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
     if (offset !== 0 && !(qPerBar === 4 && offset === 2 * quarter)) return false;
     const { notes, index, cur, next } = around(v);
     const length = cur.endStep - s;
-    if (length > 2 * quarter || cur.endStep > s - offset + bar || s - cur.startStep < length) return false;
+    // A whole note that merely lies until the next bar resolves nothing within this one.
+    if (length > 2 * quarter || cur.endStep >= s - offset + bar || s - cur.startStep < length) return false;
     const resolves = note => (degrees(cur.pitch, note.pitch) === -1 && cur.pitch - note.pitch <= 2)
       || (leadingTone != null && mod12(cur.pitch) === leadingTone && note.pitch - cur.pitch === 1);
     if (!next) return cur.endStep >= frontier;
@@ -61,6 +103,22 @@ export function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
     const later = notes[index + 2];
     return Boolean(later && later.startStep === next.endStep && next.durationSteps <= quarter
       && Math.abs(degrees(cur.pitch, next.pitch)) <= 2 && resolves(later));
+  }
+
+  /** Two short notes on a light quarter may rub if each is in order against the same held voice. */
+  function lightRub(a, b, s) {
+    if (!isLightQuarter(s % bar, quarter, qPerBar)) return false;
+    if (Math.max(a.st.span.durationSteps, b.st.span.durationSteps) > quarter) return false;
+    return piece.activeVoiceIds.some(id => {
+      const held = id !== a.id && id !== b.id && voices[id].atStep[s];
+      if (!held || held.isOnset) return false;
+      let bass = held.pitch;
+      for (const o of piece.activeVoiceIds) bass = Math.min(bass, voices[o].atStep[s]?.pitch ?? bass);
+      return [a, b].every(v => {
+        const low = Math.min(v.st.pitch, held.pitch), high = Math.max(v.st.pitch, held.pitch);
+        return !dissonantInterval(low, high, low === bass) || passes(v, s);
+      });
+    });
   }
 
   /**
@@ -76,10 +134,7 @@ export function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
     if (!a.st.isOnset && !b.st.isOnset) return null;
     const low = Math.min(a.st.pitch, b.st.pitch), high = Math.max(a.st.pitch, b.st.pitch);
     const lowIsBass = low === bassPitch;
-    if (!dissonantInterval(low, high, lowIsBass)) return null;
-    // A tritone between upper voices belongs to a sixth chord when both agree with the bass.
-    if (!lowIsBass && mod12(high - low) === 6
-      && !dissonantInterval(bassPitch, low, true) && !dissonantInterval(bassPitch, high, true)) return null;
+    if (!rubs(low, high, bassPitch)) return null;
     if (harmony?.chord?.isSeventh) return null;
     if (labels) {
       for (const v of [a, b]) {
@@ -91,6 +146,8 @@ export function createDissonanceJudge(piece, { frontier = Infinity } = {}) {
       const movement = v => { const { prev } = around(v); return prev ? v.st.pitch - prev.pitch : 0; };
       const moveA = movement(a), moveB = movement(b);
       if (moveA * moveB < 0 && passes(a, s) && passes(b, s)) return null;
+      if ((passes(a, s) && joinsHeldTone(piece, b, s)) || (passes(b, s) && joinsHeldTone(piece, a, s))) return null;
+      if (lightRub(a, b, s)) return null;
       let parallel = false;
       if (moveA * moveB > 0) {
         const pa = voices[a.id].atStep[s - 1].pitch, pb = voices[b.id].atStep[s - 1].pitch;

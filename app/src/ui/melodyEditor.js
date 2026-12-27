@@ -900,6 +900,18 @@ export function initMelodyEditor(onChange, options = {}) {
         if (next !== draft) commit(next, 0, clefForMelody(next, voiceId));
       }, false);
     },
+    hasSelection() {
+      return picks.length > 0 || hasRange() || (mode === 'write' && Boolean(selectedNote()));
+    },
+    transposeSelection(semitones) {
+      let moved = false;
+      act(() => {
+        if (picks.length || hasRange() || (mode === 'write' && selectedNote())) {
+          moved = transposeRangeOrNote(semitones);
+        }
+      }, false);
+      return moved;
+    },
     transpose(semitones, targetKeyCtx = null) {
       act(() => {
         const next = transposeDraft(draft, semitones, targetKeyCtx);

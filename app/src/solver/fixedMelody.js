@@ -33,7 +33,8 @@ function redViolationMeasures(validation, measures) {
 
 /** Joint harmony and accompaniment search for a supplied, immutable rhythmic line. */
 export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, meter = '4/4', vocalRanges = VOCAL_RANGES, mode, tonic, musicaFicta = true, autoTransposeCf, effort,
-  harmonicRhythm, onProgress, onPreview, shouldCancel, onCandidate, workerPool = null, foundation = false }) {
+  harmonicRhythm, onProgress, onPreview, shouldCancel, onCandidate, workerPool = null, foundation = false,
+  dissonance = false, finalists = null }) {
   const started = Date.now();
   const report = (phase, percent, message) => onProgress?.({ phase, percent, message, elapsedMs: Date.now() - started });
   const checkCancelled = () => { if (shouldCancel?.()) throw new Error('Abgebrochen.'); };
@@ -118,7 +119,7 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
         }
       }
     }
-    return { ...createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRoles, melodyId, ranges, harmonicRhythm, entrySteps, foundation }),
+    return { ...createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRoles, melodyId, ranges, harmonicRhythm, entrySteps, foundation, dissonance }),
       shift, onCandidate };
   };
 
@@ -197,9 +198,10 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
   const passes = Object.hasOwn(POLISH_PASSES, effort) ? POLISH_PASSES[effort] : POLISH_PASSES.standard;
   const budgetMs = Object.hasOwn(POLISH_BUDGET_MS, effort) ? POLISH_BUDGET_MS[effort] : POLISH_BUDGET_MS.standard;
   const remainingPasses = alreadyPolished ? Math.max(1, passes - 1) : passes;
+  finalists?.push(best.piece);
   best = await polishMelodyAccompaniment(best, remainingPasses, checkCancelled, showPolish, { deadlineMs: Date.now() + budgetMs });
   const { piece, music, context, tier } = best;
-  const validation = validatePiece(piece);
+  const validation = validatePiece(piece, { dissonance });
   const elapsedMs = Date.now() - started;
   report('done', 100, `Fertig · Rot: ${validation.redCount} · Gelb: ${validation.yellowCount}`);
   return { piece, validation, keyCtx: piece.keyCtx, elapsedMs, musicalityPenalty: music,
@@ -210,7 +212,7 @@ export async function solveFixedMelody({ fixedMelody, voiceRoles, melodyId, mete
  * Everything the search needs to know about one registration of the melody. The main thread and
  * the helper workers build it here, so that both judge every bar alike.
  */
-function createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRoles, melodyId, ranges, harmonicRhythm, entrySteps, foundation, freeChordChoice = false }) {
+function createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRoles, melodyId, ranges, harmonicRhythm, entrySteps, foundation, dissonance, freeChordChoice = false }) {
   const barSteps = barStepsFor(meterId, QUARTER);
   const bounds = timeBounds({ ...timing, meter: meterId, stepsPerQuarter: QUARTER, measures });
   const activeIds = VOICE_IDS.filter(id => voiceRoles[id] && voiceRoles[id] !== 'off');
@@ -237,7 +239,7 @@ function createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRo
     .filter(step => step != null && step % grid === 0).map(step => step - m * barSteps)
     .filter(offset => offset > 0 && offset < barSteps));
   return {
-    timing, bounds, measures, meterId, barSteps, qPerBar: quartersPerMeasure(meterId),
+    timing, bounds, dissonance, measures, meterId, barSteps, qPerBar: quartersPerMeasure(meterId),
     ranges, customRanges: ranges === VOCAL_RANGES ? null : ranges,
     track, keyCtx, ivLookup: getIntervalLookup(keyCtx), shift: 0, onCandidate: null,
     voiceRoles, activeIds, activeIndexById, companionIds, melodyId, bassId,
@@ -543,6 +545,7 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       keySpec: { root: keyCtx.root, mode: keyCtx.mode, musicaFicta: keyCtx.musicaFicta },
       voiceRoles: context.voiceRoles,
       foundation: context.foundation,
+      dissonance: context.dissonance,
       freeChordChoice: context.freeChordChoice,
       melodyId,
       harmonicRhythm,
@@ -719,6 +722,7 @@ async function searchAccompaniment(context, tier, width, onMeasure, checkCancell
       const piece = materialize(context, state, melodyTrack);
       const maxRed = final && !context.onCandidate && best && best.validation.redCount === 0 ? 0 : Infinity;
       const validation = validatePiece(piece, {
+        dissonance: context.dissonance,
         fromStep: winFromStep,
         scoreFromStep: winScoreFrom,
         splitStep: winSplitStep,
@@ -1787,6 +1791,7 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
       const localFrom = Math.max(0, (measure - 2) * barSteps);
       const localThrough = Math.min(piece.totalSteps, (measure + 2) * barSteps);
       const localCheck = validatePiece(piece, {
+        dissonance: context.dissonance,
         fromStep: localFrom,
         scoreFromStep: localFrom,
         throughStep: localThrough,
@@ -1799,6 +1804,7 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
       if (localCheck.aborted || localCheck.redCount > 0) return;
     }
     const validation = validatePiece(piece, {
+      dissonance: context.dissonance,
       includeStrictNotes: false,
       includeInputWarnings: false,
       skipDetails: true,
@@ -1818,6 +1824,7 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
     if (betterCandidate(candidate, best, allowHalfBars)) {
       if (!needViolations) {
         candidate.validation = validatePiece(piece, {
+          dissonance: context.dissonance,
           includeStrictNotes: false,
           includeInputWarnings: false,
           skipDetails: true,
@@ -2209,6 +2216,7 @@ export function runFixedMeasureGroupTask(workerCtx, task) {
       const piece = materialize(context, state, melodyTrack);
       const maxRed = best && best.validation.redCount === 0 ? 0 : Infinity;
       const validation = validatePiece(piece, {
+        dissonance: context.dissonance,
         fromStep: 0,
         scoreFromStep: 0,
         splitStep: null,
@@ -2249,6 +2257,7 @@ export function runFixedMeasureGroupTask(workerCtx, task) {
   for (const state of arrivals) {
     const piece = materialize(context, state, melodyTrack);
     const validation = validatePiece(piece, {
+      dissonance: context.dissonance,
       fromStep: winFromStep,
       scoreFromStep: winScoreFrom,
       splitStep: winSplitStep,

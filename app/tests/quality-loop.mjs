@@ -186,18 +186,20 @@ export function analyzeMusicalDiagnostics(piece) {
     for (let m = 1; m < measures - 1; m++) {
       for (let q = 1; q < qPerBar; q++) {
         const s = m * barSteps + q * quarter;
-        let onsets = 0;
+        let onsets = 0, sounding = 0;
         for (const id of movingVoices) {
-          if (voices[id].atStep[s]?.isOnset) onsets++;
+          const note = voices[id].atStep[s];
+          if (note) sounding++;
+          if (note?.isOnset) onsets++;
         }
-        if (onsets > 0) {
+        if (sounding >= 2 && onsets > 0) {
           activeSlots++;
-          if (onsets < movingVoices.length) asyncSlots++;
+          if (onsets < sounding) asyncSlots++;
         }
       }
     }
   }
-  const onsetAsynchronyPct = activeSlots > 0 ? asyncSlots / activeSlots : 1;
+  const onsetAsynchronyPct = activeSlots > 0 ? asyncSlots / activeSlots : null;
 
   const interiorChords = (harmonies || []).slice(1, -1).map(h => h.chord).filter(Boolean);
   const firstInversionPct = interiorChords.length
@@ -343,7 +345,7 @@ async function runQualitySuite() {
 
     console.log(
       `  ${hc.name.padEnd(44)} | R=${v.redCount} Y=${v.yellowCount}(${String(v.yellowCost).padStart(3)}) G=${v.greenCount} | mus=${String(res.musicalityPenalty).padStart(4)} | ` +
-      `mask=${d.lowRegisterMaskingCount} jepp=${d.jeppesenQuarterUpLeaps} wClm=${d.climaxOnWeakShortNote} async=${Math.round(d.onsetAsynchronyPct * 100)}% inv1=${Math.round(d.firstInversionPct * 100)}% | ${res.elapsedMs}ms`
+      `mask=${d.lowRegisterMaskingCount} jepp=${d.jeppesenQuarterUpLeaps} wClm=${d.climaxOnWeakShortNote} async=${d.onsetAsynchronyPct == null ? '-' : Math.round(d.onsetAsynchronyPct * 100)+'%'} inv1=${Math.round(d.firstInversionPct * 100)}% | ${res.elapsedMs}ms`
     );
     if (hc.name.startsWith('Ex16') || hc.name.startsWith('Ex17')) {
       console.log(`    Harmonies: ${res.piece.harmonies.map((h, i) => `M${i + 1}:${h.chord.label}`).join(' ')}`);
@@ -364,6 +366,7 @@ async function runQualitySuite() {
   let sumBassCross = 0, sumCloned = 0, sumBigLeaps = 0, sumCadLeaps = 0;
   let sumMask = 0, sumJepp = 0, sumWeakClim = 0, sumPulsePar = 0, sumContour = 0, sumAsync = 0, sumImp2v = 0, countImp2v = 0;
   const redFailures = [];
+  let countAsync = 0;
   const yellowHotspots = new Map();
 
   for (const cf of STANDARD_MATRIX_CFS) {
@@ -398,7 +401,7 @@ async function runQualitySuite() {
       sumWeakClim += d.climaxOnWeakShortNote;
       sumPulsePar += d.pulseLevelParallels;
       sumContour += d.contourCloneCount;
-      sumAsync += d.onsetAsynchronyPct;
+      if (d.onsetAsynchronyPct != null) { sumAsync += d.onsetAsynchronyPct; countAsync++; }
       if (d.imperfectConsonancePct2v != null) { sumImp2v += d.imperfectConsonancePct2v; countImp2v++; }
 
       for (const iss of v.violations) {
@@ -413,11 +416,12 @@ async function runQualitySuite() {
   console.log(`  HERO (8 Thorough):  Red=${heroRed} | Yellow=${heroYellow} | Green=${heroGreen} | AvgMusic=${Math.round(heroMusic / THOROUGH_HERO_CASES.length)} | BassX=${heroBassCross} | Cloned=${heroCloned} | BigLp=${heroBigLeaps} | CadLp=${heroCadLeaps} | Mask=${heroMask} | Jepp=${heroJepp} | WClm=${heroWeakClim} | PulsePar=${heroPulsePar} | CClone=${heroContour}`);
   console.log(`  MATRIX (${total} Runs):   0-Red=${zeroRed}/${total} (${((100 * zeroRed) / total).toFixed(1)}%) | 0-Yellow=${zeroYellow}/${total} (${((100 * zeroYellow) / total).toFixed(1)}%) | AvgYellow=${(sumYellow / total).toFixed(2)} (${Math.round(sumYellowCost / total)}pts) | AvgGreen=${(sumGreen / total).toFixed(2)}`);
   console.log(`  MUSICALITY MATRIX:  AvgMusic=${Math.round(sumMusic / total)} | BassCrossSteps=${sumBassCross} | ClonedBars=${sumCloned} | Florid6th8veLeaps=${sumBigLeaps} | UpperCadLeaps=${sumCadLeaps} | AvgTime=${Math.round(sumMs / total)}ms`);
-  console.log(`  ADVANCED METRICS:   LowMask=${sumMask} | JeppQUp=${sumJepp} | WeakClimax=${sumWeakClim} | PulsePar=${sumPulsePar} | ContourClones=${sumContour} | AvgAsync=${Math.round((sumAsync / total) * 100)}% | 2vImperf=${countImp2v ? Math.round((sumImp2v / countImp2v) * 100) : '-'}%`);
+  const asyncRate = countAsync ? Math.round(sumAsync/countAsync*100)+'%' : '-';
+  console.log(`  ADVANCED METRICS:   LowMask=${sumMask} | JeppQUp=${sumJepp} | WeakClimax=${sumWeakClim} | PulsePar=${sumPulsePar} | ContourClones=${sumContour} | AvgAsync=${asyncRate} (n=${countAsync}) | 2vImperf=${countImp2v ? Math.round((sumImp2v / countImp2v) * 100) : '-'}%`);
   console.log('  RULE HOTSPOTS:     ', [...yellowHotspots.entries()].sort((a, b) => b[1] - a[1]).map(([k, c]) => `${k}:${c}`).join(', ') || 'None');
   console.log('=========================================================================');
 
-  if (redFailures.length > 0) {
+  if (heroRed || redFailures.length > 0) {
     console.log('\nRED VIOLATIONS DETAIL:');
     for (const rf of redFailures) {
       console.log(`  * ${rf.cf} | ${rf.ens}: ${rf.violations.map(x => `${x.code}@${x.location} (${x.detail})`).join(' ; ')}`);

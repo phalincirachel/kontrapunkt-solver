@@ -31,11 +31,13 @@ const ALL_MODULES = [
   'src/validator/nct.js',
   'src/validator/validator.js',
   'src/solver/entryPlan.js',
+  'src/solver/ear.js',
   'src/solver/figures.js',
   'src/solver/musicality.js',
   'src/solver/texture.js',
   'src/solver/preview.js',
   'src/solver/repair.js',
+  'src/solver/variants.js',
   'src/solver/skeleton.js',
   'src/solver/melodyHarmony.js',
   'src/solver/fixedMelody.js',
@@ -107,11 +109,20 @@ function transformModuleToCommonFactory(relPath, code) {
   return `${out}\n${exportAssigns}`;
 }
 
+const moduleSet = new Set(ALL_MODULES);
+const missingImports = [];
 const registryEntries = ALL_MODULES.map((rel) => {
   const raw = fs.readFileSync(path.join(appRoot, rel), 'utf8');
+  for (const [, spec] of raw.matchAll(/^\s*import\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"];?\s*$/gm)) {
+    const target = normalizeRel(rel, spec);
+    if (!moduleSet.has(target)) missingImports.push(`${rel} -> ${target}`);
+  }
   const body = transformModuleToCommonFactory(rel, raw);
   return `${JSON.stringify(rel)}: function(__exports, __require) {\n${body}\n}`;
 });
+if (missingImports.length) {
+  throw new Error(`Missing modules in ALL_MODULES:\n  ${missingImports.join('\n  ')}`);
+}
 
 const runtimeCore = `function __createRuntime(factories) {
   const cache = {};

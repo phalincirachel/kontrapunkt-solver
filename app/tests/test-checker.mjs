@@ -173,8 +173,11 @@ for (const meter of ['3/4','4/4']) {
   }
 }
 const ownRules={G37_SIMILAR:{severity:'red',cost:9000},R31_REPEAT_RED:{severity:'green',cost:1},G32_CLIMAX:{severity:'yellow',cost:300}};
+let candidates=0;
 const proposal=await solveCounterpoint({cantusPitches:[60,64,62,60],voiceRoles:{0:'cantus',3:'sp2'},
+  onCandidate:(_,piece)=>{assert.ok(piece?.voices[0]?.notes.length);candidates++;},
   mode:'major',tonic:0,effort:'fast',ruleProfile:ownRules});
+assert.ok(candidates>0);
 assert.deepEqual(proposal.reference.violations,validatePiece(proposal.piece).violations);
 // The reference keeps the original rules; the validation is the profile's view of the same score.
 const viewed=evaluateProfile(proposal.reference,normalizeProfile(ownRules));

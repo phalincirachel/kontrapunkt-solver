@@ -2,7 +2,7 @@
  * Main Browser UI Controller for the Artinfuser Mixed Species Counterpoint Generator
  * Supports GitHub Pages (ES Module Worker) AND local standalone file:// execution.
  */
-import { barLabel } from '../theory/meter.js';
+import { barLabel, timeBounds } from '../theory/meter.js';
 import { fitMelodyToVoiceRange } from '../theory/score.js';
 import { buildVocalRange, shiftVocalRanges, VOCAL_RANGES, VOICE_IDS, VOICE_NAMES } from '../theory/constants.js';
 import { buildKeyContext, detectKey, detectKeyFromMelody, mod12, spellPitch } from '../theory/key.js';
@@ -18,7 +18,8 @@ import { checkedResult, sketchScore } from '../theory/checkedScore.js';
 import { recompose } from '../solver/recompose.js';
 import { assertLocks } from '../theory/locks.js';
 import { repairScore } from '../solver/repair.js';
-import { renderReview, renderAssignments, openChordDialog, uiText } from './scoreControls.js';
+import { renderReview, renderAssignments, openChordDialog, uiText, comparisonWindow, scoreStep,
+  renderComparison, issueWindow, action } from './scoreControls.js';
 import { CLEFS } from './notation.js';
 import { exportMidiBytes, exportMusicXML } from '../io/musicxml.js';
 import { solveCounterpoint } from '../solver/solver.js';
@@ -31,7 +32,6 @@ import {
   TONIC_NAMES,
   VOICE_ROLE_LABELS,
   voiceRoleLabel,
-  formatKeyLabel,
   formatSpelling,
   getLang,
   onLangChange,
@@ -72,6 +72,8 @@ let currentRunId = 0;
 let isSolving = false;
 let cancelMainThread = false;
 let lastResult = null;
+let comparison = null;
+let activeSearch = null;
 let playReview = null;
 let lastAdaptedRanges = VOCAL_RANGES;
 const customVocalRanges = {};
@@ -80,8 +82,7 @@ let scoreView;
 let resultEditor = null;
 let importedPolyphonyTracks = null;
 let lastPlaybackStep = -1;
-let followPlayback = false;
-let followSearch = true;
+let followCamera = true;
 let playbackActive = false;
 let lastPreviewFrame = null;
 let scoreWidth;
@@ -94,6 +95,8 @@ let previewAnimation = 0;
 let previewSystems = [];
 let melodyPlayingState = false;
 const mutedVoices = new Set();
+const soloVoices = new Set();
+const voiceVolumes = new Map();
 const visibleSeverities = new Set(['red', 'yellow', 'green', 'strict']);
 
 let poolWorkers = [];
@@ -165,6 +168,7 @@ export function initApp() {
   };
   ruleMenu = initRuleMenu(()=>{
     if (isSolving) cancelSolve();
+    clearComparison();
     showReference=false;
     refreshProfile();
   },triggerDownload,()=>lastResult?.reference);
@@ -197,7 +201,8 @@ export function initApp() {
   const playBtn = document.getElementById('playBtn');
   const pauseAudioBtn = document.getElementById('pauseAudioBtn');
   const stopAudioBtn = document.getElementById('stopAudioBtn');
-  const followPlaybackBtn = document.getElementById('followPlaybackBtn');
+  const mixerBtn = document.getElementById('mixerBtn');
+  const mixerPopover = document.getElementById('mixerPopover');
   const bpmSlider = document.getElementById('bpmSlider');
   const bpmLabel = document.getElementById('bpmLabel');
   const langToggleBtn = document.getElementById('langToggleBtn');
@@ -326,6 +331,10 @@ export function initApp() {
 
   const handleTransposeSemitones = (semitones) => {
     if (!editor.draft.notes.length || !semitones) return;
+    if (editor.hasSelection()) {
+      editor.transposeSelection(semitones);
+      return;
+    }
     const currentKey = resolvePreviewKeyCtx(editor.draft);
     const effectiveMode = modeSelect.value === 'auto' ? (currentKey?.mode ?? 'major') : modeSelect.value;
     let nextRoot;
@@ -555,6 +564,7 @@ export function initApp() {
   textToggle.addEventListener('click', () => showText(textPanel.hidden));
   melodyInput.addEventListener('input', () => {
     textDirty = true;
+    if (isSolving) cancelSolve();
     textStatus.className = 'muted';
     textStatus.textContent = t('textModified');
   });
@@ -590,6 +600,7 @@ export function initApp() {
   }
   function clearFileResult() {
     if (isSolving) cancelSolve();
+    clearComparison();
     player.stop();
     closeIssuePopup();
     resultEditor?.close();
@@ -690,6 +701,7 @@ export function initApp() {
 
   melodyPlay.addEventListener('click', () => {
     if (melodyPlayingState) { player.stop(); return; }
+    player.stop();
     const playDraft = detectAutoPickup(editor.draft);
     const { measures, stepsPerQuarter, notes } = playDraft;
     player.play({ ...playDraft, totalSteps: measures * draftBarSteps(playDraft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
@@ -716,27 +728,34 @@ export function initApp() {
     bpmLabel.textContent = `${bpmSlider.value} BPM`;
   });
 
-  const startResultPlayback = (startAtStep = 0) => {
+  const startResultPlayback = (startAtStep = 0, piece = lastResult?.piece, endStep) => {
     if (!lastResult) return;
+    if (player.isPlaying || player.isPaused) player.stop();
+    const displayed = lastResult.piece;
     playBtn.disabled = true;
     pauseAudioBtn.disabled = false;
     pauseAudioBtn.textContent = t('pauseBtn');
     stopAudioBtn.disabled = false;
     playbackActive = true;
     syncFollowButtons();
-    player.play(lastResult.piece, parseInt(bpmSlider.value, 10), {
+    player.play(piece, parseInt(bpmSlider.value, 10), {
       startStep: startAtStep,
+      ...(endStep == null ? {} : {rangeStart:startAtStep,endStep}),
       mutedVoices,
+      getVoiceGain: effectiveVoiceGain,
       onStepChange: (step) => {
-        lastPlaybackStep = step;
+        lastPlaybackStep = scoreStep(step,piece,displayed);
         if (step < 0) {
+          comparisonPlaying(null);
           playbackActive = false;
           syncFollowButtons();
         }
-        scoreView?.setPlayback(step, followPlayback);
+        scoreView?.setPlayback(lastPlaybackStep, followCamera);
         resultEditor?.paint();
       },
       onEnded: () => {
+        playbackActive = false;
+        syncFollowButtons();
         playBtn.disabled = false;
         pauseAudioBtn.disabled = true;
         pauseAudioBtn.textContent = t('pauseBtn');
@@ -747,15 +766,16 @@ export function initApp() {
     resultEditor?.paint();
   };
 
-  playReview=step=>{
-    player.stop();
-    startResultPlayback(step);
+  playReview=(step,endStep,piece)=>{
+    startResultPlayback(step,piece,endStep);
   };
 
   playBtn.addEventListener('click', () => {
     if (!lastResult) return;
     if (player.isPaused) {
       player.resume();
+      playbackActive = true;
+      syncFollowButtons();
       playBtn.disabled = true;
       pauseAudioBtn.disabled = false;
       pauseAudioBtn.textContent = t('pauseBtn');
@@ -770,11 +790,15 @@ export function initApp() {
     if (!lastResult) return;
     if (player.isPlaying) {
       player.pause();
+      playbackActive = false;
+      syncFollowButtons();
       pauseAudioBtn.textContent = t('resumeBtn');
       playBtn.disabled = false;
       resultEditor?.paint();
     } else if (player.isPaused) {
       player.resume();
+      playbackActive = true;
+      syncFollowButtons();
       pauseAudioBtn.textContent = t('pauseBtn');
       playBtn.disabled = true;
       resultEditor?.paint();
@@ -783,6 +807,8 @@ export function initApp() {
 
   stopAudioBtn.addEventListener('click', () => {
     player.stop();
+    playbackActive = false;
+    syncFollowButtons();
     playBtn.disabled = false;
     pauseAudioBtn.disabled = true;
     pauseAudioBtn.textContent = t('pauseBtn');
@@ -790,16 +816,37 @@ export function initApp() {
     resultEditor?.paint();
   });
 
-  followPlaybackBtn.addEventListener('click', () => setFollowPlayback(!followPlayback));
-  // The floating button stays in sight, so the camera can always be released.
-  document.getElementById('cameraBtn').addEventListener('click', () => {
-    if (document.getElementById('searchPreview').hidden) {
-      setFollowPlayback(!followPlayback);
-      return;
+  mixerBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!lastResult) return;
+    const willOpen = mixerPopover.hidden;
+    setMixerOpen(willOpen);
+    if (willOpen) renderMixer(lastResult.piece);
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!mixerPopover.hidden && !event.target.closest('#mixerWrap')) setMixerOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !mixerPopover.hidden) {
+      setMixerOpen(false);
+      mixerBtn.focus({ preventScroll: true });
     }
-    followSearch = !followSearch;
+  });
+  window.addEventListener('resize', () => {
+    if (!mixerPopover.hidden) positionMixerPopover(mixerPopover);
+  });
+
+  // One unified camera toggle controls following during both search and playback, visible only while active.
+  document.getElementById('cameraBtn').addEventListener('click', () => {
+    followCamera = !followCamera;
     syncFollowButtons();
-    if (followSearch && lastPreviewFrame) queueSearchPreview(lastPreviewFrame);
+    if (followCamera) {
+      if (!document.getElementById('searchPreview').hidden && lastPreviewFrame) {
+        queueSearchPreview(lastPreviewFrame);
+      } else if (playbackActive) {
+        scoreView?.setPlayback(lastPlaybackStep, true);
+      }
+    }
   });
 
   resultEditor = initResultEditor({
@@ -812,12 +859,14 @@ export function initApp() {
     isPlaying: () => player.isPlaying,
     getBpm: () => parseInt(bpmSlider.value, 10) || 96,
     onSeek: (step) => {
-      if (player.isPlaying) player.seek(step);
+      if (player.isPlaying) player.seek(scoreStep(step,lastResult.piece,player.lastPiece));
       else startResultPlayback(step);
     },
     onApplyResult: (nextData) => {
       if (isSolving) cancelSolve();
+      clearComparison();
       player.stop();
+      resetTransport();
       focusedIssue = null;
       lastResult = nextData;
       refreshLocalizedResult(nextData);
@@ -833,7 +882,7 @@ export function initApp() {
   const composeBtn=document.getElementById('recomposeBtn');
   const composeLabel=()=>uiText('Mit Fixierungen neu berechnen','Recompose with locks');
   const repairLabel=()=>uiText('Satz punktuell verbessern','Improve score locally');
-  let activeSearch=null, stopped=false, rejectJob;
+  let stopped=false, rejectJob;
   repairBtn.onclick=()=>search(false);
   composeBtn.onclick=()=>search(true);
   async function search(full) {
@@ -845,7 +894,9 @@ export function initApp() {
       return;
     }
     if (!lastResult || isSolving) return;
+    clearComparison();
     player.stop();
+    resetTransport();
     const cur=lastResult, profile=ruleMenu.current();
     const settings=JSON.stringify(profile);
     const stale=()=>lastResult!==cur || isSolving || JSON.stringify(ruleMenu.current())!==settings;
@@ -889,9 +940,14 @@ export function initApp() {
         assertLocks(cur.piece,result.piece,cur.locks);
         const next=checkedResult(result.piece,cur,Number(bpmSlider.value),result.reference);
         next.musicalityPenalty=result.music;
-        showReference=false;
-        resultEditor.commitResult(next);
-        repairStatus.textContent=uiText('Neu komponiert · Fixierungen erhalten','Recomposed · Locks preserved');
+        if (isUnwritten(cur)) {
+          showReference=false;
+          resultEditor.commitResult(next);
+          repairStatus.textContent=uiText('Neu komponiert · Fixierungen erhalten','Recomposed · Locks preserved');
+        } else {
+          stageComparison(next,'compose');
+          repairStatus.textContent=uiText('Fassung B ist bereit. Fixierungen erhalten.','Version B is ready. Locks preserved.');
+        }
         return;
       }
       const r=await repairScore(cur.piece,{
@@ -906,8 +962,7 @@ export function initApp() {
       if (r.changed) {
         const next=checkedResult(r.piece,cur,parseInt(bpmSlider.value,10)||96,r.reference);
         next.musicalityPenalty=r.music;
-        showReference=false;
-        resultEditor.commitResult(next);
+        stageComparison(next,'repair');
       }
       const summary=v=>[v.validation.redCount,v.validation.yellowCount,v.validation.greenCount,v.texture.length].join('/');
       repairStatus.textContent=r.changed
@@ -942,6 +997,11 @@ export function initApp() {
     triggerDownload(exportMidiBytes(lastResult.piece, Number(bpmSlider.value)), 'counterpoint.mid', 'audio/midi');
   });
 
+  const inputSignature = () => JSON.stringify([editor.draft, textDirty && melodyInput.value,
+    VOICE_IDS.map(id=>voiceSelects[id].value), modeSelect.value, tonicSelect.value,
+    musicaFictaCheck?.checked, autoTransposeCheck.checked, halfBarHarmony.checked,
+    computeAdaptedVocalRanges(editor.draft,lastCantusVoice)]);
+  let solvingInput;
   solveBtn.addEventListener('click', async () => {
     if (isSolving) {
       cancelSolve();
@@ -997,10 +1057,14 @@ export function initApp() {
       autoTransposeCf: autoTransposeCheck.checked,
       effort: effortSelect.value,
       ruleProfile: ruleMenu.current(),
+      compareVersions: true,
       bpm: parseInt(bpmSlider.value, 10),
     };
 
-    if (canReplaceResult()) startSolve(payload);
+    if (canReplaceResult()) {
+      solvingInput=inputSignature();
+      startSolve(payload);
+    }
   });
 
   function applyI18n() {
@@ -1116,7 +1180,8 @@ export function initApp() {
     playBtn.textContent = t('playBtn');
     pauseAudioBtn.textContent = t(player.isPaused ? 'resumeBtn' : 'pauseBtn');
     stopAudioBtn.textContent = t('stopBtn');
-    followPlaybackBtn.textContent = t('followPlaybackBtn');
+    document.getElementById('mixerBtnLabel').textContent = t('mixerBtn');
+    mixerPopover.setAttribute('aria-label', t('mixerTitle'));
     syncFollowButtons();
     const seClose = document.querySelector('[data-se-action="close"]');
     if (seClose) {
@@ -1133,7 +1198,6 @@ export function initApp() {
     composeBtn.textContent=activeSearch===composeBtn?t('cancelBtn'):composeLabel();
     document.getElementById('editScoreBtn').textContent = uiText('Bearbeiten','Edit');
     document.getElementById('dlMidiBtn').textContent = t('dlMidi');
-    document.getElementById('voiceMuteBar').setAttribute('aria-label', t('voiceMuteAria'));
     document.getElementById('ruleHeading').textContent = t('ruleHeading');
     document.getElementById('rulePillsGroup').setAttribute('aria-label', t('filterRulesAria'));
     document.getElementById('thSeverity').textContent = t('thSeverity');
@@ -1192,6 +1256,7 @@ export function initApp() {
 
   let sketchSignature = '';
   refreshSketch = () => {
+    if (isSolving && solvingInput !== inputSignature()) { cancelSolve(); return; }
     if (isSolving || activeSearch || (lastResult && !lastResult.sketch)) return;
     let next;
     try { next = buildSketch(); } catch (err) { console.error('Sketch failed:', err); return; }
@@ -1247,18 +1312,193 @@ function resetTransport() {
 
 function syncFollowButtons() {
   const searching = !document.getElementById('searchPreview').hidden;
-  const following = searching ? followSearch : followPlayback;
   const camera = document.getElementById('cameraBtn');
   camera.hidden = !(searching || playbackActive);
-  camera.setAttribute('aria-pressed', String(following));
-  camera.textContent = t(following ? 'cameraRelease' : 'cameraFollow');
-  document.getElementById('followPlaybackBtn').setAttribute('aria-pressed', String(followPlayback));
+  camera.setAttribute('aria-pressed', String(followCamera));
+  camera.textContent = t(followCamera ? 'cameraRelease' : 'cameraFollow');
 }
 
-function setFollowPlayback(follow) {
-  followPlayback = follow;
-  if (follow) scoreView?.setPlayback(lastPlaybackStep, true);
-  syncFollowButtons();
+function effectiveVoiceGain(vId) {
+  if (mutedVoices.has(vId)) return 0;
+  if (soloVoices.size > 0 && !soloVoices.has(vId)) return 0;
+  return (voiceVolumes.get(vId) ?? 100) / 100;
+}
+
+function syncAudioGains(piece) {
+  if (!piece || player.lastPiece !== piece) return;
+  for (const vId of piece.activeVoiceIds) {
+    player.setVoiceGain(vId, effectiveVoiceGain(vId));
+  }
+}
+
+function positionMixerPopover(popover) {
+  popover.style.left = '0px';
+  const rect = popover.getBoundingClientRect();
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const overflowRight = rect.right - (viewportWidth - 12);
+  if (overflowRight > 0) {
+    const shift = Math.min(overflowRight, Math.max(0, rect.left - 12));
+    popover.style.left = `${-shift}px`;
+  }
+}
+
+function setMixerOpen(open) {
+  const popover = document.getElementById('mixerPopover');
+  const btn = document.getElementById('mixerBtn');
+  popover.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+  if (!open) popover.style.left = '';
+}
+
+function updateMixerButton(piece) {
+  const badge = document.getElementById('mixerBadge');
+  if (!piece) {
+    badge.hidden = true;
+    return;
+  }
+  const activeIds = piece.activeVoiceIds;
+  const silentCount = activeIds.filter(id => effectiveVoiceGain(id) === 0).length;
+  const altered = silentCount > 0 || activeIds.some(id => (voiceVolumes.get(id) ?? 100) !== 100);
+  badge.hidden = !altered;
+  badge.textContent = soloVoices.size > 0 ? `S${soloVoices.size}` : silentCount > 0 ? `−${silentCount}` : '•';
+}
+
+function renderMixer(piece) {
+  const popover = document.getElementById('mixerPopover');
+  if (!piece) {
+    setMixerOpen(false);
+    updateMixerButton(null);
+    return;
+  }
+  const lang = getLang();
+  const activeIds = piece.activeVoiceIds;
+  // Prune stale mute/solo flags for voices no longer active in this piece.
+  for (const id of [...mutedVoices]) if (!activeIds.includes(id)) mutedVoices.delete(id);
+  for (const id of [...soloVoices]) if (!activeIds.includes(id)) soloVoices.delete(id);
+  updateMixerButton(piece);
+  if (popover.hidden) return;
+
+  const head = document.createElement('div');
+  head.className = 'mixer-head';
+  const title = document.createElement('strong');
+  title.textContent = t('mixerTitle');
+  const headActions = document.createElement('div');
+  headActions.className = 'mixer-head-actions';
+  const resetBtn = document.createElement('button');
+  resetBtn.type = 'button';
+  resetBtn.className = 'btn-sm';
+  resetBtn.textContent = t('mixerReset');
+  const isModified = () =>
+    mutedVoices.size > 0 || soloVoices.size > 0 || activeIds.some(id => (voiceVolumes.get(id) ?? 100) !== 100);
+  resetBtn.disabled = !isModified();
+  resetBtn.addEventListener('click', () => {
+    mutedVoices.clear();
+    soloVoices.clear();
+    for (const id of activeIds) voiceVolumes.set(id, 100);
+    syncAudioGains(piece);
+    renderMixer(piece);
+  });
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'btn-sm';
+  closeBtn.textContent = '×';
+  closeBtn.setAttribute('aria-label', t('closeEditorLabel'));
+  closeBtn.addEventListener('click', () => setMixerOpen(false));
+  headActions.append(resetBtn, closeBtn);
+  head.append(title, headActions);
+
+  const strips = document.createElement('div');
+  strips.className = 'mixer-strips';
+  const stripUpdaters = [];
+  const refreshAllStrips = () => {
+    syncAudioGains(piece);
+    updateMixerButton(piece);
+    resetBtn.disabled = !isModified();
+    for (const fn of stripUpdaters) fn();
+  };
+
+  for (const vId of activeIds) {
+    const name = voiceName(vId, lang);
+    const strip = document.createElement('div');
+    strip.className = 'mixer-strip';
+    const label = document.createElement('span');
+    label.className = 'mixer-strip-name';
+    label.textContent = name;
+    label.title = name;
+
+    const ms = document.createElement('div');
+    ms.className = 'mixer-ms';
+    const muteBtn = document.createElement('button');
+    muteBtn.type = 'button';
+    muteBtn.className = 'mixer-toggle';
+    muteBtn.dataset.kind = 'mute';
+    muteBtn.textContent = 'M';
+    muteBtn.title = `${name} · ${t('mixerMute')}`;
+    muteBtn.setAttribute('aria-label', `${name} · ${t('mixerMute')}`);
+    const soloBtn = document.createElement('button');
+    soloBtn.type = 'button';
+    soloBtn.className = 'mixer-toggle';
+    soloBtn.dataset.kind = 'solo';
+    soloBtn.textContent = 'S';
+    soloBtn.title = `${name} · ${t('mixerSolo')}`;
+    soloBtn.setAttribute('aria-label', `${name} · ${t('mixerSolo')}`);
+    ms.append(muteBtn, soloBtn);
+
+    const faderWrap = document.createElement('div');
+    faderWrap.className = 'mixer-fader-wrap';
+    const fader = document.createElement('input');
+    fader.type = 'range';
+    fader.className = 'mixer-fader';
+    fader.min = '0';
+    fader.max = '100';
+    fader.step = '5';
+    fader.value = String(voiceVolumes.get(vId) ?? 100);
+    fader.setAttribute('aria-label', `${name} · ${t('mixerVolume')}`);
+    faderWrap.append(fader);
+
+    const volReadout = document.createElement('span');
+    volReadout.className = 'mixer-vol';
+
+    const syncStrip = () => {
+      const muted = mutedVoices.has(vId);
+      const soloed = soloVoices.has(vId);
+      const vol = voiceVolumes.get(vId) ?? 100;
+      muteBtn.setAttribute('aria-pressed', String(muted));
+      soloBtn.setAttribute('aria-pressed', String(soloed));
+      fader.value = String(vol);
+      volReadout.textContent = `${vol}%`;
+      strip.dataset.silent = String(effectiveVoiceGain(vId) === 0);
+    };
+    stripUpdaters.push(syncStrip);
+
+    muteBtn.addEventListener('click', () => {
+      if (mutedVoices.has(vId)) mutedVoices.delete(vId);
+      else {
+        mutedVoices.add(vId);
+        soloVoices.delete(vId);
+      }
+      refreshAllStrips();
+    });
+    soloBtn.addEventListener('click', () => {
+      if (soloVoices.has(vId)) soloVoices.delete(vId);
+      else {
+        soloVoices.add(vId);
+        mutedVoices.delete(vId);
+      }
+      refreshAllStrips();
+    });
+    fader.addEventListener('input', () => {
+      voiceVolumes.set(vId, Number(fader.value));
+      refreshAllStrips();
+    });
+
+    syncStrip();
+    strip.append(label, ms, faderWrap, volReadout);
+    strips.append(strip);
+  }
+
+  popover.replaceChildren(head, strips);
+  positionMixerPopover(popover);
 }
 
 function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
@@ -1284,6 +1524,7 @@ function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
 
 
 function startSolve(payload) {
+  clearComparison();
   isSolving = true;
   cancelMainThread = false;
   currentRunId++;
@@ -1337,7 +1578,7 @@ async function runOnMainThread(runId, payload) {
     });
     if (runId !== currentRunId) return;
 
-    presentResult(checkedResult(result.piece,result));
+    presentSolve(result);
   } catch (err) {
     if (runId === currentRunId) {
       finishSolvingUI();
@@ -1356,7 +1597,7 @@ function handleWorkerMessage(event) {
   } else if (msg.type === 'preview') {
     queueSearchPreview(msg.frame);
   } else if (msg.type === 'result') {
-    presentResult(checkedResult(msg.data.piece,msg.data));
+    presentSolve(msg.data);
   } else if (msg.type === 'error') {
     finishSolvingUI();
     refreshSketch();
@@ -1381,7 +1622,7 @@ function updatePreviewControl() {
 
 // The search is shown inside the score window, in place of the score.
 function showSearchPreview(kind) {
-  followSearch = true;
+  setMixerOpen(false);
   lastPreviewFrame = null;
   previewSystems = [];
   document.getElementById('searchPreview').hidden = false;
@@ -1422,7 +1663,7 @@ function queueSearchPreview(frame) {
     document.getElementById('searchPreviewCaption').textContent = `${stage} · ${t(outcomeKeys[outcome] || outcome)} · ${position}`;
     const score = document.getElementById('searchPreviewScore');
     score.hidden = false;
-    previewSystems = renderScore(score, piece, null, null, { focus, outcome, follow: followSearch, systems: previewSystems });
+    previewSystems = renderScore(score, piece, null, null, { focus, outcome, follow: followCamera, systems: previewSystems });
     pendingPreview = null;
   });
 }
@@ -1477,7 +1718,7 @@ function updateScore() {
       player.stop();
       openChordDialog(lastResult,step,next=>resultEditor.commitResult(next));
     },lastResult.locks,()=>resultEditor.addBar());
-    scoreView.setPlayback(lastPlaybackStep, followPlayback && playbackActive);
+    scoreView.setPlayback(lastPlaybackStep, followCamera && playbackActive);
     scoreView.showIssue(focusedIssue, false);
   } catch (err) {
     console.error('Score rendering failed:', err);
@@ -1503,29 +1744,22 @@ function updateRecomposeControl(data) {
       'Requires at least three bars, one given voice and at least one other voice.')
     : !hasMelody ? uiText('Die Vorgabestimme braucht Noten.', 'The given voice needs notes.')
     : ready ? ''
-    : data.sketch ? uiText('Hier kannst du selbst schreiben: Noten setzen, auswählen und fixieren – den Rest komponiert die Maschine.',
-      'You can write here: enter notes, select and lock them – the machine composes the rest.')
+    : data.sketch ? ''
     : uiText('Noten auswählen und fixieren.', 'Select and lock notes.');
   hint.hidden = !hint.textContent;
 }
 
 function refreshLocalizedResult(data) {
   document.getElementById('repairStatus').textContent='';
-  const lang = getLang();
   const custom = Object.keys(ruleMenu.current()).length>0;
   data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());
-  const { piece, validation, cantusTranspositionSemitones, elapsedMs, fallbackTier } = data;
+  const { piece, validation, elapsedMs, fallbackTier } = data;
   const blank = isUnwritten(data);
   document.getElementById('resultSection').toggleAttribute('data-blank', blank);
   const toggle = document.getElementById('referenceBtn');
   const label = showReference ? uiText('Referenz','Reference') : ruleMenu.label();
   toggle.textContent = custom ? label + ' · ' + (showReference ? uiText('Persönlich anzeigen','View custom') : uiText('Referenz anzeigen','View reference'))
     : uiText('Regeln · Standard','Rules · Default');
-  const melody = piece.activeVoiceIds.some(id => piece.voices[id].role === 'melody');
-  const absShift = Math.abs(cantusTranspositionSemitones);
-  const shiftTxt = cantusTranspositionSemitones !== 0
-    ? ` · ${melody ? (lang === 'en' ? 'Melody' : 'Melodie') : 'Cantus'} ${cantusTranspositionSemitones > 0 ? '+' : '−'}${absShift} ${t(absShift === 1 ? 'semitoneSingular' : 'semitonePlural')}`
-    : '';
 
   const exceptions = validation.styleExceptions ?? [];
   const summary = [
@@ -1537,6 +1771,7 @@ function refreshLocalizedResult(data) {
     }),
   ];
   if (exceptions.length) summary.push(`${exceptions.length} ${t(exceptions.length === 1 ? 'extraHarmonySingular' : 'extraHarmonyPlural')}`);
+  if (data.extraDissonanceCheck) summary.push(uiText('inkl. zusätzlicher Dissonanzprüfung','includes an additional dissonance check'));
   const checked = data.imported || data.revision>0;
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
@@ -1544,39 +1779,13 @@ function refreshLocalizedResult(data) {
   if (blank) document.getElementById('statusBanner').hidden = true;
   else setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length ? 'warn' : 'success');
 
-  document.getElementById('resultKey').textContent = `${formatKeyLabel(piece.keyCtx, lang)}${shiftTxt}`;
-
   updateRecomposeControl(data);
   document.getElementById('lockedRepairBtn').hidden = !data.locks?.length;
-  const muteBar = document.getElementById('voiceMuteBar');
-  const heading = document.createElement('span');
-  heading.textContent = uiText('Wiedergabe','Playback');
-  muteBar.replaceChildren(heading);
-  for (const vId of piece.activeVoiceIds) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'btn-sm voice-chip';
-    const name = voiceName(vId,lang);
-    const refresh = () => {
-      const muted = mutedVoices.has(vId);
-      chip.classList.toggle('muted',muted);
-      chip.textContent = name + (muted ? uiText(' · stumm',' · muted') : uiText(' · an',' · on'));
-      chip.title = name + (muted ? uiText(' einschalten',' · Unmute') : uiText(' stummschalten',' · Mute'));
-      chip.setAttribute('aria-label',name+' · '+heading.textContent);
-      chip.setAttribute('aria-pressed',String(!muted));
-    };
-    refresh();
-    chip.addEventListener('click', () => {
-      if (mutedVoices.has(vId)) mutedVoices.delete(vId);
-      else mutedVoices.add(vId);
-      if (player.lastPiece === piece) player.setVoiceMuted(vId,mutedVoices.has(vId));
-      refresh();
-    });
-    muteBar.appendChild(chip);
-  }
+  renderMixer(piece);
 
   renderAssignments(data,next=>resultEditor.commitResult(next));
   renderReview(data,issue=>selectIssue(issue),next=>resultEditor.commitResult(next),playReview);
+  if (comparison) renderComparison(comparison,audition,decideComparison);
   updateScore();
 
   document.getElementById('badgeRed').textContent = `${validation.redCount} ${t(validation.redCount === 1 ? 'redSingular' : 'redPlural')}`;
@@ -1591,7 +1800,69 @@ function refreshLocalizedResult(data) {
   renderViolationTable(piece, validation);
 }
 
+// A remains the only editable and exportable score until the listener accepts B.
+function clearComparison() {
+  if (!comparison) return;
+  if (comparison.playing) { player.stop(); resetTransport(); }
+  comparison=null;
+  renderComparison(null);
+  document.getElementById('repairStatus').textContent='';
+}
+
+function comparisonPlaying(piece) {
+  if (!comparison || comparison.playing===piece) return;
+  comparison.playing=piece;
+  const [a,b]=comparison.buttons;
+  a.setAttribute('aria-pressed',String(piece===comparison.base.piece));
+  b.setAttribute('aria-pressed',String(piece===comparison.next.piece));
+}
+
+function stageComparison(next,kind,motif) {
+  const base=lastResult;
+  comparison={base,next,kind,motif,revision:base.revision,settings:JSON.stringify(ruleMenu.current()),
+    window:comparisonWindow(base.piece,next.piece,motif)};
+  renderComparison(comparison,audition,decideComparison);
+}
+
+function currentComparison(state) {
+  return comparison===state && !isSolving && !activeSearch && state.base===lastResult &&
+    state.revision===lastResult.revision && state.settings===JSON.stringify(ruleMenu.current());
+}
+
+function audition(state,piece) {
+  if (!currentComparison(state)) return;
+  const a=state.base.piece;
+  const {start,end}=timeBounds(piece);
+  const from=state.full ? start : Math.max(start,scoreStep(state.window.from,a,piece));
+  const until=state.full ? end : Math.min(end,scoreStep(state.window.until,a,piece));
+  if (until<=from) return;
+  playReview(from,until,piece);
+  comparisonPlaying(piece);
+}
+
+function decideComparison(state,useB) {
+  if (!currentComparison(state)) return;
+  player.stop();
+  resetTransport();
+  if (useB) {
+    // commitResult rechecks all locks, keeps one undo step and clears the preview.
+    resultEditor.commitResult(state.next);
+  } else clearComparison();
+  document.getElementById('scoreContainer').focus({preventScroll:true});
+}
+
+function presentSolve(result) {
+  const bpm=Number(document.getElementById('bpmSlider').value);
+  const base=checkedResult(result.piece,result,bpm);
+  const foundDissonance = v=>v.violations.some(x=>x.code.startsWith('Y61_'));
+  base.extraDissonanceCheck=foundDissonance(base.reference) && !foundDissonance(result.reference ?? result.validation);
+  presentResult(base);
+  const alt=result.alternative;
+  if (alt) stageComparison(checkedResult(alt.piece,{...alt,revision:base.revision},bpm),'solve',result.motif);
+}
+
 function presentResult(data) {
+  clearComparison();
   finishSolvingUI();
   player.stop();
   resultEditor?.clearHistory();
@@ -1600,6 +1871,8 @@ function presentResult(data) {
   showReference = false;
   focusedIssue = null;
   mutedVoices.clear();
+  soloVoices.clear();
+  setMixerOpen(false);
 
   resetTransport();
 
@@ -1662,6 +1935,16 @@ function renderViolationTable(piece, validation) {
         jump.textContent = issuePosition(piece, v, lang);
         jump.addEventListener('click', () => selectIssue(v, false));
         location.append(jump);
+        const [from,until]=issueWindow(piece,validation,v);
+        if (until>from) {
+          const listen=action('▶ '+uiText('Hören','Listen'),()=>{
+            if (focusedIssue!==v) selectIssue(v,false);
+            playReview(from,until);
+          });
+          listen.className='rule-listen';
+          listen.setAttribute('aria-label',uiText('Anhören bei ','Listen at ')+jump.textContent+' · '+voicesCell.textContent);
+          location.append(listen);
+        }
       } else {
         location.textContent = issuePosition(piece, v, lang);
       }

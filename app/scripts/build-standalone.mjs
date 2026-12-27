@@ -58,6 +58,7 @@ const ALL_MODULES = [
   'src/ui/scoreRenderer.js',
   'src/ui/resultEditor.js',
   'src/ui/scoreControls.js',
+  'src/ui/paneLayout.js',
   'src/ui/ruleMenu.js',
   'src/validator/ruleProfile.js',
   'src/ui/main.js',

@@ -1,0 +1,2551 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Kontrapunkt · Zwei Layout-Vorschläge</title>
+  <style>
+    :root {
+      color-scheme: light;
+      /* Counterpoint warm archival palette */
+      --page: #faf9f5;
+      --paper: #ffffff;
+      --console: #f1f4ee;
+      --console-foot: #e6ede7;
+      --subtle: #f2f4ef;
+      --ink: #1e2923;
+      --muted: #4f5e56;
+      --border: #d2d8d0;
+      --border-strong: #b2beb4;
+      --accent: #28614c;
+      --accent-dark: #174636;
+      --accent-light: #e3efe8;
+      --accent-border: #96b7a6;
+      --red: #922f29;
+      --red-bg: #f8e6e2;
+      --yellow: #795507;
+      --yellow-bg: #f8efd5;
+      --green: #265d41;
+      --green-bg: #e2efe5;
+      --strict: #2c5577;
+      --strict-bg: #e7f0f8;
+      /* Showcase outer chrome */
+      --chrome-bg: #18231e;
+      --chrome-surface: #23332c;
+      --chrome-border: #33483f;
+      --chrome-ink: #eef3ef;
+      --chrome-muted: #a9bbb1;
+      --serif: Georgia, 'Times New Roman', serif;
+      --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scrollbar-color: #9ba79e var(--page); }
+    body {
+      margin: 0;
+      background: #e6eae4;
+      color: var(--ink);
+      font: 0.9rem/1.48 var(--sans);
+    }
+    ::selection { background: #cbe4d7; color: var(--ink); }
+    button, select, input, textarea { font: inherit; color: inherit; }
+    input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button { cursor: pointer; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    h1, h2, h3, p { margin: 0; }
+
+    /* ================================================================
+       PROTOTYPE SHOWCASE BAR (clearly separate from the app itself)
+       ================================================================ */
+    .showcase-bar {
+      position: sticky;
+      top: 0;
+      z-index: 200;
+      background: var(--chrome-bg);
+      color: var(--chrome-ink);
+      border-bottom: 1px solid var(--chrome-border);
+      padding: 7px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+    }
+    .showcase-brand {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+    }
+    .showcase-brand strong {
+      font: 400 0.98rem/1.2 var(--serif);
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      white-space: nowrap;
+    }
+    .showcase-brand span {
+      font-size: 0.74rem;
+      color: var(--chrome-muted);
+      white-space: nowrap;
+    }
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--chrome-surface);
+      border: 1px solid var(--chrome-border);
+    }
+    .seg-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 30px;
+      padding: 3px 10px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--chrome-muted);
+      font-size: 0.78rem;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background 160ms ease-out, color 160ms ease-out;
+    }
+    .seg-btn:hover { color: #ffffff; background: rgba(255,255,255,0.06); }
+    .seg-btn[aria-pressed="true"] {
+      background: #e3efe8;
+      color: var(--accent-dark);
+    }
+    .seg-btn:focus-visible { outline-color: #9dd4b8; }
+    .seg-key {
+      font: italic 0.94rem/1 var(--serif);
+      opacity: 0.85;
+    }
+    .showcase-tools {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Architectural note strip explaining active layout */
+    .showcase-note {
+      background: #eef2ec;
+      border-bottom: 1px solid var(--border);
+      padding: 6px 16px;
+      font-size: 0.79rem;
+      line-height: 1.4;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 16px;
+    }
+    .showcase-note > div { min-width: 0; max-width: 100%; }
+    .showcase-note strong { color: var(--ink); font-weight: 650; }
+    .showcase-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.77rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-dark);
+    }
+    .showcase-metrics span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .dot-ok {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
+    }
+
+    /* Preview frame host (supports Desktop full, Laptop 1140, Mobil 390) */
+    .stage-host {
+      padding: 0;
+      min-height: calc(100vh - 96px);
+      transition: padding 180ms ease-out;
+    }
+    .stage-host[data-vp="desktop"] {
+      background: var(--page);
+    }
+    .stage-host[data-vp="laptop"],
+    .stage-host[data-vp="mobile"] {
+      padding: 20px 16px 40px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .app-frame {
+      width: 100%;
+      background: var(--page);
+      container-type: inline-size;
+      container-name: app;
+      min-height: calc(100vh - 96px);
+    }
+    .stage-host[data-vp="laptop"] .app-frame {
+      width: min(1140px, 100%);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      box-shadow: 0 12px 36px rgba(20, 38, 31, 0.12);
+      min-height: 760px;
+      overflow-x: clip;
+    }
+    .stage-host[data-vp="mobile"] .app-frame {
+      width: min(390px, 100%);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      box-shadow: 0 16px 44px rgba(20, 38, 31, 0.16);
+      min-height: 780px;
+      overflow-x: clip;
+    }
+
+    /* ================================================================
+       COUNTERPOINT APP UI (Shared Tokens & Components)
+       ================================================================ */
+    .app-wrap {
+      max-width: 1400px;
+      width: 100%;
+      min-width: 0;
+      margin: 0 auto;
+      padding: 12px clamp(14px, 2.2vw, 30px) 40px;
+    }
+    .app-grid { min-width: 0; width: 100%; }
+    .app-grid > * { min-width: 0; max-width: 100%; }
+
+    /* App Header */
+    .page-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .page-header h1 {
+      font: 400 1.78rem/1.08 var(--serif);
+      letter-spacing: -0.03em;
+      color: var(--accent-dark);
+      margin-right: auto;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    h2 {
+      font: 400 1.28rem/1.15 var(--serif);
+      letter-spacing: -0.024em;
+      color: var(--ink);
+    }
+    h3 {
+      font: 400 1.12rem/1.18 var(--serif);
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    /* Shared Controls */
+    .field-label {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 0.76rem;
+      font-weight: 650;
+      color: var(--muted);
+    }
+    select, input[type="text"], textarea {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      min-height: 34px;
+      padding: 5px 8px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--ink);
+      font-size: 0.83rem;
+      transition: border-color 140ms ease-out;
+    }
+    select:hover:enabled, textarea:hover { border-color: var(--muted); }
+
+    .btn-sm, .btn-primary, .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 34px;
+      padding: 5px 11px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 0.8rem;
+      font-weight: 620;
+      white-space: nowrap;
+      transition: background 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+    }
+    .btn-sm:hover:not(:disabled) { background: var(--subtle); border-color: var(--border-strong); }
+    .btn-sm[aria-pressed="true"],
+    .btn-sm[aria-expanded="true"] {
+      background: var(--accent-light);
+      color: var(--accent-dark);
+      border-color: var(--accent-border);
+    }
+    .btn-ghost {
+      border-color: transparent;
+      background: transparent;
+      color: var(--muted);
+      padding-inline: 8px;
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--subtle);
+      color: var(--ink);
+    }
+    .btn-soft {
+      background: var(--accent-light);
+      border-color: var(--accent-border);
+      color: var(--accent-dark);
+    }
+    .btn-soft:hover:not(:disabled) { background: #cfe4d8; border-color: #7ea690; }
+    .btn-primary, .btn-play {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .btn-primary {
+      min-height: 40px;
+      padding-inline: 16px;
+      font-size: 0.85rem;
+      font-weight: 650;
+    }
+    .btn-primary:hover:not(:disabled),
+    .btn-play:hover:not(:disabled) {
+      background: var(--accent-dark);
+      border-color: var(--accent-dark);
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      font-size: 0.77rem;
+      letter-spacing: 0.03em;
+    }
+    .lang-opt { color: var(--muted); font-weight: 500; }
+    .lang-opt.active { color: var(--accent-dark); font-weight: 700; }
+    .lang-sep { opacity: 0.35; }
+
+    .icon-svg {
+      width: 15px;
+      height: 15px;
+      display: block;
+      flex: none;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* ================================================================
+       CANTUS SECTION (Unified Compact Notation Instrument)
+       ================================================================ */
+    .zone-cantus { min-width: 0; }
+    .cantus-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      margin-bottom: 8px;
+    }
+    .cantus-head-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      min-width: 0;
+      flex: 1 1 320px;
+    }
+    .preset-inline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 0 1 310px;
+    }
+    .preset-inline .field-label {
+      margin: 0;
+      white-space: nowrap;
+      flex: none;
+    }
+    .cantus-head-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .editor-sheet {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--paper);
+      overflow: hidden;
+      width: 100%;
+      max-width: 100%;
+    }
+    .editor-toolbar {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 3px;
+      padding: 5px 8px;
+      overflow-x: auto;
+      background: var(--console);
+      border-bottom: 1px solid var(--border);
+    }
+    .editor-tools {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .editor-tools + .editor-tools {
+      border-left: 1px solid var(--border);
+      padding-left: 6px;
+      margin-left: 2px;
+    }
+    .editor-tools.editor-history { margin-left: auto; }
+    .editor-tool {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 30px;
+      min-height: 30px;
+      padding: 3px;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--ink);
+      transition: background 120ms ease-out, border-color 120ms ease-out;
+    }
+    .editor-tool:hover:not(:disabled) { background: #e3e9e1; }
+    .editor-tool[aria-pressed="true"] {
+      background: var(--accent-light);
+      border-color: var(--accent-border);
+      color: var(--accent-dark);
+    }
+    .editor-tool svg { width: 17px; height: 17px; display: block; }
+    .meter-select {
+      width: auto;
+      min-height: 29px;
+      padding: 2px 6px;
+      font-weight: 700;
+      font-size: 0.79rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .notation-paper {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      background: var(--paper);
+    }
+    .notation-paper svg { display: block; }
+    #melodyStaff { cursor: pointer; }
+
+    .editor-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 14px;
+      padding: 5px 10px;
+      background: #fbfcf9;
+      border-top: 1px solid var(--border);
+      font-size: 0.78rem;
+    }
+    .editor-footer-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .editor-status {
+      font-weight: 650;
+      color: var(--accent-dark);
+      font-variant-numeric: tabular-nums;
+    }
+    .editor-hint {
+      color: var(--muted);
+      font-size: 0.75rem;
+    }
+
+    .editor-text {
+      margin-top: 10px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--console);
+    }
+    .editor-text textarea {
+      min-height: 68px;
+      resize: vertical;
+      font: 0.84rem/1.55 Consolas, 'Courier New', monospace;
+    }
+    .editor-text-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    /* ================================================================
+       ENSEMBLE & CONTROLS (Shared internal components)
+       ================================================================ */
+    .zone-ensemble {
+      min-width: 0;
+      background: var(--console);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .ensemble-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .ensemble-summary {
+      font-size: 0.76rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .voice-slot {
+      position: relative;
+      min-width: 0;
+    }
+    .voice-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+    }
+    .voice-name {
+      font-weight: 700;
+      font-size: 0.81rem;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .range-btn {
+      border: 1px solid transparent;
+      border-radius: 4px;
+      padding: 1px 5px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.74rem;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex: none;
+    }
+    .range-btn:hover { background: var(--subtle); border-color: var(--border); color: var(--ink); }
+    .range-btn.is-cf { color: var(--accent-dark); font-weight: 700; }
+    .voice-slot[data-fixed="true"] select {
+      background: var(--accent-light);
+      border-color: var(--accent-border);
+      color: var(--accent-dark);
+      font-weight: 600;
+    }
+
+    /* Voice range popover */
+    .range-popover {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 5px);
+      z-index: 60;
+      min-width: 210px;
+      padding: 9px 10px;
+      background: var(--paper);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(23, 42, 36, 0.14);
+      display: grid;
+      gap: 6px;
+      font-size: 0.76rem;
+    }
+    .range-pop-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .range-pop-row label { color: var(--muted); font-weight: 600; }
+    .range-pop-row select { width: 96px; min-height: 28px; padding: 2px 6px; font-size: 0.77rem; }
+
+    /* Tonality */
+    .tonic-control {
+      display: flex;
+      gap: 4px;
+      align-items: stretch;
+    }
+    .tonic-control select { flex: 1; min-width: 0; }
+    .icon-action-btn {
+      min-width: 34px;
+      padding: 0 7px;
+      flex: none;
+    }
+
+    /* Checkboxes */
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      font-size: 0.78rem;
+      line-height: 1.35;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .check-row input {
+      margin: 2px 0 0;
+      flex: none;
+      width: 14px;
+      height: 14px;
+    }
+
+    /* Progress & Solve status */
+    .solve-feedback {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .progress-track {
+      flex: 1;
+      height: 4px;
+      border-radius: 4px;
+      background: #dce3dd;
+      overflow: hidden;
+    }
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      background: var(--accent);
+      transition: width 120ms linear;
+    }
+    .status-text { font-weight: 550; }
+    .status-ok { color: var(--green); }
+    .status-warn { color: var(--yellow); }
+
+    /* ================================================================
+       LAYOUT A: "PARTITUR-PULT" (Full-Width Horizontal Band Flow)
+       ================================================================ */
+    [data-layout="a"] .app-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    [data-layout="a"] .rail-toggle-btn { display: none; }
+
+    [data-layout="a"] .ensemble-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+      background: #eaefe9;
+      border-radius: 9px 9px 0 0;
+    }
+    [data-layout="a"] .ensemble-top-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      min-width: 0;
+      flex: 1 1 280px;
+    }
+    [data-layout="a"] .ensemble-top-left select {
+      width: min(100%, 280px);
+    }
+
+    /* Horizontal voice channel strip (exact S -> [M] -> A -> T -> B order) */
+    [data-layout="a"] .voice-list {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+      gap: 9px;
+      padding: 10px 14px;
+      align-items: stretch;
+    }
+    [data-layout="a"] .voice-list[data-mezzo="on"] {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    [data-layout="a"] .voice-slot {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 5px;
+      padding: 7px 9px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--paper);
+    }
+    [data-layout="a"] .voice-slot[data-fixed="true"] {
+      border-color: var(--accent-border);
+      background: #f5faf7;
+    }
+    [data-layout="a"] .voice-slot[data-off="true"] {
+      justify-content: center;
+      align-items: center;
+      padding: 8px 12px;
+      border-style: dashed;
+      border-color: var(--border-strong);
+      background: rgba(255, 255, 255, 0.45);
+      min-width: 92px;
+      transition: background 140ms ease-out, border-color 140ms ease-out;
+    }
+    [data-layout="a"] .voice-slot[data-off="true"]:hover {
+      background: var(--accent-light);
+      border-color: var(--accent-border);
+    }
+    [data-layout="a"] .voice-slot[data-off="true"] .voice-meta,
+    [data-layout="a"] .voice-slot[data-off="true"] .voice-select {
+      display: none;
+    }
+    .mezzo-add-btn {
+      display: none;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.77rem;
+      font-weight: 650;
+      gap: 5px;
+      padding: 2px;
+    }
+    .voice-slot[data-off="true"] .mezzo-add-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .mezzo-add-btn small {
+      font-weight: 500;
+      font-size: 0.7rem;
+      opacity: 0.85;
+    }
+
+    /* Console bottom bar: Tonality | Musical Options | Effort + Generate */
+    [data-layout="a"] .ensemble-controls {
+      display: grid;
+      grid-template-columns: minmax(255px, 0.92fr) minmax(290px, 1.35fr) auto;
+      gap: 12px 18px;
+      align-items: center;
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.56);
+      border-radius: 0 0 9px 9px;
+    }
+    [data-layout="a"] .tonality-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.95fr);
+      gap: 8px;
+      align-items: end;
+    }
+    [data-layout="a"] .options-stack {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px 14px;
+      padding-left: 16px;
+      border-left: 1px solid var(--border);
+    }
+    [data-layout="a"] .options-stack .opt-wide {
+      grid-column: 1 / -1;
+    }
+    [data-layout="a"] .run-block {
+      display: grid;
+      grid-template-columns: 122px auto;
+      gap: 6px 10px;
+      align-items: end;
+      padding-left: 16px;
+      border-left: 1px solid var(--border);
+    }
+    [data-layout="a"] .run-block .watch-check {
+      grid-column: 1 / -1;
+      justify-content: flex-end;
+    }
+    [data-layout="a"] .effort-field {
+      display: flex;
+      flex-direction: column;
+    }
+    [data-layout="a"] .solve-strip {
+      display: none;
+    }
+    [data-layout="a"] .zone-ensemble[data-solving="true"] .solve-strip {
+      display: block;
+      padding: 6px 14px;
+      border-top: 1px solid var(--border);
+      background: #f5f8f4;
+      border-radius: 0 0 9px 9px;
+    }
+    [data-layout="a"] .zone-ensemble[data-solving="true"] .ensemble-controls {
+      border-radius: 0;
+    }
+
+    /* ================================================================
+       LAYOUT B: "STUDIO-WERKBANK" (Unified Music Column + Sticky Rail)
+       ================================================================ */
+    [data-layout="b"] .app-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 328px;
+      grid-template-rows: auto 1fr;
+      gap: 18px 24px;
+      align-items: start;
+    }
+    [data-layout="b"] .zone-cantus {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    [data-layout="b"] .zone-score {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    [data-layout="b"] .zone-ensemble {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      position: sticky;
+      top: 62px;
+      box-shadow: 0 1px 2px rgba(23, 42, 36, 0.04);
+    }
+    /* Collapsible Rail Mode in Layout B */
+    [data-layout="b"][data-rail-collapsed="true"] .app-grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto;
+    }
+    [data-layout="b"][data-rail-collapsed="true"] .zone-ensemble {
+      display: none;
+    }
+
+    [data-layout="b"] .ensemble-top {
+      padding: 11px 14px 10px;
+      border-bottom: 1px solid var(--border);
+      background: #eaefe9;
+      border-radius: 9px 9px 0 0;
+      display: grid;
+      gap: 8px;
+    }
+    [data-layout="b"] .ensemble-top-left {
+      display: grid;
+      gap: 8px;
+    }
+    [data-layout="b"] .ensemble-summary {
+      display: none;
+    }
+    [data-layout="b"] .voice-list {
+      display: grid;
+      gap: 6px;
+      padding: 10px 14px;
+    }
+    [data-layout="b"] .voice-slot {
+      display: grid;
+      grid-template-columns: 82px minmax(0, 1fr);
+      align-items: center;
+      gap: 6px;
+    }
+    [data-layout="b"] .voice-meta {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0;
+      line-height: 1.25;
+    }
+    [data-layout="b"] .range-btn {
+      margin-left: -5px;
+      font-size: 0.72rem;
+    }
+    [data-layout="b"] .voice-select {
+      min-height: 32px;
+      padding: 4px 7px;
+      font-size: 0.8rem;
+    }
+    [data-layout="b"] .voice-slot[data-off="true"] {
+      display: flex;
+      border: 1px dashed var(--border-strong);
+      border-radius: 6px;
+      padding: 3px 8px;
+      min-height: 30px;
+      background: rgba(255,255,255,0.4);
+      transition: background 140ms ease-out, border-color 140ms ease-out;
+    }
+    [data-layout="b"] .voice-slot[data-off="true"]:hover {
+      background: var(--accent-light);
+      border-color: var(--accent-border);
+    }
+    [data-layout="b"] .voice-slot[data-off="true"] .voice-meta,
+    [data-layout="b"] .voice-slot[data-off="true"] .voice-select {
+      display: none;
+    }
+    [data-layout="b"] .voice-slot[data-off="true"] .mezzo-add-btn {
+      flex-direction: row;
+      justify-content: space-between;
+      font-size: 0.78rem;
+    }
+
+    [data-layout="b"] .ensemble-controls {
+      display: grid;
+      gap: 0;
+    }
+    [data-layout="b"] .tonality-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+      gap: 8px;
+      padding: 10px 14px 8px;
+      border-top: 1px solid var(--border);
+    }
+    [data-layout="b"] .options-stack {
+      display: grid;
+      gap: 6px;
+      padding: 4px 14px 12px;
+    }
+    [data-layout="b"] .run-block {
+      display: grid;
+      gap: 9px;
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--console-foot);
+      border-radius: 0 0 9px 9px;
+    }
+    [data-layout="b"] .zone-ensemble[data-has-status="true"] .run-block {
+      border-radius: 0;
+    }
+    [data-layout="b"] .effort-field {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: 10px;
+    }
+    [data-layout="b"] .effort-field .field-label {
+      margin: 0;
+      white-space: nowrap;
+    }
+    [data-layout="b"] .run-block .btn-primary { width: 100%; }
+    [data-layout="b"] .solve-strip {
+      padding: 8px 14px;
+      border-top: 1px solid var(--border);
+      background: #f5f8f4;
+      border-radius: 0 0 9px 9px;
+    }
+
+    /* ================================================================
+       SCORE & RULE CHECK SECTION
+       ================================================================ */
+    .zone-score {
+      min-width: 0;
+      padding-top: 4px;
+    }
+    [data-layout="a"] .zone-score {
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+    }
+    [data-layout="b"] .zone-score {
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .score-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      margin-bottom: 8px;
+    }
+    .score-head-right {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .score-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      margin-bottom: 8px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .bpm-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding-left: 4px;
+    }
+    .bpm-wrap input[type="range"] { width: 78px; }
+    .bpm-val {
+      min-width: 54px;
+      font-size: 0.77rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .export-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .export-icon { color: var(--muted); display: inline-flex; }
+
+    /* Mixer Popover */
+    .mixer-wrap { position: relative; display: inline-flex; }
+    .mixer-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 90;
+      width: max-content;
+      max-width: min(420px, 92vw);
+      padding: 10px 12px 12px;
+      background: var(--paper);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      box-shadow: 0 10px 28px rgba(23, 42, 36, 0.16);
+    }
+    .mixer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.81rem;
+    }
+    .mixer-strips { display: flex; gap: 7px; overflow-x: auto; }
+    .mixer-strip {
+      flex: 1 0 74px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 6px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--console);
+    }
+    .mixer-strip-name { font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+    .mixer-ms { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; width: 100%; }
+    .mixer-toggle {
+      min-height: 24px;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--paper);
+      color: var(--muted);
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+    .mixer-toggle[data-kind="mute"][aria-pressed="true"] { background: var(--red-bg); border-color: var(--red); color: var(--red); }
+    .mixer-toggle[data-kind="solo"][aria-pressed="true"] { background: var(--yellow-bg); border-color: var(--yellow); color: var(--yellow); }
+    .mixer-fader { writing-mode: vertical-lr; direction: rtl; width: 22px; height: 78px; cursor: pointer; }
+    .mixer-vol { font-size: 0.7rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    .score-repair {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+      margin-bottom: 8px;
+      font-size: 0.77rem;
+      color: var(--muted);
+    }
+    .score-repair .btn-sm { min-height: 30px; padding: 3px 9px; font-size: 0.76rem; }
+
+    .score-paper {
+      width: 100%;
+      max-width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--paper);
+      overflow-x: auto;
+    }
+
+    .blank-callout {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: #f7faf7;
+      font-size: 0.81rem;
+      color: var(--muted);
+    }
+    .blank-callout strong { color: var(--accent-dark); }
+
+    /* Rule Check */
+    .rule-section { margin-top: 18px; }
+    .rule-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      margin-bottom: 10px;
+    }
+    .rule-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .severity-red { --sev-ink: var(--red); --sev-bg: var(--red-bg); }
+    .severity-yellow { --sev-ink: var(--yellow); --sev-bg: var(--yellow-bg); }
+    .severity-green { --sev-ink: var(--green); --sev-bg: var(--green-bg); }
+    .severity-strict { --sev-ink: var(--strict); --sev-bg: var(--strict-bg); }
+    .rule-pill {
+      padding: 4px 9px;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      color: var(--sev-ink);
+      background: var(--sev-bg);
+      font-size: 0.77rem;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      transition: opacity 130ms ease-out, border-color 130ms ease-out;
+    }
+    .rule-pill[aria-pressed="true"] { border-color: var(--sev-ink); }
+    .rule-pill[aria-pressed="false"] { opacity: 0.42; }
+
+    .rule-list {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--paper);
+    }
+    .rule-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    .rule-table th, .rule-table td {
+      padding: 8px 11px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    .rule-table th {
+      background: var(--console);
+      color: var(--muted);
+      font-size: 0.76rem;
+      font-weight: 650;
+    }
+    .rule-table tbody tr:last-child td { border-bottom: 0; }
+    .rule-table tbody tr:hover td { background: #f8faf7; }
+    .sev-tag {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.73rem;
+      font-weight: 650;
+      white-space: nowrap;
+      color: var(--sev-ink);
+      background: var(--sev-bg);
+    }
+    .rule-pos {
+      color: var(--accent-dark);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      font-weight: 600;
+    }
+    .rule-title { display: block; font-weight: 650; color: var(--ink); }
+    .rule-detail { display: block; color: var(--muted); font-size: 0.77rem; margin-top: 1px; }
+
+    /* ================================================================
+       RESPONSIVE BREAKPOINTS (Container Queries + Window Media Queries)
+       Both Layout A & Layout B cleanly fold into the beloved mobile flow
+       ================================================================ */
+    @container app (max-width: 1080px) {
+      [data-layout="a"] .ensemble-controls {
+        grid-template-columns: minmax(250px, 1fr) minmax(260px, 1.2fr);
+      }
+      [data-layout="a"] .run-block {
+        grid-column: 1 / -1;
+        grid-template-columns: 160px auto 1fr;
+        align-items: center;
+        padding-left: 0;
+        padding-top: 10px;
+        border-left: 0;
+        border-top: 1px solid var(--border);
+      }
+      [data-layout="a"] .run-block .watch-check {
+        grid-column: auto;
+        justify-content: flex-start;
+      }
+      [data-layout="a"] .effort-field {
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+      }
+      [data-layout="a"] .effort-field .field-label { margin: 0; }
+    }
+
+    @container app (max-width: 920px) {
+      /* Layout B gracefully collapses into the natural mobile 1-col stack: Cantus -> Ensemble -> Score */
+      [data-layout="b"] .app-grid {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto auto;
+        gap: 16px;
+      }
+      [data-layout="b"] .zone-cantus { grid-column: 1; grid-row: 1; }
+      [data-layout="b"] .zone-ensemble {
+        grid-column: 1;
+        grid-row: 2;
+        position: static;
+        display: block !important;
+      }
+      [data-layout="b"] .zone-score { grid-column: 1; grid-row: 3; }
+      [data-layout="b"] .rail-toggle-btn { display: none; }
+
+      /* Layout A voices fold neatly to 2-col grid on tablet */
+      [data-layout="a"] .voice-list,
+      [data-layout="a"] .voice-list[data-mezzo="on"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      [data-layout="a"] .voice-slot[data-off="true"] {
+        grid-column: 1 / -1;
+        min-height: 36px;
+      }
+      [data-layout="a"] .voice-slot[data-off="true"] .mezzo-add-btn {
+        flex-direction: row;
+        justify-content: space-between;
+      }
+      [data-layout="a"] .ensemble-controls {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+      }
+      [data-layout="a"] .options-stack {
+        padding-left: 0;
+        padding-top: 10px;
+        border-left: 0;
+        border-top: 1px solid var(--border);
+      }
+      [data-layout="a"] .run-block {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+      }
+      [data-layout="a"] .run-block .btn-primary { width: 100%; }
+    }
+
+    @container app (max-width: 560px) {
+      .app-wrap { padding: 12px 12px 32px; }
+      .page-header { margin-bottom: 12px; padding-bottom: 10px; gap: 6px; }
+      .page-header h1 { font-size: 1.48rem; }
+      .cantus-head { gap: 8px; }
+      .cantus-head-left { flex: 1 1 100%; gap: 6px; }
+      .preset-inline { flex: 1 1 100%; flex-wrap: wrap; gap: 4px 8px; }
+      .preset-inline select { flex: 1 1 180px; }
+      .cantus-head-actions { width: 100%; gap: 5px; }
+      .cantus-head-actions .btn-ghost { margin-left: auto; }
+      .editor-hint { display: none; }
+      .score-head-right .ensemble-inline-status { display: none; }
+      [data-layout="a"] .voice-list,
+      [data-layout="a"] .voice-list[data-mezzo="on"] {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 10px 12px;
+        gap: 7px;
+      }
+      [data-layout="a"] .voice-slot {
+        display: grid;
+        grid-template-columns: 82px minmax(0, 1fr);
+        align-items: center;
+        padding: 6px 8px;
+      }
+      [data-layout="a"] .voice-slot[data-off="true"] {
+        display: flex;
+        min-height: 32px;
+      }
+      [data-layout="a"] .voice-meta {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0;
+      }
+      [data-layout="a"] .range-btn { margin-left: -5px; }
+      [data-layout="a"] .options-stack {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      [data-layout="a"] .ensemble-top,
+      [data-layout="a"] .ensemble-controls { padding: 10px 12px; }
+      [data-layout="a"] .ensemble-summary { display: none; }
+      .rule-table th:nth-child(2),
+      .rule-table td:nth-child(2) { display: none; }
+    }
+
+    @media (max-width: 900px) {
+      .showcase-bar { padding: 7px 10px; gap: 6px; }
+      .showcase-brand span { display: none; }
+      .vp-switcher { display: none; }
+      .stage-host[data-vp="mobile"] { padding: 0; }
+      .stage-host[data-vp="mobile"] .app-frame { border: 0; border-radius: 0; box-shadow: none; width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Hidden SVG icon sprite -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="ic-hand" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34L2.4 16a2 2 0 0 1 2.83-2.82L7 15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-whole" viewBox="0 0 20 20"><ellipse cx="10" cy="11" rx="5.2" ry="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="10" cy="11" rx="2.1" ry="2.8" fill="none" stroke="currentColor" stroke-width="1.1" transform="rotate(-28 10 11)"/></symbol>
+      <symbol id="ic-half" viewBox="0 0 20 20"><ellipse cx="8.2" cy="14" rx="3.8" ry="2.5" fill="none" stroke="currentColor" stroke-width="1.7" transform="rotate(-22 8.2 14)"/><path d="M11.6 13.2V3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="ic-quarter" viewBox="0 0 20 20"><ellipse cx="8.2" cy="14" rx="3.9" ry="2.6" fill="currentColor" transform="rotate(-22 8.2 14)"/><path d="M11.6 13.4V3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="ic-eighth" viewBox="0 0 20 20"><ellipse cx="7.4" cy="14.2" rx="3.7" ry="2.5" fill="currentColor" transform="rotate(-22 7.4 14.2)"/><path d="M10.7 13.6V3.5c2.2 1.2 4 2.8 3.6 5.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-dot" viewBox="0 0 20 20"><circle cx="10" cy="10.5" r="2.2" fill="currentColor"/></symbol>
+      <symbol id="ic-rest" viewBox="0 0 20 20"><path d="M8.5 4.2l3.2 3.2-3 2.8 3.1 3c-1.8-.4-3.3.5-3 2.1.3 1.1 1.4 1.6 2.5 1.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-tie" viewBox="0 0 20 20"><path d="M4.2 12.2c2.8-3.8 8.8-3.8 11.6 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="ic-flat" viewBox="0 0 20 20"><path d="M7.5 3.5v12.5c3.5-1.1 5.6-3.1 5.4-5.1-.2-1.8-2.2-2.2-5.4-.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-nat" viewBox="0 0 20 20"><path d="M7.6 3.8v9.4m4.8-6.4v9.4M7.6 8.6l4.8-1.5M7.6 13l4.8-1.5" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/></symbol>
+      <symbol id="ic-sharp" viewBox="0 0 20 20"><path d="M8 3.8v12.4M12.2 3.2v12.4M5.4 8.2l9.2-1.8M5.4 13l9.2-1.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+      <symbol id="ic-down" viewBox="0 0 20 20"><path d="M10 4.5v11m-3.6-3.6L10 15.5l3.6-3.6" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-up" viewBox="0 0 20 20"><path d="M10 15.5v-11m-3.6 3.6L10 4.5l3.6 3.6" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-undo" viewBox="0 0 20 20"><path d="M6.2 8.2H12a4 4 0 1 1 0 8H9.5M6.2 8.2L9 5.4M6.2 8.2L9 11" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-redo" viewBox="0 0 20 20"><path d="M13.8 8.2H8a4 4 0 1 0 0 8h2.5M13.8 8.2L11 5.4M13.8 8.2L11 11" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-del" viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+      <symbol id="ic-play" viewBox="0 0 20 20"><path d="M6.5 4.8L15.2 10l-8.7 5.2V4.8Z" fill="currentColor"/></symbol>
+      <symbol id="ic-play-outline" viewBox="0 0 20 20"><path d="M6.5 4.8L15.2 10l-8.7 5.2V4.8Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-pause" viewBox="0 0 20 20"><path d="M7 5v10M13 5v10" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></symbol>
+      <symbol id="ic-mixer" viewBox="0 0 24 24"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="ic-dl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M15 4v16" stroke="currentColor" stroke-width="1.75"/></symbol>
+      <symbol id="ic-swap" viewBox="0 0 20 20"><path d="M4 7.5h12m-3-3 3 3-3 3M16 12.5H4m3-3-3 3 3 3" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+
+      <!-- Music Engraving Glyphs -->
+      <path id="clef-g" fill="#1e2923" fill-rule="evenodd" d="M22 56C6 55 1 41 8 29 13 21 24 13 21 5 15 8 15 16 17 26L25 61Q27 72 19 74C9 76 8 64 14 64C20 64 19 71 15 71Q25 76 23 62L22 56ZM19 36Q10 40 17 47C8 43 12 33 18 32L17 26C1 42 13 55 22 54ZM20 36L24 54C36 50 31 34 20 36ZM19 32C34 28 40 51 24 56L23 54 19 36 18 32ZM17 21C24 13 24 6 21 0Q11 7 16 25Z"/>
+      <g id="clef-f" fill="#1e2923">
+        <path d="M7 11a4.2 4.2 0 1 1 8.4 0c0 2.5-1.9 4.2-4.2 4.2a3.8 3.8 0 0 1-4-3.7C7 5.5 12.4 1 18.8 1c6.6 0 11.4 4.8 11.4 11.4 0 8.5-7 16.4-18.8 22.8l-.8-1.5C19.2 28.1 24.4 20.6 24.4 12.4c0-5-2.6-8.4-6.4-8.4-3.7 0-6.2 2.4-6.4 5.2.9-.7 2-.9 3.1-.5"/>
+        <circle cx="34.5" cy="7.5" r="2.2"/>
+        <circle cx="34.5" cy="17.5" r="2.2"/>
+      </g>
+    </defs>
+  </svg>
+
+  <!-- ================================================================
+       PROTOTYPE CONTROL HEADER
+       ================================================================ -->
+  <div class="showcase-bar" role="region" aria-label="Entwurfsauswahl">
+    <div class="showcase-brand">
+      <strong>Layout-Vorschläge</strong>
+      <span>Interaktive Vorschau</span>
+    </div>
+
+    <div class="seg-group" role="group" aria-label="Layout-Variante">
+      <button type="button" class="seg-btn" data-set-layout="a" aria-pressed="true">
+        <span class="seg-key">A</span> Partitur-Pult
+      </button>
+      <button type="button" class="seg-btn" data-set-layout="b" aria-pressed="false">
+        <span class="seg-key">B</span> Studio-Werkbank
+      </button>
+    </div>
+
+    <div class="showcase-tools">
+      <div class="seg-group vp-switcher" role="group" aria-label="Bildschirmbreite testen">
+        <button type="button" class="seg-btn" data-set-vp="desktop" aria-pressed="true">Desktop</button>
+        <button type="button" class="seg-btn" data-set-vp="laptop" aria-pressed="false">Laptop 1140</button>
+        <button type="button" class="seg-btn" data-set-vp="mobile" aria-pressed="false">Mobil 390</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Partitur-Zustand">
+        <button type="button" class="seg-btn" data-set-state="solved" aria-pressed="true">Mit Partitur</button>
+        <button type="button" class="seg-btn" data-set-state="blank" aria-pressed="false">Startzustand</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="showcase-note" id="showcaseNote">
+    <div id="showcaseSummary"></div>
+    <div class="showcase-metrics" id="showcaseMetrics"></div>
+  </div>
+
+  <!-- ================================================================
+       APP STAGE
+       ================================================================ -->
+  <div class="stage-host" id="stageHost" data-vp="desktop">
+    <div class="app-frame" id="appFrame" data-layout="a" data-rail-collapsed="false">
+      <main class="app-wrap">
+
+        <!-- App Header -->
+        <header class="page-header">
+          <h1 id="appTitle">Counterpoint</h1>
+          <div class="header-actions">
+            <button type="button" class="btn-sm rail-toggle-btn" id="railToggleBtn" aria-pressed="false">
+              <svg class="icon-svg"><use href="#ic-panel"/></svg>
+              <span id="railToggleLabel">Hide panel</span>
+            </button>
+            <button type="button" class="btn-sm" id="ruleMenuBtn">Rules</button>
+            <button type="button" class="btn-sm lang-toggle" id="langToggleBtn" aria-label="Switch language">
+              <span class="lang-opt active" data-lang="en">EN</span><span class="lang-sep">/</span><span class="lang-opt" data-lang="de">DE</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Unified 3-Zone Grid: Cantus · Ensemble · Score -->
+        <div class="app-grid">
+
+          <!-- 1. CANTUS -->
+          <section class="zone-cantus" aria-labelledby="melodyTitle">
+            <div class="cantus-head">
+              <div class="cantus-head-left">
+                <h2 id="melodyTitle">Cantus</h2>
+                <div class="preset-inline">
+                  <label class="field-label" id="presetLabel" for="cfPresetSelect">Melody preset</label>
+                  <select id="cfPresetSelect">
+                    <option value="florid">Florid Study in C</option>
+                    <option value="classic">Classic – C Major (11 bars)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="cantus-head-actions">
+                <button type="button" class="btn-sm" id="loadFileBtn">Load file</button>
+                <button type="button" class="btn-sm" id="textToggleBtn" aria-expanded="false" aria-controls="melodyTextPanel">Text notation</button>
+                <button type="button" class="btn-ghost" id="clearMelodyBtn">Clear</button>
+              </div>
+            </div>
+
+            <div class="editor-sheet">
+              <div class="editor-toolbar" role="group" aria-label="Notation tools">
+                <div class="editor-tools">
+                  <button type="button" class="editor-tool" data-toggle-tool="select" aria-pressed="false" title="Selection mode (N)"><svg><use href="#ic-hand"/></svg></button>
+                </div>
+                <div class="editor-tools">
+                  <select id="meterSelect" class="meter-select" aria-label="Time signature">
+                    <option value="4/4">4/4</option>
+                    <option value="3/4">3/4</option>
+                  </select>
+                </div>
+                <div class="editor-tools" data-radio="dur">
+                  <button type="button" class="editor-tool" aria-pressed="false" title="Whole (7)"><svg><use href="#ic-whole"/></svg></button>
+                  <button type="button" class="editor-tool" aria-pressed="false" title="Half (6)"><svg><use href="#ic-half"/></svg></button>
+                  <button type="button" class="editor-tool" aria-pressed="true" title="Quarter (5)"><svg><use href="#ic-quarter"/></svg></button>
+                  <button type="button" class="editor-tool" aria-pressed="false" title="Eighth (4)"><svg><use href="#ic-eighth"/></svg></button>
+                </div>
+                <div class="editor-tools">
+                  <button type="button" class="editor-tool" data-toggle-tool="dot" aria-pressed="false" title="Dot (.)"><svg><use href="#ic-dot"/></svg></button>
+                  <button type="button" class="editor-tool" title="Rest (0)"><svg><use href="#ic-rest"/></svg></button>
+                  <button type="button" class="editor-tool" data-toggle-tool="tie" aria-pressed="false" title="Tie (T)"><svg><use href="#ic-tie"/></svg></button>
+                </div>
+                <div class="editor-tools" data-radio="acc">
+                  <button type="button" class="editor-tool" aria-pressed="false" title="Flat"><svg><use href="#ic-flat"/></svg></button>
+                  <button type="button" class="editor-tool" aria-pressed="true" title="Natural"><svg><use href="#ic-nat"/></svg></button>
+                  <button type="button" class="editor-tool" aria-pressed="false" title="Sharp"><svg><use href="#ic-sharp"/></svg></button>
+                </div>
+                <div class="editor-tools">
+                  <button type="button" class="editor-tool" title="Transpose down"><svg><use href="#ic-down"/></svg></button>
+                  <button type="button" class="editor-tool" title="Transpose up"><svg><use href="#ic-up"/></svg></button>
+                </div>
+                <div class="editor-tools editor-history">
+                  <button type="button" class="editor-tool" title="Undo"><svg><use href="#ic-undo"/></svg></button>
+                  <button type="button" class="editor-tool" disabled title="Redo"><svg><use href="#ic-redo"/></svg></button>
+                  <button type="button" class="editor-tool" title="Delete"><svg><use href="#ic-del"/></svg></button>
+                </div>
+              </div>
+
+              <div class="notation-paper" id="melodyStaff" aria-label="Cantus staff"></div>
+
+              <div class="editor-footer">
+                <div class="editor-footer-left">
+                  <button type="button" class="btn-sm btn-soft" id="melodyPlayBtn">
+                    <svg class="icon-svg"><use href="#ic-play-outline"/></svg>
+                    <span id="melodyPlayLabel">Play melody</span>
+                  </button>
+                  <output class="editor-status" id="melodySelection">Bar 1 · Beat 1 · C5</output>
+                </div>
+                <span class="editor-hint" id="editorHint">Click any bar to inspect · N selects</span>
+              </div>
+            </div>
+
+            <div class="editor-text" id="melodyTextPanel" hidden>
+              <label class="field-label" id="melodyTextLabel" for="melodyTextInput">Notes as text</label>
+              <textarea id="melodyTextInput" spellcheck="false">C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5:W | C5:W</textarea>
+              <div class="editor-text-actions">
+                <button type="button" class="btn-sm" id="applyTextBtn">Apply to score</button>
+                <span style="font-size:0.77rem;color:var(--muted)" id="textHelpNote">5 bars · 4/4</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. ENSEMBLE & GENERATION CONSOLE (Separated Workbench Surface) -->
+          <aside class="zone-ensemble" id="ensembleZone" data-has-status="true" aria-labelledby="settingsTitle">
+            <div class="ensemble-top">
+              <div class="ensemble-top-left">
+                <div class="ensemble-header">
+                  <h2 id="settingsTitle">Ensemble</h2>
+                </div>
+                <select id="ensemblePresetSelect" aria-label="Ensemble preset">
+                  <option value="4v_s">4 Voices · Cantus in Soprano</option>
+                  <option value="4v_b">4 Voices · Cantus in Bass</option>
+                  <option value="5v">5 Voices · Grand Mélange (SSATB)</option>
+                  <option value="3v">3 Voices · Cantus in Bass</option>
+                </select>
+              </div>
+              <span class="ensemble-summary" id="ensembleSummary">4 active voices · C Major</span>
+            </div>
+
+            <div class="voice-list" id="voiceList" data-mezzo="off"></div>
+
+            <div class="ensemble-controls">
+              <div class="tonality-grid">
+                <div>
+                  <label class="field-label" id="modeLabel" for="modeSelect">Mode</label>
+                  <select id="modeSelect">
+                    <option value="major">Major (Ionian)</option>
+                    <option value="dorian">Dorian</option>
+                    <option value="phrygian">Phrygian</option>
+                    <option value="melodic_minor">Melodic Minor</option>
+                    <option value="mixolydian">Mixolydian</option>
+                    <option value="aeolian">Aeolian</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label" id="tonicLabel" for="tonicSelect">Tonic</label>
+                  <div class="tonic-control">
+                    <select id="tonicSelect">
+                      <option value="C">C</option>
+                      <option value="D">D</option>
+                      <option value="E">E</option>
+                      <option value="F">F</option>
+                      <option value="G">G</option>
+                      <option value="A">A</option>
+                    </select>
+                    <button type="button" class="btn-sm icon-action-btn" id="tonicSwapBtn" title="Transpose melody to selected tonic">
+                      <svg class="icon-svg"><use href="#ic-swap"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="options-stack">
+                <label class="check-row">
+                  <input type="checkbox" id="optAdapt" checked>
+                  <span id="optAdaptLabel">Adapt cantus to voice range</span>
+                </label>
+                <label class="check-row">
+                  <input type="checkbox" id="optBeat3">
+                  <span id="optBeat3Label">Chord changes on beat 3</span>
+                </label>
+                <label class="check-row opt-wide">
+                  <input type="checkbox" id="optFicta" checked>
+                  <span id="optFictaLabel">Musica Ficta (leading tones &amp; Picardy third)</span>
+                </label>
+              </div>
+
+              <div class="run-block">
+                <div class="effort-field">
+                  <label class="field-label" id="effortLabel" for="effortSelect">Effort</label>
+                  <select id="effortSelect">
+                    <option value="fast">Fast</option>
+                    <option value="standard">Standard</option>
+                    <option value="thorough">Thorough</option>
+                    <option value="deep" selected>Thorough+</option>
+                  </select>
+                </div>
+                <button type="button" class="btn-primary" id="solveBtn">Generate counterpoint</button>
+                <label class="check-row watch-check">
+                  <input type="checkbox" id="optWatch" checked>
+                  <span id="optWatchLabel">Watch search on score</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="solve-strip" id="solveStrip">
+              <div class="solve-feedback">
+                <div class="progress-track" id="progressTrack" hidden>
+                  <div class="progress-fill" id="progressFill"></div>
+                </div>
+                <span class="status-text status-warn" id="statusText">Rules · Default · 0 prohibited · 1 exception · 2 style notes · 1.18 s</span>
+              </div>
+            </div>
+          </aside>
+
+          <!-- 3. SCORE & RULE CHECK -->
+          <section class="zone-score" id="resultSection" aria-labelledby="resultTitle">
+            <div class="score-head">
+              <h2 id="resultTitle">Score</h2>
+              <div class="score-head-right">
+                <button type="button" class="btn-sm" id="referenceBtn">Rules · Default</button>
+              </div>
+            </div>
+
+            <div class="score-toolbar">
+              <div class="btn-group">
+                <button type="button" class="btn-sm" id="editScoreBtn" aria-pressed="false">Edit</button>
+                <button type="button" class="btn-sm btn-play" id="playScoreBtn">
+                  <svg class="icon-svg"><use href="#ic-play"/></svg>
+                  <span id="playScoreLabel">Play</span>
+                </button>
+                <button type="button" class="btn-sm" id="pauseBtn" disabled>
+                  <svg class="icon-svg"><use href="#ic-pause"/></svg>
+                  <span id="pauseLabel">Pause</span>
+                </button>
+                <button type="button" class="btn-sm" id="stopBtn" disabled>Stop</button>
+
+                <div class="mixer-wrap">
+                  <button type="button" class="btn-sm" id="mixerBtn" aria-expanded="false" aria-controls="mixerPopover">
+                    <svg class="icon-svg"><use href="#ic-mixer"/></svg>
+                    <span id="mixerLabel">Mixer</span>
+                  </button>
+                  <div class="mixer-popover" id="mixerPopover" hidden>
+                    <div class="mixer-head">
+                      <strong id="mixerTitle">Voice Mixer</strong>
+                      <button type="button" class="btn-sm" id="mixerReset" style="min-height:26px;padding:2px 8px;font-size:0.74rem">Reset</button>
+                    </div>
+                    <div class="mixer-strips" id="mixerStrips"></div>
+                  </div>
+                </div>
+
+                <div class="bpm-wrap">
+                  <input type="range" id="bpmSlider" min="56" max="152" value="96" aria-label="Tempo">
+                  <span class="bpm-val" id="bpmVal">96 BPM</span>
+                </div>
+              </div>
+
+              <div class="export-group" aria-label="Download score">
+                <span class="export-icon" aria-hidden="true"><svg class="icon-svg"><use href="#ic-dl"/></svg></span>
+                <button type="button" class="btn-sm" id="dlSatbBtn">MusicXML · Voices</button>
+                <button type="button" class="btn-sm" id="dlPianoBtn">MusicXML · Piano</button>
+                <button type="button" class="btn-sm" id="dlMidiBtn">MIDI</button>
+              </div>
+            </div>
+
+            <div class="score-repair" id="scoreRepairBar">
+              <button type="button" class="btn-sm" disabled id="lockSelBtn">Lock selection</button>
+              <button type="button" class="btn-sm btn-play" disabled id="recomposeBtn">Recompose with locks</button>
+              <span id="repairHint">Select and lock notes to keep them fixed during recomposition.</span>
+            </div>
+
+            <div class="score-paper" id="scorePaper">
+              <div class="blank-callout" id="blankCallout" hidden>
+                <span id="blankMsg"><strong>Ready to compose.</strong> Choose your voices and press <em>Generate counterpoint</em>, or click Edit to write directly into the staves.</span>
+                <button type="button" class="btn-sm btn-soft" id="quickSolveBtn">Generate now</button>
+              </div>
+              <div id="scoreSvgHost"></div>
+            </div>
+
+            <div class="rule-section" id="ruleSection">
+              <div class="rule-head">
+                <h3 id="ruleHeading">Rule check</h3>
+                <div class="rule-pills" id="rulePills" role="group" aria-label="Filter rule diagnostics">
+                  <button type="button" class="rule-pill severity-red" data-sev="red" aria-pressed="true"></button>
+                  <button type="button" class="rule-pill severity-yellow" data-sev="yellow" aria-pressed="true"></button>
+                  <button type="button" class="rule-pill severity-green" data-sev="green" aria-pressed="true"></button>
+                  <button type="button" class="rule-pill severity-strict" data-sev="strict" aria-pressed="true"></button>
+                </div>
+              </div>
+              <div class="rule-list">
+                <table class="rule-table">
+                  <thead>
+                    <tr>
+                      <th id="thSev">Level</th>
+                      <th id="thVoices">Voices</th>
+                      <th id="thPos">Position</th>
+                      <th id="thDiag">Rule &amp; Diagnosis</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ruleBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      layout: 'a',
+      vp: 'desktop',
+      scoreState: 'solved',
+      lang: 'en',
+      preset: 'florid',
+      selectedBar: 1,
+      railCollapsed: false,
+      mezzoOn: false,
+      openRangeKey: null,
+      playingMelody: false,
+      playingScore: false,
+      filters: { red: true, yellow: true, green: true, strict: true },
+      voices: [
+        { key: 'S', range: 'C4–A5', low: 'C4', high: 'A5', role: 'cantus', fixed: true },
+        { key: 'M', range: 'A3–F5', low: 'A3', high: 'F5', role: 'off', fixed: false },
+        { key: 'A', range: 'F3–D5', low: 'F3', high: 'D5', role: 'sp2', fixed: false },
+        { key: 'T', range: 'C3–A4', low: 'C3', high: 'A4', role: 'sp3', fixed: false },
+        { key: 'B', range: 'F2–D4', low: 'F2', high: 'D4', role: 'sp1', fixed: false },
+      ]
+    };
+
+    const COPY = {
+      en: {
+        title: 'Counterpoint', rules: 'Rules', hidePanel: 'Hide panel', showPanel: 'Show ensemble',
+        cantus: 'Cantus', preset: 'Melody preset', loadFile: 'Load file', textNot: 'Text notation', clear: 'Clear',
+        playMel: 'Play melody', stopMel: 'Stop melody', hint: 'Click any bar to inspect · N selects',
+        textLabel: 'Notes as text', applyText: 'Apply to score',
+        ensemble: 'Ensemble', mode: 'Mode', tonic: 'Tonic', effort: 'Effort',
+        optAdapt: 'Adapt cantus to voice range', optBeat3: 'Chord changes on beat 3',
+        optFicta: 'Musica Ficta (leading tones & Picardy third)', optWatch: 'Watch search on score',
+        gen: 'Generate counterpoint', solving: 'Searching counterpoint…',
+        score: 'Score', refBtn: 'Rules · Default', edit: 'Edit', play: 'Play', pause: 'Pause', stop: 'Stop',
+        mixer: 'Mixer', mixerTitle: 'Voice Mixer', reset: 'Reset',
+        dlSatb: 'MusicXML · Voices', dlPiano: 'MusicXML · Piano', dlMidi: 'MIDI',
+        lockSel: 'Lock selection', recompose: 'Recompose with locks',
+        repairHint: 'Select and lock notes to keep them fixed during recomposition.',
+        blankMsg: '<strong>Ready to compose.</strong> Choose your voices and press <em>Generate counterpoint</em>, or click Edit to write directly into the staves.',
+        quickSolve: 'Generate now',
+        ruleHeading: 'Rule check', thSev: 'Level', thVoices: 'Voices', thPos: 'Position', thDiag: 'Rule & Diagnosis',
+        addMezzo: '+ Mezzo', mezzoOff: 'Mezzo-Soprano', offTag: 'Off',
+        activeVoices: (n) => `${n} active voices`,
+        barReadout: (b, note) => `Bar ${b} · Beat 1 · ${note}`,
+        statusSolved: 'Rules · Default · 0 prohibited · 1 exception · 2 style notes · 1.18 s',
+        voices: { S: 'Soprano', M: 'Mezzo-Soprano', A: 'Alto', T: 'Tenor', B: 'Bass' },
+        roles: {
+          cantus: 'Cantus (Fixed)', sp1: 'Species 1 · Whole', sp2: 'Species 2 · Half',
+          sp3: 'Species 3 · Quarter', sp4: 'Species 4 · Suspensions', sp5: 'Species 5 · Florid', off: 'Off'
+        },
+        presets: { florid: 'Florid Study in C', classic: 'Classic – C Major (11 bars)' },
+        ensembles: {
+          '4v_s': '4 Voices · Cantus in Soprano',
+          '4v_b': '4 Voices · Cantus in Bass',
+          '5v': '5 Voices · Grand Mélange (SSATB)',
+          '3v': '3 Voices · Cantus in Bass'
+        },
+        modes: { major: 'Major (Ionian)', dorian: 'Dorian', phrygian: 'Phrygian', melodic_minor: 'Melodic Minor', mixolydian: 'Mixolydian', aeolian: 'Aeolian' },
+        efforts: { fast: 'Fast', standard: 'Standard', thorough: 'Thorough', deep: 'Thorough+' },
+        sevPills: { red: '0 Prohibited', yellow: '1 Exception', green: '2 Style notes', strict: '0 Strict style' },
+        sevTags: { yellow: 'Exception', green: 'Style note' },
+        issues: [
+          { sev: 'yellow', voices: 'Tenor', pos: 'Bar 3 · Beat 3', title: '§38 · Leap in quarter-note line', detail: 'Ascent of a fourth inside the measure followed by stepwise contrary return.' },
+          { sev: 'green', voices: 'Alto · Bass', pos: 'Bar 2 · Beat 1', title: '§19 · Similar motion to fifth', detail: 'Outer-inner pair approaches P5 in similar motion with upper step.' },
+          { sev: 'green', voices: 'Soprano · Tenor', pos: 'Bar 4 · Beat 4', title: '§44 · Cadential anticipation', detail: 'Leading-tone ornament resolves smoothly into final tonic C5.' }
+        ],
+        noIssues: 'No diagnostics match the active filter.'
+      },
+      de: {
+        title: 'Kontrapunkt', rules: 'Regeln', hidePanel: 'Leiste ausblenden', showPanel: 'Besetzung zeigen',
+        cantus: 'Cantus', preset: 'Melodievorlage', loadFile: 'Datei laden', textNot: 'Textnotation', clear: 'Leeren',
+        playMel: 'Melodie anhören', stopMel: 'Stoppen', hint: 'Takt anklicken zum Prüfen · N Auswahl',
+        textLabel: 'Noten als Text', applyText: 'In Partitur übernehmen',
+        ensemble: 'Besetzung', mode: 'Modus', tonic: 'Grundton', effort: 'Rechentiefe',
+        optAdapt: 'Cantus an Stimmumfang anpassen', optBeat3: 'Harmoniewechsel auf Zählzeit 3',
+        optFicta: 'Musica Ficta (Leittöne & Pikardische Terz)', optWatch: 'Suche in der Partitur verfolgen',
+        gen: 'Kontrapunkt berechnen', solving: 'Suche Kontrapunkt…',
+        score: 'Partitur', refBtn: 'Regeln · Standard', edit: 'Bearbeiten', play: 'Anhören', pause: 'Pause', stop: 'Stopp',
+        mixer: 'Mixer', mixerTitle: 'Stimmen-Mixer', reset: 'Zurücksetzen',
+        dlSatb: 'MusicXML · Stimmen', dlPiano: 'MusicXML · Klavier', dlMidi: 'MIDI',
+        lockSel: 'Auswahl fixieren', recompose: 'Mit Fixierungen neu setzen',
+        repairHint: 'Noten auswählen und fixieren, um sie beim Neusetzen festzuhalten.',
+        blankMsg: '<strong>Bereit zum Komponieren.</strong> Besetzung wählen und <em>Kontrapunkt berechnen</em> drücken — oder direkt in die Partitur schreiben.',
+        quickSolve: 'Jetzt berechnen',
+        ruleHeading: 'Regelprüfung', thSev: 'Stufe', thVoices: 'Stimmen', thPos: 'Position', thDiag: 'Regel & Befund',
+        addMezzo: '+ Mezzo', mezzoOff: 'Mezzosopran', offTag: 'Aus',
+        activeVoices: (n) => `${n} aktive Stimmen`,
+        barReadout: (b, note) => `Takt ${b} · Zählzeit 1 · ${note}`,
+        statusSolved: 'Regeln · Standard · 0 verboten · 1 Ausnahmefall · 2 Stilhinweise · 1,18 s',
+        voices: { S: 'Sopran', M: 'Mezzosopran', A: 'Alt', T: 'Tenor', B: 'Bass' },
+        roles: {
+          cantus: 'Vorgabemelodie', sp1: 'Spezies 1 · Ganze', sp2: 'Spezies 2 · Halbe',
+          sp3: 'Spezies 3 · Viertel', sp4: 'Spezies 4 · Vorhalte', sp5: 'Spezies 5 · Florid', off: 'Aus'
+        },
+        presets: { florid: 'Floride Studie in C', classic: 'Klassisch – C-Dur (11 Takte)' },
+        ensembles: {
+          '4v_s': '4 Stimmen · Cantus im Sopran',
+          '4v_b': '4 Stimmen · Cantus im Bass',
+          '5v': '5 Stimmen · Großer Satz (SSATB)',
+          '3v': '3 Stimmen · Cantus im Bass'
+        },
+        modes: { major: 'Dur (Ionisch)', dorian: 'Dorisch', phrygian: 'Phrygisch', melodic_minor: 'Melodisch Moll', mixolydian: 'Mixolydisch', aeolian: 'Äolisch' },
+        efforts: { fast: 'Schnell', standard: 'Standard', thorough: 'Gründlich', deep: 'Gründlich+' },
+        sevPills: { red: '0 Verboten', yellow: '1 Ausnahmefall', green: '2 Stilhinweise', strict: '0 Strenger Stil' },
+        sevTags: { yellow: 'Ausnahmefall', green: 'Stilhinweis' },
+        issues: [
+          { sev: 'yellow', voices: 'Tenor', pos: 'Takt 3 · Zählzeit 3', title: '§38 · Sprung in der Viertellinie', detail: 'Quartsprung im Takt mit anschließendem schrittweisem Gegenrichtungs-Ausgleich.' },
+          { sev: 'green', voices: 'Alt · Bass', pos: 'Takt 2 · Zählzeit 1', title: '§19 · Verdeckte Quinte', detail: 'Annäherung in gerader Bewegung mit Schritt in der Oberstimme.' },
+          { sev: 'green', voices: 'Sopran · Tenor', pos: 'Takt 4 · Zählzeit 4', title: '§44 · Kadenz-Antizipation', detail: 'Leitton-Verzierung löst sich schrittweise in die Schluss-Tonika C5 auf.' }
+        ],
+        noIssues: 'Keine Befunde für den aktiven Filter.'
+      }
+    };
+
+    const LAYOUT_NOTES = {
+      a: {
+        summary: '<strong>Variante A · Partitur-Pult:</strong> Überträgt die bewährte vertikale Logik der Mobilversion auf Desktop-Breite. Cantus und Partitur erhalten 100 % Breite; dazwischen liegt die Besetzung als kompakte, farblich abgesetzte horizontale Steuerkonsole (Stimmen wie Kanalzüge + Tonart/Optionen/Start in einer Zeile).',
+        metrics: ['Kein Leerraum unter Cantus', 'Button & Partitur sofort sichtbar', 'Volle Notenbreite für lange Takte']
+      },
+      b: {
+        summary: '<strong>Variante B · Studio-Werkbank:</strong> Trennt Musik (links) und Steuerung (rechts) klar in zwei Welten. Entscheidend: Die <em>Partitur</em> rückt direkt unter den Cantus in dieselbe linke Spalte — das riesige Loch verschwindet komplett. Die kompakte rechte Steuerleiste bleibt beim Scrollen fixiert (und lässt sich bei Bedarf einklappen).',
+        metrics: ['Null Leerraum (Partitur direkt unter Cantus)', 'Steuerleiste + Startbutton komplett oberhalb der Falz', 'Sticky beim Prüfen langer Partituren']
+      }
+    };
+
+    /* ================================================================
+       MUSICAL SVG ENGRAVING HELPERS (Crisp, Authentic Notation)
+       ================================================================ */
+    function noteHead(x, y, type, opts = {}) {
+      const color = opts.color || '#1e2923';
+      const stemDir = opts.stem || (y < 40 ? 'down' : 'up');
+      let out = '';
+      if (opts.ledger) {
+        opts.ledger.forEach(ly => {
+          out += `<line x1="${x - 8.5}" y1="${ly}" x2="${x + 8.5}" y2="${ly}" stroke="${color}" stroke-width="1"/>`;
+        });
+      }
+      if (type === 'W') {
+        out += `<ellipse cx="${x}" cy="${y}" rx="6.2" ry="4" fill="${color}"/>`;
+        out += `<ellipse cx="${x}" cy="${y}" rx="2.6" ry="3.2" fill="#ffffff" transform="rotate(-28 ${x} ${y})"/>`;
+      } else if (type === 'H' || type === 'H.') {
+        out += `<ellipse cx="${x}" cy="${y}" rx="5.3" ry="3.6" fill="${color}" transform="rotate(-22 ${x} ${y})"/>`;
+        out += `<ellipse cx="${x}" cy="${y}" rx="3.8" ry="1.7" fill="#ffffff" transform="rotate(-30 ${x} ${y})"/>`;
+        const sx = stemDir === 'up' ? x + 4.6 : x - 4.6;
+        const sy2 = stemDir === 'up' ? y - 27 : y + 27;
+        out += `<line x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}" stroke="${color}" stroke-width="1.25"/>`;
+      } else {
+        out += `<ellipse cx="${x}" cy="${y}" rx="5.2" ry="3.5" fill="${color}" transform="rotate(-22 ${x} ${y})"/>`;
+        const sx = stemDir === 'up' ? x + 4.5 : x - 4.5;
+        const sy2 = stemDir === 'up' ? y - 26 : y + 26;
+        out += `<line x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}" stroke="${color}" stroke-width="1.25"/>`;
+        if (type === 'E') {
+          if (stemDir === 'down') {
+            out += `<path d="M${sx} ${sy2} c3.5 -2.5 7 -6 5.8 -11.5" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round"/>`;
+          } else {
+            out += `<path d="M${sx} ${sy2} c3.5 2.5 7 6 5.8 11.5" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round"/>`;
+          }
+        }
+      }
+      if (type.endsWith('.')) {
+        out += `<circle cx="${x + 9.5}" cy="${y % 8 === 0 ? y - 3 : y}" r="1.7" fill="${color}"/>`;
+      }
+      if (opts.nct) {
+        out += `<text x="${x}" y="${opts.nctY || 11}" text-anchor="middle" fill="#4f5e56" font-size="9.5" font-family="system-ui,sans-serif">${opts.nct}</text>`;
+      }
+      return out;
+    }
+
+    // Treble staff lines at y = 24, 32, 40, 48, 56 (step = 4px)
+    // E4=56, F4=52, G4=48, A4=44, B4=40, C5=36, D5=32, E5=28, F5=24, G5=20, A5=16(ledger 16)
+    const FLORID_BARS = [
+      { label: 'C5', notes: [{ x: 0.16, y: 36, t: 'Q.' }, { x: 0.44, y: 32, t: 'E' }, { x: 0.68, y: 28, t: 'H', tieToNext: true }] },
+      { label: 'E5', notes: [{ x: 0.18, y: 28, t: 'Q' }, { x: 0.48, y: 32, t: 'H.' }] },
+      { label: 'F5', notes: [{ x: 0.22, y: 24, t: 'H' }, { x: 0.62, y: 16, t: 'H', ledger: [16] }] },
+      { label: 'D5', notes: [{ x: 0.28, y: 32, t: 'W' }] },
+      { label: 'C5', notes: [{ x: 0.28, y: 36, t: 'W' }] }
+    ];
+
+    const CLASSIC_BARS = [
+      { label: 'C5', notes: [{ x: 0.38, y: 36, t: 'W' }] },
+      { label: 'D5', notes: [{ x: 0.38, y: 32, t: 'W' }] },
+      { label: 'E5', notes: [{ x: 0.38, y: 28, t: 'W' }] },
+      { label: 'F5', notes: [{ x: 0.38, y: 24, t: 'W' }] },
+      { label: 'G5', notes: [{ x: 0.38, y: 20, t: 'W' }] },
+      { label: 'A5', notes: [{ x: 0.38, y: 16, t: 'W', ledger: [16] }] },
+      { label: 'G5', notes: [{ x: 0.38, y: 20, t: 'W' }] },
+      { label: 'F5', notes: [{ x: 0.38, y: 24, t: 'W' }] },
+      { label: 'E5', notes: [{ x: 0.38, y: 28, t: 'W' }] },
+      { label: 'D5', notes: [{ x: 0.38, y: 32, t: 'W' }] },
+      { label: 'C5', notes: [{ x: 0.38, y: 36, t: 'W' }] }
+    ];
+
+    function renderCantusStaff() {
+      const bars = state.preset === 'florid' ? FLORID_BARS : CLASSIC_BARS;
+      const headW = 78;
+      const barW = state.preset === 'florid' ? 202 : 104;
+      const addW = 112;
+      const totalW = headW + bars.length * barW + addW + 20;
+      const h = 88;
+      let svg = `<svg viewBox="0 0 ${totalW} ${h}" width="${totalW}" height="${h}" style="width:100%;min-width:${Math.min(totalW, 660)}px;height:auto">`;
+
+      // Highlight selected bar
+      const selIdx = Math.min(state.selectedBar, bars.length) - 1;
+      const selX = headW + selIdx * barW;
+      svg += `<rect x="${selX}" y="12" width="${barW}" height="64" fill="#e5f0e9" rx="2"/>`;
+
+      // Staff lines
+      const endX = headW + bars.length * barW + addW;
+      for (let i = 0; i < 5; i++) {
+        const y = 24 + i * 8;
+        svg += `<line x1="12" y1="${y}" x2="${endX}" y2="${y}" stroke="#727d77" stroke-width="0.9"/>`;
+      }
+      // Clef & 4/4
+      svg += `<use href="#clef-g" transform="translate(15 11) scale(0.84)"/>`;
+      svg += `<text x="53" y="39" font-family="Georgia,serif" font-weight="700" font-size="18" fill="#1e2923">4</text>`;
+      svg += `<text x="53" y="55" font-family="Georgia,serif" font-weight="700" font-size="18" fill="#1e2923">4</text>`;
+
+      // Bars & Notes
+      bars.forEach((bar, i) => {
+        const bx = headW + i * barW;
+        // Clickable bar hit target
+        svg += `<rect data-bar="${i + 1}" x="${bx}" y="8" width="${barW}" height="80" fill="transparent" style="cursor:pointer"/>`;
+        // Measure number
+        svg += `<text x="${bx + 10}" y="13" font-size="10.5" fill="#4f5e56" font-family="system-ui,sans-serif">${i + 1}</text>`;
+        // Beat ticks
+        for (let b = 0; b < 4; b++) {
+          const tx = bx + 16 + b * ((barW - 24) / 4);
+          svg += `<line x1="${tx}" y1="68" x2="${tx}" y2="${b === 0 ? 73 : 71}" stroke="#a3afa7" stroke-width="1"/>`;
+        }
+        // Notes
+        bar.notes.forEach(n => {
+          const nx = bx + n.x * barW;
+          svg += noteHead(nx, n.y, n.t, { ledger: n.ledger, stem: n.y <= 36 ? 'down' : 'up' });
+          if (n.tieToNext) {
+            const nx2 = bx + barW + bars[i + 1].notes[0].x * barW;
+            svg += `<path d="M${nx + 4} ${n.y - 6} Q${(nx + nx2) / 2} ${n.y - 16} ${nx2 - 4} ${n.y - 6}" fill="none" stroke="#1e2923" stroke-width="1.35"/>`;
+          }
+        });
+        // Barline
+        svg += `<line x1="${bx + barW}" y1="24" x2="${bx + barW}" y2="56" stroke="#4f5e56" stroke-width="1"/>`;
+      });
+
+      // Add-measure slot
+      const addX = headW + bars.length * barW;
+      svg += `<rect x="${addX + 3}" y="18" width="${addW - 6}" height="46" rx="4" fill="none" stroke="#9caf9f" stroke-dasharray="4 3"/>`;
+      svg += `<text x="${addX + 14}" y="14" font-size="14" font-weight="700" fill="#28614c">+</text>`;
+      svg += `<rect x="${addX + 20}" y="32" width="10" height="4.5" fill="#89968e"/>`;
+      svg += `<line x1="${endX}" y1="24" x2="${endX}" y2="56" stroke="#727d77" stroke-width="1"/>`;
+
+      svg += `</svg>`;
+      document.getElementById('melodyStaff').innerHTML = svg;
+
+      const t = COPY[state.lang];
+      const barObj = bars[selIdx];
+      document.getElementById('melodySelection').textContent = t.barReadout(selIdx + 1, barObj.label);
+    }
+
+    function renderScoreSvg() {
+      const t = COPY[state.lang];
+      const blank = state.scoreState === 'blank';
+      const activeList = state.voices.filter(v => v.role !== 'off');
+      const barsCount = state.preset === 'florid' ? 5 : 6;
+      const leftMargin = 84;
+      const clefW = 58;
+      const barW = state.preset === 'florid' ? 214 : 178;
+      const totalW = leftMargin + clefW + barsCount * barW + 20;
+      const staffSpacing = 70;
+      const topPad = 22;
+      const h = topPad + activeList.length * staffSpacing + (blank ? 16 : 30);
+
+      let svg = `<svg viewBox="0 0 ${totalW} ${h}" width="${totalW}" height="${h}" style="width:100%;min-width:640px;height:auto">`;
+
+      // Left system bracket line
+      const firstTop = topPad + 16;
+      const lastBottom = topPad + (activeList.length - 1) * staffSpacing + 48;
+      svg += `<line x1="${leftMargin}" y1="${firstTop}" x2="${leftMargin}" y2="${lastBottom}" stroke="#1e2923" stroke-width="2"/>`;
+
+      // Bar numbers across top
+      for (let b = 0; b < barsCount; b++) {
+        const bx = leftMargin + clefW + b * barW;
+        svg += `<text x="${bx + 12}" y="${topPad + 6}" font-size="10.5" fill="#4f5e56" font-family="system-ui,sans-serif">${b + 1}</text>`;
+      }
+
+      // Highlight bar 3 beat 3 yellow exception in Tenor when solved
+      const tenorIdx = activeList.findIndex(v => v.key === 'T');
+      if (!blank && tenorIdx >= 0 && state.filters.yellow) {
+        const exX = leftMargin + clefW + 2 * barW + barW * 0.48;
+        const exY = topPad + tenorIdx * staffSpacing + 8;
+        svg += `<rect x="${exX - 18}" y="${exY}" width="38" height="48" rx="4" fill="#f8efd5" stroke="#b98a18" stroke-width="0.7"/>`;
+        svg += `<g transform="translate(${exX + 1} ${exY - 3})"><rect x="-15" y="-9" width="30" height="13" rx="3" fill="#f8efd5" stroke="#795507" stroke-width="0.8"/><text x="0" y="0.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#795507" font-family="system-ui,sans-serif">§38</text></g>`;
+      }
+
+      // Render each voice staff
+      activeList.forEach((v, idx) => {
+        const y0 = topPad + idx * staffSpacing;
+        const vName = t.voices[v.key];
+        svg += `<text x="${leftMargin - 10}" y="${y0 + 34}" text-anchor="end" font-size="11.5" font-weight="600" fill="#1e2923" font-family="system-ui,sans-serif">${vName}</text>`;
+        if (v.role === 'cantus') {
+          svg += `<text x="${leftMargin - 10}" y="${y0 + 47}" text-anchor="end" font-size="10.5" font-style="italic" fill="#28614c" font-family="Georgia,serif">Cantus</text>`;
+        }
+
+        // 5 staff lines (y0+16 .. y0+48)
+        const endX = leftMargin + clefW + barsCount * barW;
+        for (let l = 0; l < 5; l++) {
+          const ly = y0 + 16 + l * 8;
+          svg += `<line x1="${leftMargin}" y1="${ly}" x2="${endX}" y2="${ly}" stroke="#76817a" stroke-width="0.85"/>`;
+        }
+
+        // Clef
+        if (v.key === 'B') {
+          svg += `<use href="#clef-f" transform="translate(${leftMargin + 8} ${y0 + 17}) scale(0.76)"/>`;
+        } else {
+          svg += `<use href="#clef-g" transform="translate(${leftMargin + 7} ${y0 + 3}) scale(0.8)"/>`;
+          if (v.key === 'T') {
+            svg += `<text x="${leftMargin + 22}" y="${y0 + 62}" font-size="9" font-weight="700" fill="#4f5e56" font-family="Georgia,serif">8</text>`;
+          }
+        }
+        // Meter 4/4
+        svg += `<text x="${leftMargin + 40}" y="${y0 + 31}" font-family="Georgia,serif" font-weight="700" font-size="16" fill="#1e2923">4</text>`;
+        svg += `<text x="${leftMargin + 40}" y="${y0 + 47}" font-family="Georgia,serif" font-weight="700" font-size="16" fill="#1e2923">4</text>`;
+
+        // Barlines & notes per bar
+        for (let b = 0; b < barsCount; b++) {
+          const bx = leftMargin + clefW + b * barW;
+          const xLine = bx + barW;
+          if (b === barsCount - 1) {
+            svg += `<line x1="${xLine - 4}" y1="${y0 + 16}" x2="${xLine - 4}" y2="${y0 + 48}" stroke="#1e2923" stroke-width="0.9"/>`;
+            svg += `<line x1="${xLine}" y1="${y0 + 16}" x2="${xLine}" y2="${y0 + 48}" stroke="#1e2923" stroke-width="2.6"/>`;
+          } else {
+            svg += `<line x1="${xLine}" y1="${y0 + 16}" x2="${xLine}" y2="${y0 + 48}" stroke="#5f6b64" stroke-width="0.95"/>`;
+          }
+
+          if (v.role === 'cantus') {
+            const src = state.preset === 'florid' ? FLORID_BARS[b] : CLASSIC_BARS[b];
+            src.notes.forEach(n => {
+              const nx = bx + n.x * barW;
+              const ny = y0 + (n.y - 8);
+              svg += noteHead(nx, ny, n.t, { ledger: n.ledger ? n.ledger.map(ly => y0 + ly - 8) : null, stem: n.y <= 36 ? 'down' : 'up' });
+              if (n.tieToNext && b + 1 < barsCount) {
+                const nx2 = bx + barW + FLORID_BARS[b + 1].notes[0].x * barW;
+                svg += `<path d="M${nx + 4} ${ny - 6} Q${(nx + nx2) / 2} ${ny - 15} ${nx2 - 4} ${ny - 6}" fill="none" stroke="#1e2923" stroke-width="1.3"/>`;
+              }
+            });
+          } else if (blank) {
+            // Whole rest in blank staves
+            svg += `<rect x="${bx + barW * 0.44}" y="${y0 + 24}" width="10" height="4.5" fill="#89968e"/>`;
+          } else if (v.key === 'M') {
+            // Mezzo (Species 4 suspensions / half notes)
+            const my = [36, 32, 28, 32, 36, 36][b];
+            svg += noteHead(bx + barW * 0.25, y0 + my, 'H', { stem: 'down' });
+            svg += noteHead(bx + barW * 0.68, y0 + my - 4, 'H', { stem: 'down' });
+          } else if (v.key === 'A') {
+            // Alto (Species 2 · Half notes)
+            const pairs = [[40, 36], [44, 40], [36, 32], [44, 48], [40, 40], [40, 40]];
+            const [y1, y2] = pairs[b];
+            if (b === barsCount - 1) {
+              svg += noteHead(bx + barW * 0.28, y0 + 40, 'W');
+            } else {
+              svg += noteHead(bx + barW * 0.2, y0 + y1, 'H', { stem: 'up' });
+              svg += noteHead(bx + barW * 0.62, y0 + y2, 'H', { stem: 'up', nct: b === 2 ? 'P' : '', nctY: y0 + 11 });
+            }
+          } else if (v.key === 'T') {
+            // Tenor (Species 3 · Quarters)
+            const barsQ = [
+              [44, 40, 36, 40],
+              [36, 40, 44, 48],
+              [44, 40, 28, 32],
+              [36, 40, 44, 40],
+              [44],
+              [44]
+            ];
+            const ys = barsQ[b];
+            if (b === barsCount - 1 || ys.length === 1) {
+              svg += noteHead(bx + barW * 0.28, y0 + 44, 'W');
+            } else {
+              ys.forEach((qy, qi) => {
+                const isExc = b === 2 && qi === 2 && state.filters.yellow;
+                const nct = (b === 0 && qi === 1) ? 'P' : (b === 1 && qi === 2) ? 'N' : '';
+                svg += noteHead(bx + (0.14 + qi * 0.22) * barW, y0 + qy, 'Q', {
+                  color: isExc ? '#ad7700' : '#1e2923',
+                  stem: qy < 34 ? 'down' : 'up',
+                  nct,
+                  nctY: y0 + 11
+                });
+              });
+            }
+          } else if (v.key === 'B') {
+            // Bass (Species 1 · Whole notes)
+            const by = [36, 20, 24, 20, 36, 36][b];
+            svg += noteHead(bx + barW * 0.28, y0 + by, 'W');
+          }
+        }
+      });
+
+      // Harmony Roman numerals beneath Bass when solved
+      if (!blank) {
+        const rom = ['I', 'V', 'IV', 'V', 'I', 'I'];
+        const ry = lastBottom + 24;
+        for (let b = 0; b < barsCount; b++) {
+          const bx = leftMargin + clefW + b * barW + barW * 0.34;
+          svg += `<text x="${bx}" y="${ry}" text-anchor="middle" font-size="13.5" font-family="Georgia,serif" fill="#1e2923">${rom[b]}</text>`;
+        }
+      }
+
+      svg += `</svg>`;
+      document.getElementById('scoreSvgHost').innerHTML = svg;
+    }
+
+    /* ================================================================
+       DYNAMIC UI RENDERING
+       ================================================================ */
+    function renderVoices() {
+      const t = COPY[state.lang];
+      const list = document.getElementById('voiceList');
+      list.dataset.mezzo = state.mezzoOn ? 'on' : 'off';
+
+      const roleOpts = (selected) => ['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'off']
+        .map(k => `<option value="${k}" ${selected === k ? 'selected' : ''}>${t.roles[k]}</option>`).join('');
+
+      list.innerHTML = state.voices.map(v => {
+        const isOff = v.role === 'off';
+        const isFixed = v.role === 'cantus';
+        const showPop = state.openRangeKey === v.key && !isOff;
+        return `
+          <div class="voice-slot" data-voice="${v.key}" data-fixed="${isFixed}" data-off="${isOff}">
+            <div class="voice-meta">
+              <span class="voice-name">${t.voices[v.key]}</span>
+              <button type="button" class="range-btn ${isFixed ? 'is-cf' : ''}" data-range-key="${v.key}" title="Voice range">${v.range}</button>
+            </div>
+            <select class="voice-select" data-voice-select="${v.key}" aria-label="${t.voices[v.key]}">
+              ${roleOpts(v.role)}
+            </select>
+            <button type="button" class="mezzo-add-btn" data-activate-voice="${v.key}">
+              <span>${state.layout === 'a' ? t.addMezzo : t.mezzoOff}</span>
+              <small>${state.layout === 'a' ? t.offTag : '+ ' + t.offTag}</small>
+            </button>
+            ${showPop ? `
+              <div class="range-popover" role="dialog" aria-label="Range">
+                <div class="range-pop-row">
+                  <label>Min</label>
+                  <select data-range-bound="low" data-v="${v.key}">
+                    ${['E2','F2','G2','C3','F3','A3','C4'].map(n => `<option ${v.low===n?'selected':''}>${n}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="range-pop-row">
+                  <label>Max</label>
+                  <select data-range-bound="high" data-v="${v.key}">
+                    ${['C4','D4','A4','D5','F5','G5','A5'].map(n => `<option ${v.high===n?'selected':''}>${n}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      const activeCount = state.voices.filter(v => v.role !== 'off').length;
+      const modeName = t.modes[document.getElementById('modeSelect').value];
+      const tonicName = document.getElementById('tonicSelect').value;
+      const summaryEl = document.getElementById('ensembleSummary');
+      if (state.scoreState === 'solved') {
+        summaryEl.innerHTML = `${t.activeVoices(activeCount)} · ${tonicName} ${modeName.split(' ')[0]} &nbsp;·&nbsp; <span class="status-warn" style="font-weight:600">${t.statusSolved.replace(/^Rules · Default · |^Regeln · Standard · /, '')}</span>`;
+      } else {
+        summaryEl.textContent = `${t.activeVoices(activeCount)} · ${tonicName} ${modeName.split(' ')[0]}`;
+      }
+      renderMixer();
+    }
+
+    function renderMixer() {
+      const t = COPY[state.lang];
+      const active = state.voices.filter(v => v.role !== 'off');
+      document.getElementById('mixerStrips').innerHTML = active.map(v => `
+        <div class="mixer-strip">
+          <span class="mixer-strip-name">${t.voices[v.key].replace('-Soprano','').replace('sopran','')}</span>
+          <div class="mixer-ms">
+            <button type="button" class="mixer-toggle" data-kind="mute" aria-pressed="false">M</button>
+            <button type="button" class="mixer-toggle" data-kind="solo" aria-pressed="false">S</button>
+          </div>
+          <input type="range" class="mixer-fader" min="0" max="100" value="82" aria-label="${t.voices[v.key]} volume">
+          <span class="mixer-vol">82%</span>
+        </div>
+      `).join('');
+    }
+
+    function renderRules() {
+      const t = COPY[state.lang];
+      const blank = state.scoreState === 'blank';
+      document.getElementById('ruleSection').hidden = blank;
+      document.getElementById('blankCallout').hidden = !blank;
+      document.getElementById('scoreRepairBar').hidden = blank;
+
+      ['red', 'yellow', 'green', 'strict'].forEach(sev => {
+        const btn = document.querySelector(`.rule-pill[data-sev="${sev}"]`);
+        btn.textContent = t.sevPills[sev];
+        btn.setAttribute('aria-pressed', String(state.filters[sev]));
+      });
+
+      const visible = t.issues.filter(it => state.filters[it.sev]);
+      const tbody = document.getElementById('ruleBody');
+      if (!visible.length) {
+        tbody.innerHTML = `<tr><td colspan="4" style="color:var(--green);padding:12px">${t.noIssues}</td></tr>`;
+      } else {
+        tbody.innerHTML = visible.map(it => `
+          <tr class="severity-${it.sev}">
+            <td><span class="sev-tag">${t.sevTags[it.sev]}</span></td>
+            <td style="white-space:nowrap;color:var(--muted)">${it.voices}</td>
+            <td><button type="button" class="rule-pos">${it.pos}</button></td>
+            <td><span class="rule-title">${it.title}</span><span class="rule-detail">${it.detail}</span></td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    function applyLanguage() {
+      const t = COPY[state.lang];
+      document.getElementById('appTitle').textContent = t.title;
+      document.getElementById('ruleMenuBtn').textContent = t.rules;
+      document.getElementById('railToggleLabel').textContent = state.railCollapsed ? t.showPanel : t.hidePanel;
+      document.getElementById('melodyTitle').textContent = t.cantus;
+      document.getElementById('presetLabel').textContent = t.preset;
+      document.getElementById('loadFileBtn').textContent = t.loadFile;
+      document.getElementById('textToggleBtn').textContent = t.textNot;
+      document.getElementById('clearMelodyBtn').textContent = t.clear;
+      document.getElementById('melodyPlayLabel').textContent = state.playingMelody ? t.stopMel : t.playMel;
+      document.getElementById('editorHint').textContent = t.hint;
+      document.getElementById('melodyTextLabel').textContent = t.textLabel;
+      document.getElementById('applyTextBtn').textContent = t.applyText;
+      document.getElementById('settingsTitle').textContent = t.ensemble;
+      document.getElementById('modeLabel').textContent = t.mode;
+      document.getElementById('tonicLabel').textContent = t.tonic;
+      document.getElementById('effortLabel').textContent = t.effort;
+      document.getElementById('optAdaptLabel').textContent = t.optAdapt;
+      document.getElementById('optBeat3Label').textContent = t.optBeat3;
+      document.getElementById('optFictaLabel').textContent = t.optFicta;
+      document.getElementById('optWatchLabel').textContent = t.optWatch;
+      document.getElementById('solveBtn').textContent = t.gen;
+      document.getElementById('resultTitle').textContent = t.score;
+      document.getElementById('referenceBtn').textContent = t.refBtn;
+      document.getElementById('editScoreBtn').textContent = t.edit;
+      document.getElementById('playScoreLabel').textContent = state.playingScore ? t.stop : t.play;
+      document.getElementById('pauseLabel').textContent = t.pause;
+      document.getElementById('stopBtn').textContent = t.stop;
+      document.getElementById('mixerLabel').textContent = t.mixer;
+      document.getElementById('mixerTitle').textContent = t.mixerTitle;
+      document.getElementById('mixerReset').textContent = t.reset;
+      document.getElementById('dlSatbBtn').textContent = t.dlSatb;
+      document.getElementById('dlPianoBtn').textContent = t.dlPiano;
+      document.getElementById('dlMidiBtn').textContent = t.dlMidi;
+      document.getElementById('lockSelBtn').textContent = t.lockSel;
+      document.getElementById('recomposeBtn').textContent = t.recompose;
+      document.getElementById('repairHint').textContent = t.repairHint;
+      document.getElementById('blankMsg').innerHTML = t.blankMsg;
+      document.getElementById('quickSolveBtn').textContent = t.quickSolve;
+      document.getElementById('ruleHeading').textContent = t.ruleHeading;
+      document.getElementById('thSev').textContent = t.thSev;
+      document.getElementById('thVoices').textContent = t.thVoices;
+      document.getElementById('thPos').textContent = t.thPos;
+      document.getElementById('thDiag').textContent = t.thDiag;
+
+      // Update select options
+      const presetSel = document.getElementById('cfPresetSelect');
+      [...presetSel.options].forEach(opt => { opt.textContent = t.presets[opt.value]; });
+      const ensSel = document.getElementById('ensemblePresetSelect');
+      [...ensSel.options].forEach(opt => { opt.textContent = t.ensembles[opt.value]; });
+      const modeSel = document.getElementById('modeSelect');
+      [...modeSel.options].forEach(opt => { opt.textContent = t.modes[opt.value]; });
+      const effSel = document.getElementById('effortSelect');
+      [...effSel.options].forEach(opt => { opt.textContent = t.efforts[opt.value]; });
+
+      document.querySelectorAll('.lang-opt').forEach(el => {
+        el.classList.toggle('active', el.dataset.lang === state.lang);
+      });
+
+      const strip = document.getElementById('solveStrip');
+      const hasStatus = state.scoreState === 'solved';
+      strip.hidden = !hasStatus;
+      document.getElementById('ensembleZone').dataset.hasStatus = String(hasStatus);
+      document.getElementById('statusText').textContent = t.statusSolved;
+
+      renderVoices();
+      renderCantusStaff();
+      renderScoreSvg();
+      renderRules();
+    }
+
+    function updateShowcaseBanner() {
+      const info = LAYOUT_NOTES[state.layout];
+      document.getElementById('showcaseSummary').innerHTML = info.summary;
+      document.getElementById('showcaseMetrics').innerHTML = info.metrics
+        .map(m => `<span><i class="dot-ok"></i>${m}</span>`).join('');
+    }
+
+    function simulateSolve() {
+      const t = COPY[state.lang];
+      const btn = document.getElementById('solveBtn');
+      const strip = document.getElementById('solveStrip');
+      const track = document.getElementById('progressTrack');
+      const fill = document.getElementById('progressFill');
+      const status = document.getElementById('statusText');
+
+      btn.disabled = true;
+      strip.hidden = false;
+      document.getElementById('ensembleZone').dataset.hasStatus = 'true';
+      document.getElementById('ensembleZone').dataset.solving = 'true';
+      track.hidden = false;
+      fill.style.width = '18%';
+      status.className = 'status-text';
+      status.textContent = t.solving;
+
+      setTimeout(() => { fill.style.width = '68%'; }, 130);
+      setTimeout(() => { fill.style.width = '100%'; }, 260);
+      setTimeout(() => {
+        btn.disabled = false;
+        track.hidden = true;
+        fill.style.width = '0%';
+        document.getElementById('ensembleZone').dataset.solving = 'false';
+        state.scoreState = 'solved';
+        document.querySelectorAll('[data-set-state]').forEach(b => {
+          b.setAttribute('aria-pressed', String(b.dataset.setState === 'solved'));
+        });
+        status.className = 'status-text status-warn';
+        status.textContent = t.statusSolved;
+        renderVoices();
+        renderScoreSvg();
+        renderRules();
+      }, 390);
+    }
+
+    /* ================================================================
+       EVENT WIRING
+       ================================================================ */
+    document.querySelectorAll('[data-set-layout]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.layout = btn.dataset.setLayout;
+        document.getElementById('appFrame').dataset.layout = state.layout;
+        document.querySelectorAll('[data-set-layout]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+        updateShowcaseBanner();
+        renderVoices();
+      });
+    });
+
+    document.querySelectorAll('[data-set-vp]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.vp = btn.dataset.setVp;
+        document.getElementById('stageHost').dataset.vp = state.vp;
+        document.querySelectorAll('[data-set-vp]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      });
+    });
+
+    document.querySelectorAll('[data-set-state]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.scoreState = btn.dataset.setState;
+        document.querySelectorAll('[data-set-state]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+        applyLanguage();
+      });
+    });
+
+    document.getElementById('langToggleBtn').addEventListener('click', () => {
+      state.lang = state.lang === 'en' ? 'de' : 'en';
+      applyLanguage();
+    });
+
+    document.getElementById('railToggleBtn').addEventListener('click', (e) => {
+      state.railCollapsed = !state.railCollapsed;
+      document.getElementById('appFrame').dataset.railCollapsed = String(state.railCollapsed);
+      e.currentTarget.setAttribute('aria-pressed', String(state.railCollapsed));
+      const t = COPY[state.lang];
+      document.getElementById('railToggleLabel').textContent = state.railCollapsed ? t.showPanel : t.hidePanel;
+    });
+
+    document.getElementById('cfPresetSelect').addEventListener('change', (e) => {
+      state.preset = e.target.value;
+      state.selectedBar = 1;
+      document.getElementById('melodyTextInput').value = state.preset === 'florid'
+        ? 'C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5:W | C5:W'
+        : 'C5:W | D5:W | E5:W | F5:W | G5:W | A5:W | G5:W | F5:W | E5:W | D5:W | C5:W';
+      renderCantusStaff();
+      renderScoreSvg();
+    });
+
+    document.getElementById('melodyStaff').addEventListener('click', (e) => {
+      const hit = e.target.closest('[data-bar]');
+      if (!hit) return;
+      state.selectedBar = Number(hit.dataset.bar);
+      renderCantusStaff();
+    });
+
+    document.getElementById('textToggleBtn').addEventListener('click', (e) => {
+      const panel = document.getElementById('melodyTextPanel');
+      const open = panel.hidden;
+      panel.hidden = !open;
+      e.currentTarget.setAttribute('aria-expanded', String(open));
+    });
+
+    document.querySelectorAll('[data-radio]').forEach(group => {
+      group.addEventListener('click', (e) => {
+        const btn = e.target.closest('.editor-tool');
+        if (!btn) return;
+        group.querySelectorAll('.editor-tool').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      });
+    });
+
+    document.querySelectorAll('[data-toggle-tool]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        btn.setAttribute('aria-pressed', String(btn.getAttribute('aria-pressed') !== 'true'));
+      });
+    });
+
+    document.getElementById('voiceList').addEventListener('click', (e) => {
+      const act = e.target.closest('[data-activate-voice]');
+      if (act) {
+        const v = state.voices.find(x => x.key === act.dataset.activateVoice);
+        if (v) {
+          v.role = 'sp4';
+          state.mezzoOn = true;
+          renderVoices();
+          renderScoreSvg();
+        }
+        return;
+      }
+      const rbtn = e.target.closest('[data-range-key]');
+      if (rbtn) {
+        const k = rbtn.dataset.rangeKey;
+        state.openRangeKey = state.openRangeKey === k ? null : k;
+        renderVoices();
+      }
+    });
+
+    document.getElementById('voiceList').addEventListener('change', (e) => {
+      const sel = e.target.closest('[data-voice-select]');
+      if (sel) {
+        const key = sel.dataset.voiceSelect;
+        const v = state.voices.find(x => x.key === key);
+        if (v) {
+          v.role = sel.value;
+          if (key === 'M') state.mezzoOn = sel.value !== 'off';
+          renderVoices();
+          renderScoreSvg();
+        }
+        return;
+      }
+      const bound = e.target.closest('[data-range-bound]');
+      if (bound) {
+        const v = state.voices.find(x => x.key === bound.dataset.v);
+        if (v) {
+          v[bound.dataset.rangeBound] = bound.value;
+          v.range = `${v.low}–${v.high}`;
+          renderVoices();
+        }
+      }
+    });
+
+    document.getElementById('ensemblePresetSelect').addEventListener('change', (e) => {
+      const val = e.target.value;
+      const setRoles = (map) => {
+        state.voices.forEach(v => { v.role = map[v.key]; });
+        state.mezzoOn = map.M !== 'off';
+      };
+      if (val === '4v_s') setRoles({ S: 'cantus', M: 'off', A: 'sp2', T: 'sp3', B: 'sp1' });
+      else if (val === '4v_b') setRoles({ S: 'sp2', M: 'off', A: 'sp3', T: 'sp1', B: 'cantus' });
+      else if (val === '5v') setRoles({ S: 'cantus', M: 'sp4', A: 'sp2', T: 'sp3', B: 'sp1' });
+      else if (val === '3v') setRoles({ S: 'sp2', M: 'off', A: 'off', T: 'sp3', B: 'cantus' });
+      renderVoices();
+      renderScoreSvg();
+    });
+
+    document.getElementById('modeSelect').addEventListener('change', renderVoices);
+    document.getElementById('tonicSelect').addEventListener('change', renderVoices);
+
+    document.getElementById('solveBtn').addEventListener('click', simulateSolve);
+    document.getElementById('quickSolveBtn').addEventListener('click', simulateSolve);
+
+    document.getElementById('melodyPlayBtn').addEventListener('click', () => {
+      state.playingMelody = !state.playingMelody;
+      const t = COPY[state.lang];
+      document.getElementById('melodyPlayLabel').textContent = state.playingMelody ? t.stopMel : t.playMel;
+    });
+
+    document.getElementById('playScoreBtn').addEventListener('click', () => {
+      state.playingScore = !state.playingScore;
+      const t = COPY[state.lang];
+      document.getElementById('playScoreLabel').textContent = state.playingScore ? t.stop : t.play;
+      document.getElementById('pauseBtn').disabled = !state.playingScore;
+      document.getElementById('stopBtn').disabled = !state.playingScore;
+    });
+    document.getElementById('stopBtn').addEventListener('click', () => {
+      state.playingScore = false;
+      const t = COPY[state.lang];
+      document.getElementById('playScoreLabel').textContent = t.play;
+      document.getElementById('pauseBtn').disabled = true;
+      document.getElementById('stopBtn').disabled = true;
+    });
+
+    document.getElementById('editScoreBtn').addEventListener('click', (e) => {
+      const next = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+      e.currentTarget.setAttribute('aria-pressed', String(next));
+    });
+
+    document.getElementById('mixerBtn').addEventListener('click', (e) => {
+      const pop = document.getElementById('mixerPopover');
+      const open = pop.hidden;
+      pop.hidden = !open;
+      e.currentTarget.setAttribute('aria-expanded', String(open));
+    });
+
+    document.getElementById('mixerPopover').addEventListener('click', (e) => {
+      const tog = e.target.closest('.mixer-toggle');
+      if (tog) {
+        tog.setAttribute('aria-pressed', String(tog.getAttribute('aria-pressed') !== 'true'));
+      }
+      if (e.target.id === 'mixerReset') renderMixer();
+    });
+
+    document.getElementById('mixerPopover').addEventListener('input', (e) => {
+      if (e.target.classList.contains('mixer-fader')) {
+        e.target.nextElementSibling.textContent = e.target.value + '%';
+      }
+    });
+
+    document.getElementById('bpmSlider').addEventListener('input', (e) => {
+      document.getElementById('bpmVal').textContent = e.target.value + ' BPM';
+    });
+
+    document.getElementById('rulePills').addEventListener('click', (e) => {
+      const btn = e.target.closest('.rule-pill');
+      if (!btn) return;
+      const sev = btn.dataset.sev;
+      state.filters[sev] = !state.filters[sev];
+      renderRules();
+      renderScoreSvg();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (state.openRangeKey && !e.target.closest('.voice-slot')) {
+        state.openRangeKey = null;
+        renderVoices();
+      }
+      if (!e.target.closest('.mixer-wrap')) {
+        document.getElementById('mixerPopover').hidden = true;
+        document.getElementById('mixerBtn').setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    // Optional URL params (?layout=b&vp=desktop&state=blank&lang=de)
+    const params = new URLSearchParams(location.search);
+    if (params.get('layout') === 'a' || params.get('layout') === 'b') state.layout = params.get('layout');
+    if (['desktop', 'laptop', 'mobile'].includes(params.get('vp'))) state.vp = params.get('vp');
+    if (['solved', 'blank'].includes(params.get('state'))) state.scoreState = params.get('state');
+    if (['en', 'de'].includes(params.get('lang'))) state.lang = params.get('lang');
+    document.getElementById('appFrame').dataset.layout = state.layout;
+    document.getElementById('stageHost').dataset.vp = state.vp;
+    document.querySelectorAll('[data-set-layout]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setLayout === state.layout)));
+    document.querySelectorAll('[data-set-vp]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setVp === state.vp)));
+    document.querySelectorAll('[data-set-state]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setState === state.scoreState)));
+
+    // Init
+    updateShowcaseBanner();
+    applyLanguage();
+  </script>
+</body>
+</html>

@@ -13,6 +13,7 @@ import {
 import { importMidi, importAbc } from '../io/timedImport.js';
 import { importMusicXML } from '../io/musicxmlImport.js';
 import { initRuleMenu } from './ruleMenu.js';
+import { initPaneLayout } from './paneLayout.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { checkedResult, sketchScore } from '../theory/checkedScore.js';
 import { recompose } from '../solver/recompose.js';
@@ -166,6 +167,12 @@ export function initApp() {
     focusedIssue = null;
     if (lastResult) refreshLocalizedResult(lastResult);
   };
+  const paneLayout = initPaneLayout({
+    onResize() {
+      const pop = document.getElementById('mixerPopover');
+      if (pop && !pop.hidden) positionMixerPopover(pop);
+    },
+  });
   ruleMenu = initRuleMenu(()=>{
     if (isSolving) cancelSolve();
     clearComparison();
@@ -835,6 +842,9 @@ export function initApp() {
   window.addEventListener('resize', () => {
     if (!mixerPopover.hidden) positionMixerPopover(mixerPopover);
   });
+  window.addEventListener('scroll', () => {
+    if (!mixerPopover.hidden) positionMixerPopover(mixerPopover);
+  }, true);
 
   // One unified camera toggle controls following during both search and playback, visible only while active.
   document.getElementById('cameraBtn').addEventListener('click', () => {
@@ -1206,6 +1216,7 @@ export function initApp() {
     document.getElementById('thDiagnosis').textContent = lang === 'de' ? 'Hinweis' : 'Details';
 
     updateVoiceRangeHints(lastAdaptedRanges);
+    paneLayout.refreshLocale(t);
     editor.refreshLocale();
     if (lastResult) refreshLocalizedResult(lastResult);
   }
@@ -1332,14 +1343,22 @@ function syncAudioGains(piece) {
 }
 
 function positionMixerPopover(popover) {
-  popover.style.left = '0px';
-  const rect = popover.getBoundingClientRect();
+  const btn = document.getElementById('mixerBtn');
+  if (!btn || popover.hidden) return;
+  const btnRect = btn.getBoundingClientRect();
   const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-  const overflowRight = rect.right - (viewportWidth - 12);
-  if (overflowRight > 0) {
-    const shift = Math.min(overflowRight, Math.max(0, rect.left - 12));
-    popover.style.left = `${-shift}px`;
-  }
+  const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+  // Measure at full natural width so no channel strip is ever clipped or scrolled.
+  popover.style.left = '8px';
+  popover.style.top = '8px';
+  const popRect = popover.getBoundingClientRect();
+  const left = Math.max(8, Math.min(btnRect.left, viewportWidth - popRect.width - 8));
+  const spaceBelow = viewportHeight - btnRect.bottom - 10;
+  const top = (spaceBelow >= popRect.height || btnRect.top < popRect.height + 10)
+    ? Math.max(8, Math.min(btnRect.bottom + 6, viewportHeight - popRect.height - 8))
+    : Math.max(8, btnRect.top - popRect.height - 6);
+  popover.style.left = `${Math.round(left)}px`;
+  popover.style.top = `${Math.round(top)}px`;
 }
 
 function setMixerOpen(open) {
@@ -1347,7 +1366,10 @@ function setMixerOpen(open) {
   const btn = document.getElementById('mixerBtn');
   popover.hidden = !open;
   btn.setAttribute('aria-expanded', String(open));
-  if (!open) popover.style.left = '';
+  if (!open) {
+    popover.style.left = '';
+    popover.style.top = '';
+  }
 }
 
 function updateMixerButton(piece) {

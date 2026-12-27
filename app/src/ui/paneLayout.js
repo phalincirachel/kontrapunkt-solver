@@ -51,7 +51,6 @@ export function initPaneLayout({ onResize } = {}) {
   const resizeScoreBottom = document.getElementById('resizeScoreBottom');
   const collapseBtn = document.getElementById('ensembleCollapseBtn');
   const railTab = document.getElementById('ensembleRailTab');
-  const resetBtn = document.getElementById('layoutResetBtn');
   if (!workspace || !cantusPane || !ensemblePane || !scorePane) {
     return { refreshLocale() {} };
   }
@@ -67,20 +66,14 @@ export function initPaneLayout({ onResize } = {}) {
   };
 
   function maxEnsembleWidth() {
+    // In the stacked layout the workspace width says nothing about the saved desktop split.
+    if (window.innerWidth <= 925) return 540;
     const wsW = workspace.clientWidth || 1200;
-    return Math.max(MIN_ENSEMBLE_W, Math.min(540, wsW - MIN_MAIN_W - 14));
+    return Math.max(MIN_ENSEMBLE_W, Math.min(540, wsW - MIN_MAIN_W - (splitV?.offsetWidth ?? 0)));
   }
 
   function clampEnsembleWidth(w) {
     return Math.round(Math.max(MIN_ENSEMBLE_W, Math.min(maxEnsembleWidth(), w)));
-  }
-
-  function isCustomized() {
-    return state.ensembleCollapsed
-      || Math.abs(state.ensembleW - DEFAULT_ENSEMBLE_W) > 1
-      || state.cantusH != null
-      || state.ensembleH != null
-      || state.scoreH != null;
   }
 
   function apply() {
@@ -91,7 +84,6 @@ export function initPaneLayout({ onResize } = {}) {
     ensemblePane.dataset.collapsed = String(state.ensembleCollapsed);
     if (railTab) railTab.hidden = !state.ensembleCollapsed;
     if (collapseBtn) {
-      collapseBtn.textContent = state.ensembleCollapsed ? '‹' : '›';
       collapseBtn.setAttribute('aria-expanded', String(!state.ensembleCollapsed));
       if (lastTFn) {
         const lbl = lastTFn(state.ensembleCollapsed ? 'paneExpandEnsemble' : 'paneCollapseEnsemble');
@@ -130,7 +122,6 @@ export function initPaneLayout({ onResize } = {}) {
       delete scorePane.dataset.sized;
     }
 
-    if (resetBtn) resetBtn.hidden = !isCustomized();
     writeSaved(state);
     if (onResize) onResize();
   }
@@ -184,6 +175,7 @@ export function initPaneLayout({ onResize } = {}) {
     apply();
   });
   splitV?.addEventListener('keydown', (e) => {
+    if (e.target !== splitV) return;
     const step = e.shiftKey ? 56 : 24;
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
@@ -213,6 +205,7 @@ export function initPaneLayout({ onResize } = {}) {
   railTab?.addEventListener('click', () => {
     state.ensembleCollapsed = false;
     apply();
+    collapseBtn?.focus({ preventScroll: true });
   });
 
   // 2. Horizontal splitter: Cantus <-> Score
@@ -296,16 +289,6 @@ export function initPaneLayout({ onResize } = {}) {
     }
   });
 
-  // Reset all panes to smart start position
-  resetBtn?.addEventListener('click', () => {
-    state.ensembleW = DEFAULT_ENSEMBLE_W;
-    state.ensembleCollapsed = false;
-    state.cantusH = null;
-    state.ensembleH = null;
-    state.scoreH = null;
-    apply();
-  });
-
   window.addEventListener('resize', () => {
     if (window.innerWidth > 925 && !state.ensembleCollapsed) {
       const clamped = clampEnsembleWidth(state.ensembleW);
@@ -348,9 +331,6 @@ export function initPaneLayout({ onResize } = {}) {
         railTab.setAttribute('title', tFn('paneExpandEnsemble'));
         const railLabel = document.getElementById('ensembleRailLabel');
         if (railLabel) railLabel.textContent = tFn('settingsTitle');
-      }
-      if (resetBtn) {
-        resetBtn.textContent = tFn('layoutResetBtn');
       }
     },
   };

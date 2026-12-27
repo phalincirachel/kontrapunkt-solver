@@ -155,9 +155,37 @@ function noWorse(a,b) {
   return costs.every(k=>a[k]<=b[k]) && (a.styleExceptions?.length ?? 0)<=(b.styleExceptions?.length ?? 0);
 }
 
+function preservesTexture(candidate, original) {
+  return candidate.rhythmWarnings <= original.rhythmWarnings &&
+    candidate.overlaps <= original.overlaps && candidate.clashCost <= original.clashCost &&
+    candidate.roughCost <= original.roughCost;
+}
+
+// Compare the same two scores in the solver, the editor and both profile views.
+// A lower total penalty alone could hide a new warning in another category.
+export function improvesDissonance(original, alternative, profile) {
+  if (!compatible(original, alternative)) return false;
+  const a = review(alternative, profile, false);
+  const b = review(original, profile, false);
+  return a.views[1].yellowCount < b.views[1].yellowCount && a.views[1].yellowCost < b.views[1].yellowCost &&
+    a.views.every((v,i) => !v.aborted && !v.redCount && noWorse(v,b.views[i]) &&
+      v.strictNoteCount <= b.views[i].strictNoteCount) &&
+    preservesTexture(a,b) &&
+    computeMusicalityPenalty(alternative,a.reference) <= computeMusicalityPenalty(original,b.reference) &&
+    computeMusicalityPenalty(alternative,a.views[1]) <= computeMusicalityPenalty(original,b.views[1]);
+}
+
+export function pickTiedWinner(tied, random = Math.random) {
+  const pool = tied.some(x => x.motif) ? tied.filter(x => x.motif) : tied;
+  const bestMusic = Math.min(...pool.map(x => x.music));
+  const best = pool.filter(x => x.music === bestMusic);
+  const pick = best.length === 1 ? 0 : Math.min(best.length - 1, Math.floor(random() * best.length));
+  return best[pick];
+}
+
 // Only after normal search and repair. Keep the best rule class separate
 // from all style decisions: there is no motif bonus in any search score.
-export function chooseVariants(result, finalists, { profile, dissonance, effort, shouldCancel, compareVersions }) {
+export function chooseVariants(result, finalists, { profile, dissonance, effort, shouldCancel, random = Math.random }) {
   if (result.validation.redCount || result.piece.foundation) return;
   const original = review(result.piece, profile, dissonance);
   if (original.views.some(v => v.aborted || v.redCount)) return;
@@ -179,9 +207,7 @@ export function chooseVariants(result, finalists, { profile, dissonance, effort,
     // score is safe only when none of the other views or textures deteriorate.
     const saves = candidate.views.some((v,i) => lessCostly(v, original.views[i]));
     if (saves) cheaper = true;
-    if (candidate.rhythmWarnings > original.rhythmWarnings ||
-        candidate.overlaps > original.overlaps || candidate.clashCost > original.clashCost ||
-        candidate.roughCost > original.roughCost) return;
+    if (!preservesTexture(candidate, original)) return;
     if (saves && candidate.views.every((v,i) => noWorse(v,(improvement ?? original).views[i]))) {
       candidate.music = computeMusicalityPenalty(piece,candidate.reference);
       if (!improvement || candidate.views.some((v,i)=>lessCostly(v,improvement.views[i])) ||
@@ -205,16 +231,9 @@ export function chooseVariants(result, finalists, { profile, dissonance, effort,
     x.motif = motifReply(x.piece);
     x.music = computeMusicalityPenalty(x.piece, x.reference);
   }
-  const replies = tied.filter(x => x.motif).sort((a,b) => a.music-b.music);
-  const winner = replies[0] ?? original;
-  const other = winner === original
-    ? tied.slice(1).sort((a,b) => Number(!!a.motif) - Number(!!b.motif) || a.music-b.music)[0] : original;
-  if (winner !== original) applyCandidate(result,winner);
+  const winner = pickTiedWinner(tied, random);
+  if (winner !== original) applyCandidate(result, winner);
   if (winner.motif) result.motif = winner.motif;
-  if (compareVersions) {
-    result.alternative = { piece: other.piece, musicalityPenalty: other.music,
-      motif: other.motif, cantusTranspositionSemitones: result.cantusTranspositionSemitones };
-  }
 }
 
 function applyCandidate(result,winner) {

@@ -34,10 +34,13 @@
       font: 0.9rem/1.5 system-ui, 'Segoe UI', sans-serif;
     }
     .wrap { max-width: 1460px; margin: auto; padding: 14px clamp(14px, 2.2vw, 30px) 36px; }
+    main[aria-busy="true"] { visibility: hidden; }
+    #startupStatus { position: absolute; inset: 0 0 auto; color: var(--muted); }
     .page-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 14px; padding-bottom: 12px; }
     .page-header p { color: var(--muted); font-size: 0.83rem; }
     .page-header-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px; }
     .coffee-support {
+      margin-top: 20px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -52,7 +55,7 @@
       line-height: 1.45;
     }
     .coffee-support p { flex: 1 1 20rem; font-weight: 500; letter-spacing: 0.005em; }
-    .coffee-support button {
+    .coffee-support a {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -68,7 +71,8 @@
       font-weight: 700;
       letter-spacing: 0.045em;
     }
-    .coffee-support button:disabled { opacity: 1; }
+    .coffee-support a[href] { text-decoration: none; }
+    .coffee-support a[href]:hover { background: #e6dcc9; }
     .coffee-support svg { color: #966721; }
     h1, h2, h3 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; line-height: 1.1; }
     h1 { font-size: 1.95rem; color: var(--accent-dark); letter-spacing: -0.032em; margin: 0; }
@@ -81,7 +85,8 @@
     body[data-resizing="row"] { cursor: ns-resize; }
     .workspace {
       display: grid;
-      grid-template-columns: minmax(360px, 1fr) 16px var(--ensemble-w, 326px);
+      --splitter-w: 28px;
+      grid-template-columns: minmax(360px, 1fr) var(--splitter-w) var(--ensemble-w, 326px);
       grid-template-rows: var(--cantus-h, auto) 14px auto;
       gap: 0;
       align-items: start;
@@ -105,12 +110,18 @@
       flex-direction: column;
       overflow: hidden;
     }
-    .pane-cantus[data-sized="true"] > .pane-scroll {
+    .pane-cantus[data-sized="true"] > .pane-scroll,
+    #resultSection[data-sized="true"] > .pane-scroll,
+    .settings > .pane-scroll {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
       overflow-x: hidden;
-      padding-right: 2px;
+      /* Keep overlay scrollbars in the pane's outer padding, clear of the controls. */
+      margin-right: -13px;
+      padding-right: 13px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--muted) transparent;
     }
     .settings {
       grid-column: 3;
@@ -124,13 +135,6 @@
       padding: 13px 15px 15px;
       container-type: inline-size;
       container-name: ensemble;
-    }
-    .settings > .pane-scroll {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      overflow-x: hidden;
-      padding-right: 1px;
     }
     .settings[data-sized="true"] {
       height: var(--pane-h);
@@ -161,7 +165,6 @@
       padding: 12px 4px;
     }
     .ensemble-rail-tab:hover { background: var(--accent-light); }
-    .rail-tab-chevron { font-size: 1.2rem; line-height: 1; font-weight: 700; }
     .rail-tab-label {
       writing-mode: vertical-rl;
       transform: rotate(180deg);
@@ -182,7 +185,7 @@
     .pane-splitter-v {
       grid-column: 2;
       grid-row: 1 / 4;
-      width: 16px;
+      width: var(--splitter-w);
       align-self: stretch;
       cursor: ew-resize;
       flex-direction: column;
@@ -204,23 +207,22 @@
     .pane-edge-bottom[data-dragging="true"] .splitter-grip { background: var(--accent); }
     .splitter-collapse-btn {
       position: sticky;
-      top: 22px;
-      width: 16px;
-      height: 28px;
+      top: 24px;
+      width: 24px;
+      height: 30px;
       padding: 0;
-      margin-top: 10px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--paper);
+      margin-top: 12px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
       color: var(--muted);
-      font-size: 0.95rem;
-      line-height: 1;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 1px 3px rgba(23, 42, 36, 0.08);
     }
-    .splitter-collapse-btn:hover { background: var(--accent-light); border-color: #9ab8a7; color: var(--accent-dark); }
+    .splitter-collapse-btn:hover { background: var(--accent-light); color: var(--accent-dark); }
+    .splitter-collapse-btn:focus-visible { outline-offset: 0; }
+    .splitter-collapse-btn[aria-expanded="false"] svg { transform: rotate(180deg); }
     .pane-edge-bottom {
       position: absolute;
       left: 14px;
@@ -417,26 +419,24 @@
     #scoreContainer[data-mode="select"] { cursor: default; user-select: none; }
     .score-editor-drawer {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: 0fr;
-      opacity: 0;
-      transform: translateY(-6px);
-      pointer-events: none;
       margin-bottom: 0;
-      transition:
-        grid-template-rows 1s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 1s cubic-bezier(0.22, 1, 0.36, 1),
-        transform 1s cubic-bezier(0.22, 1, 0.36, 1),
-        margin-bottom 1s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: grid-template-rows 180ms ease-in-out, margin-bottom 180ms ease-in-out;
     }
     .score-editor-drawer.open {
       grid-template-rows: 1fr;
-      opacity: 1;
-      transform: translateY(0);
-      pointer-events: auto;
       margin-bottom: 10px;
+      transition-duration: 280ms;
     }
-    .score-editor-drawer-inner { overflow: hidden; min-height: 0; }
-    .score-editor-sheet { border-radius: 9px; }
+    .score-editor-drawer-inner {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      overflow: clip;
+      min-height: 0;
+    }
+    .score-editor-sheet { flex: none; border-radius: 9px; }
     .score-editor-sheet .editor-toolbar { border-bottom: 0; border-radius: 8px; }
     .score-editor-bar-status { padding: 4px 10px 6px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 0.77rem; }
     .import-voice-switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.8rem; }
@@ -484,12 +484,6 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-    }
-    #resultSection[data-sized="true"] > .pane-scroll {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      padding-right: 2px;
     }
     #searchPreview { overflow-anchor: none; margin-block: 10px; }
     /* While the solver searches, its intermediate states take the place of the score. */
@@ -613,10 +607,10 @@
         max-height: none !important;
         overflow: visible !important;
       }
-      .pane-scroll { overflow: visible !important; padding-right: 0 !important; }
-      .settings { padding: 14px 15px; container-type: normal; }
+      .pane-scroll { overflow: visible !important; margin-right: 0 !important; padding-right: 0 !important; }
+      .settings, .settings[data-collapsed="true"] { padding: 14px 15px; container-type: normal; }
       .settings[data-collapsed="true"] > .pane-scroll { display: block; }
-      .pane-splitter, .pane-edge-bottom, .ensemble-rail-tab, #layoutResetBtn { display: none !important; }
+      .pane-splitter, .pane-edge-bottom, .ensemble-rail-tab { display: none !important; }
       .voice-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: 24px; }
       #resultSection { margin-top: 0; }
     }
@@ -649,8 +643,47 @@
       .editor-tools.editor-history { margin-left: 0; }
       .editor-footer { padding-inline: 7px; }
     }
+    @media (prefers-reduced-motion: no-preference) {
+      .splitter-collapse-btn svg { transition: transform 180ms ease-in-out; }
+      .mixer-popover, .issue-popover, dialog[open] {
+        animation: reveal-panel 180ms cubic-bezier(.2,.7,.25,1);
+      }
+      dialog[open]::backdrop { animation: dim-backdrop 180ms ease-out; }
+      @keyframes reveal-panel {
+        from { opacity: 0; transform: translateY(-8px); }
+      }
+      @keyframes dim-backdrop { from { opacity: 0; } }
+      @supports (interpolate-size: allow-keywords) {
+        details::details-content, .range-popover, .editor-text {
+          interpolate-size: allow-keywords;
+          overflow: clip;
+          transition: height 220ms ease-in-out, opacity 160ms ease-out,
+                      content-visibility 220ms allow-discrete, display 220ms allow-discrete;
+        }
+        details:not([open])::details-content, .range-popover[hidden], .editor-text[hidden] {
+          height: 0;
+          opacity: 0;
+        }
+        @starting-style {
+          .range-popover, .editor-text { height: 0; opacity: 0; }
+        }
+      }
+      @supports not (interpolate-size: allow-keywords) {
+        details[open] > :not(summary), .range-popover, .editor-text {
+          animation: reveal-panel 180ms ease-out;
+        }
+      }
+    }
     @media (prefers-reduced-motion: reduce) {
-      .score-editor-drawer, .progress-fill, .rule-pill-btn { transition: none; }
+      .progress-fill, .rule-pill-btn { transition: none; }
+      .score-editor-drawer, .score-editor-drawer.open {
+        transition: grid-template-rows 140ms ease-out, margin-bottom 140ms ease-out;
+      }
+      .score-editor-drawer-inner { justify-content: flex-start; }
+      .score-editor-drawer.open .editor-sheet,
+      .mixer-popover, .issue-popover, dialog[open], .range-popover, .editor-text,
+      details[open] > :not(summary) { animation: fade-panel 140ms ease-out; }
+      @keyframes fade-panel { from { opacity: 0; } }
       .beat-guide { animation: none; }
     }
     .issue-popover { position:fixed; z-index:100; width:min(340px,calc(100vw - 16px)); max-height:60vh; overflow:auto;
@@ -684,7 +717,6 @@
     #repairStatus, #recomposeHint { font-size:.84rem; overflow-wrap:anywhere }
     #recomposeHint { color:var(--muted) }
     #selectionLock[aria-pressed=true] { border-color:#087f78; color:#087f78 }
-    #layoutResetBtn { color: var(--muted); }
     #ruleDialog { width:min(940px,96vw); padding-top:0; overscroll-behavior:contain }
     .rule-menu-head { display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:white; padding:8px 0; z-index:1 }
     .catalog h3 { margin:20px 0 7px; color:var(--accent); font-size:.96rem }
@@ -709,11 +741,26 @@
   </style>
 </head>
 <body>
-  <main class="wrap">
+  <div class="wrap" id="startupStatus" role="status">Please enable JavaScript to load the score.</div>
+  <script>
+    {
+      const status = document.getElementById('startupStatus');
+      let de = false;
+      try { de = localStorage.getItem('counterpoint_lang') === 'de'; } catch { /* Storage is optional. */ }
+      if (de) status.lang = 'de';
+      status.textContent = de ? 'Partitur wird geladen…' : 'Loading score…';
+      window.addEventListener('load', () => {
+        if (!status.isConnected) return;
+        status.textContent = de
+          ? 'Die Partitur konnte nicht geladen werden. Bitte lade die Seite neu oder öffne die Offline-Version.'
+          : 'The score could not load. Reload the page or open the offline version.';
+      }, { once: true });
+    }
+  </script>
+  <main class="wrap" aria-busy="true">
     <header class="page-header">
       <h1 id="appTitle">Counterpoint</h1>
       <div class="page-header-actions">
-        <button type="button" class="btn-sm" id="layoutResetBtn" hidden>Reset layout</button>
         <button type="button" class="btn-sm" id="ruleMenuBtn">Rules</button>
         <dialog id="ruleDialog" aria-label="Rules"></dialog>
         <button type="button" class="btn-sm lang-toggle" id="langToggleBtn" aria-label="Switch language (EN / DE)" title="Switch language (EN / DE)">
@@ -906,7 +953,7 @@
         </div>
         </div>
         <button type="button" class="ensemble-rail-tab" id="ensembleRailTab" aria-label="Expand Ensemble panel" hidden>
-          <span class="rail-tab-chevron" aria-hidden="true">‹</span>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg>
           <span class="rail-tab-label" id="ensembleRailLabel">Ensemble</span>
         </button>
         <div class="pane-edge-bottom" id="resizeEnsembleBottom" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize Ensemble height" title="Drag edge to resize · Double-click to reset">
@@ -915,7 +962,9 @@
       </section>
 
       <div class="pane-splitter pane-splitter-v" id="splitMainEnsemble" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize Ensemble width" title="Drag edge to resize · Double-click to reset">
-        <button type="button" class="splitter-collapse-btn" id="ensembleCollapseBtn" aria-label="Collapse Ensemble panel" title="Collapse Ensemble panel" aria-expanded="true">›</button>
+        <button type="button" class="splitter-collapse-btn" id="ensembleCollapseBtn" aria-label="Collapse Ensemble panel" title="Collapse Ensemble panel" aria-controls="ensemblePane" aria-expanded="true">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg>
+        </button>
         <span class="splitter-grip" aria-hidden="true"></span>
       </div>
 
@@ -927,7 +976,7 @@
       </div>
       <div class="toolbar">
         <div class="btn-group">
-          <button type="button" class="btn-sm" id="editScoreBtn">Edit</button>
+          <button type="button" class="btn-sm" id="editScoreBtn" aria-controls="scoreEditorDrawer" aria-expanded="false">Edit</button>
           <button type="button" class="btn-sm btn-play" id="playBtn">▶ Play</button>
           <button type="button" class="btn-sm" id="pauseAudioBtn" disabled>⏸ Pause</button>
           <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stop</button>
@@ -962,7 +1011,7 @@
       </div>
       <details class="input-options" id="scoreAssignments"></details>
       <dialog id="chordDialog"></dialog>
-      <div class="score-editor-drawer" id="scoreEditorDrawer" aria-hidden="true">
+      <div class="score-editor-drawer" id="scoreEditorDrawer" aria-hidden="true" inert>
         <div class="score-editor-drawer-inner">
           <div class="editor-sheet score-editor-sheet">
             <div class="editor-toolbar" id="scoreEditorToolbar" role="group">
@@ -1042,19 +1091,16 @@
       </section>
     </div>
     <button type="button" class="btn-sm" id="cameraBtn" aria-pressed="false" hidden></button>
-  </main>
-  <!-- Inaktive Vorlage. Kein Zahlungsziel und keine automatische Anzeige. -->
-  <template id="coffeeSupport">
-    <aside class="coffee-support" lang="de">
-      <p>Die App ist kostenlos. Wenn du bei ihrer Erhaltung helfen möchtest, gib mir gerne einen Kaffee aus.</p>
-      <button type="button" disabled>
+    <aside class="coffee-support" id="coffeeSupport">
+      <p id="coffeeMessage"></p>
+      <a id="coffeeLink" target="_blank" rel="noopener noreferrer">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4 10h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h2a3 3 0 0 1 0 6h-2M2 21h17M8 7c-2-2 2-2 0-4M12 7c-2-2 2-2 0-4"/>
         </svg>
-        PayPal
-      </button>
+        PayPal <span id="coffeeStatus"></span>
+      </a>
     </aside>
-  </template>
+  </main>
   <script src="./vendor/vexflow-bravura.js"></script>
   <script type="module">
     import { initApp } from './src/ui/main.js';

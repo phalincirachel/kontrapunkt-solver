@@ -1,0 +1,58 @@
+﻿"Vorgabe";"Modus";"Stimmen";"Besetzung";"Dissonanzsuche";"Ergebnis";"Rot vorher";"Rot nachher";"Gelb vorher";"Gelb nachher";"Gelbpunkte vorher";"Gelbpunkte nachher";"Stilhinweise vorher";"Stilhinweise nachher";"Stilpunkte vorher";"Stilpunkte nachher";"Strenger Satz vorher";"Strenger Satz nachher";"Musikalische Strafpunkte vorher";"Musikalische Strafpunkte nachher"
+"Floride Studie in C";"Dur";4;"S Melodie, A SP2, T SP3, B SP1";"Ja";"Verbessert";0;0;1;0;340;0;5;3;116;70;3;1;1796;1185
+"Floride Studie in C";"Dur";4;"S Melodie, A SP2, T SP2, B SP2";"Nein";"Unverändert";0;0;0;0;0;0;2;2;52;52;0;0;-263;-263
+"Floride Studie in C";"Dur";4;"S Melodie, A Iso, T Iso, B Iso";"Ja";"Unverändert";0;0;1;1;340;340;0;0;0;0;1;1;-164;-164
+"Floride Studie in C";"Dur";4;"S Melodie, A SP4, T SP3, B SP1";"Ja";"Unverändert";0;0;1;1;340;340;3;3;76;76;0;0;868;868
+"Floride Studie in C";"Dur";4;"S SP3, A SP4, T SP2, B Melodie";"Ja";"Unverändert";0;0;3;3;1020;1020;6;6;152;152;2;2;1368;1368
+"Floride Studie in C";"Dur";4;"S SP3, A SP2, T Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;7;7;184;184;2;2;1105;1105
+"Floride Studie in C";"Dur";4;"S SP4, A Melodie, T SP3, B SP1";"Ja";"Unverändert";0;0;1;1;340;340;5;5;116;116;2;2;246;246
+"Floride Studie in C";"Dur";3;"S SP3, T SP2, B Melodie";"Nein";"Unverändert";0;0;1;1;300;300;4;4;102;102;1;1;898;898
+"Floride Studie in C";"Dur";2;"S SP3, B Melodie";"Nein";"Unverändert";0;0;0;0;0;0;2;2;50;50;2;2;616;616
+"Floride Studie in C";"Dur";2;"S SP4, T Melodie";"Nein";"Unverändert";0;0;0;0;0;0;1;1;26;26;0;0;-361;-361
+"Floride Studie in C";"Dur";2;"S SP5, B Melodie";"Nein";"Unverändert";0;0;0;0;0;0;0;0;0;0;0;0;21;21
+"Floride Studie in C";"Dur";2;"S Melodie, A Iso";"Nein";"Unverändert";0;0;0;0;0;0;2;2;48;48;0;0;-353;-353
+"Floride Studie in C";"Dur";5;"S Melodie, M SP2, A SP4, T SP3, B SP1";"Ja";"Unverändert";0;0;4;4;1360;1360;8;8;176;176;0;0;854;854
+"Floride Studie in C";"Dur";5;"S Melodie, M SP2, A SP5, T SP3, B SP1";"Ja";"Unverändert";0;0;4;4;1200;1200;4;4;84;84;0;0;1121;1121
+"Fünftaktige Modusstudie";"Dur";2;"S Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;1;1;18;18;0;0;53;53
+"Fünftaktige Modusstudie";"Dur";3;"S SP4, T Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;3;3;70;70;0;0;-45;-45
+"Fünftaktige Modusstudie";"Dur";4;"S SP3, A Melodie, T SP2, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;6;6;134;134;0;0;1082;1082
+"Fünftaktige Modusstudie";"Dur";4;"S SP3, A SP4, T SP2, B Melodie";"Ja";"Unverändert";0;0;2;2;600;600;4;4;96;96;2;2;971;971
+"Fünftaktige Modusstudie";"Dur";4;"S Melodie, A SP2, T SP3, B SP1";"Ja";"Unverändert";0;0;1;1;340;340;3;3;60;60;1;1;878;878
+"Fünftaktige Modusstudie";"Melodisch Moll";2;"S Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;2;2;42;42;0;0;143;143
+"Fünftaktige Modusstudie";"Melodisch Moll";3;"S SP4, T Melodie, B SP1";"Nein";"Unverändert";0;0;1;1;320;320;6;6;138;138;1;1;622;622
+"Fünftaktige Modusstudie";"Melodisch Moll";4;"S SP3, A Melodie, T SP2, B SP1";"Nein";"Unverändert";0;0;1;1;360;360;5;5;124;124;1;1;677;677
+"Fünftaktige Modusstudie";"Melodisch Moll";4;"S SP3, A SP4, T SP2, B Melodie";"Ja";"Unverändert";0;0;5;5;1620;1620;10;10;238;238;0;0;1650;1650
+"Fünftaktige Modusstudie";"Melodisch Moll";4;"S Melodie, A SP2, T SP3, B SP1";"Nein";"Unverändert";0;0;1;1;360;360;3;3;68;68;1;1;719;719
+"Fünftaktige Modusstudie";"Dorisch";2;"S Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;0;0;0;0;0;0;203;203
+"Fünftaktige Modusstudie";"Dorisch";3;"S SP4, T Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;5;5;114;114;0;0;226;226
+"Fünftaktige Modusstudie";"Dorisch";4;"S SP3, A Melodie, T SP2, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;3;3;72;72;3;3;488;488
+"Fünftaktige Modusstudie";"Dorisch";4;"S SP3, A SP4, T SP2, B Melodie";"Ja";"Unverändert";0;0;2;2;640;640;4;4;96;96;2;2;623;623
+"Fünftaktige Modusstudie";"Dorisch";4;"S Melodie, A SP2, T SP3, B SP1";"Ja";"Unverändert";0;0;1;1;340;340;3;3;56;56;1;1;331;331
+"Fünftaktige Modusstudie";"Phrygisch";2;"S Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;0;0;0;0;0;0;309;309
+"Fünftaktige Modusstudie";"Phrygisch";3;"S SP4, T Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;5;5;114;114;0;0;81;81
+"Fünftaktige Modusstudie";"Phrygisch";4;"S SP3, A Melodie, T SP2, B SP1";"Ja";"Unverändert";0;0;1;1;340;340;5;5;114;114;1;1;714;714
+"Fünftaktige Modusstudie";"Phrygisch";4;"S SP3, A SP4, T SP2, B Melodie";"Ja";"Unverändert";0;0;3;3;980;980;3;3;72;72;0;0;628;628
+"Fünftaktige Modusstudie";"Phrygisch";4;"S Melodie, A SP2, T SP3, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;3;3;68;68;0;0;881;881
+"Fünftaktige Modusstudie";"Lydisch";2;"S Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;1;1;24;24;0;0;255;255
+"Fünftaktige Modusstudie";"Lydisch";3;"S SP4, T Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;10;10;232;232;0;0;312;312
+"Fünftaktige Modusstudie";"Lydisch";4;"S SP3, A Melodie, T SP2, B SP1";"Ja";"Unverändert";0;0;1;1;340;340;3;3;66;66;1;1;620;620
+"Fünftaktige Modusstudie";"Lydisch";4;"S SP3, A SP4, T SP2, B Melodie";"Ja";"Unverändert";0;0;2;2;680;680;5;5;114;114;0;0;267;267
+"Fünftaktige Modusstudie";"Lydisch";4;"S Melodie, A SP2, T SP3, B SP1";"Ja";"Unverändert";0;0;2;2;560;560;7;7;150;150;2;2;1046;1046
+"Fünftaktige Modusstudie";"Mixolydisch";2;"S Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;1;1;18;18;1;1;9;9
+"Fünftaktige Modusstudie";"Mixolydisch";3;"S SP4, T Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;7;7;156;156;1;1;139;139
+"Fünftaktige Modusstudie";"Mixolydisch";4;"S SP3, A Melodie, T SP2, B SP1";"Ja";"Verbessert";0;0;1;0;340;0;7;3;168;76;1;1;747;424
+"Fünftaktige Modusstudie";"Mixolydisch";4;"S SP3, A SP4, T SP2, B Melodie";"Ja";"Unverändert";0;0;1;1;340;340;7;7;168;168;2;2;1518;1518
+"Fünftaktige Modusstudie";"Mixolydisch";4;"S Melodie, A SP2, T SP3, B SP1";"Ja";"Unverändert";0;0;1;1;340;340;4;4;78;78;1;1;339;339
+"Fünftaktige Modusstudie";"Äolisch";2;"S Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;0;0;0;0;0;0;240;240
+"Fünftaktige Modusstudie";"Äolisch";3;"S SP4, T Melodie, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;4;4;100;100;0;0;-47;-47
+"Fünftaktige Modusstudie";"Äolisch";4;"S SP3, A Melodie, T SP2, B SP1";"Ja";"Unverändert";0;0;1;1;340;340;3;3;72;72;2;2;911;911
+"Fünftaktige Modusstudie";"Äolisch";4;"S SP3, A SP4, T SP2, B Melodie";"Ja";"Unverändert";0;0;3;3;940;940;5;5;100;100;0;0;497;497
+"Fünftaktige Modusstudie";"Äolisch";4;"S Melodie, A SP2, T SP3, B SP1";"Ja";"Unverändert";0;0;1;1;340;340;2;2;38;38;1;1;677;677
+"Fux – D (Dorisch / Moll)";"Dorisch";4;"S CF, A SP2, T SP3, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;5;5;116;116;4;4;1142;1142
+"Fux – D Melodisch Moll";"Melodisch Moll";4;"S SP3, A SP4, T SP2, B CF";"Ja";"Unverändert";0;0;4;4;1320;1320;12;12;281;281;1;1;3169;3169
+"Klassisch – C-Dur (11 Takte)";"Dur";4;"S SP3, A SP2, T CF, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;11;11;249;249;2;2;2625;2625
+"Bogenform – G-Dur (9 Takte)";"Dur";4;"S SP4, A CF, T SP3, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;6;6;124;124;2;2;1392;1392
+"Klassisch – A Melodisch Moll (10 Takte)";"Melodisch Moll";3;"S SP3, T SP2, B CF";"Nein";"Unverändert";0;0;0;0;0;0;5;5;88;88;1;1;1514;1514
+"Schenker/Fux – F-Dur (11 Takte)";"Dur";2;"S SP3, B CF";"Nein";"Unverändert";0;0;0;0;0;0;0;0;0;0;2;2;1055;1055
+"Fux – E Phrygisch (10 Takte)";"Phrygisch";2;"S SP4, T CF";"Nein";"Unverändert";0;0;0;0;0;0;0;0;0;0;0;0;-115;-115
+"Fux – G Mixolydisch (12 Takte)";"Mixolydisch";4;"S CF, A SP4, T SP3, B SP1";"Nein";"Unverändert";0;0;0;0;0;0;9;9;210;210;4;4;2700;2700

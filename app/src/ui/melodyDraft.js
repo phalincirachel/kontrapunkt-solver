@@ -13,6 +13,14 @@ export function draftBarSteps(draft) {
   return barStepsFor(draft?.meter, EDITOR_QUARTER);
 }
 
+export function melodyPlaybackPiece(draft, voiceId) {
+  const score = detectAutoPickup(draft);
+  return {
+    ...score, totalSteps: timeBounds(score).end, activeVoiceIds: [voiceId],
+    voices: { [voiceId]: { role: 'melody', notes: score.notes } },
+  };
+}
+
 const LETTERS = 'CDEFGAB';
 const NATURAL = [0, 2, 4, 5, 7, 9, 11];
 const TEXT_DURATIONS = { whole: 'W', half: 'H', quarter: 'Q', eighth: 'E' };

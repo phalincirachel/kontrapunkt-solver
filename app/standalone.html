@@ -34,10 +34,13 @@
       font: 0.9rem/1.5 system-ui, 'Segoe UI', sans-serif;
     }
     .wrap { max-width: 1460px; margin: auto; padding: 14px clamp(14px, 2.2vw, 30px) 36px; }
+    main[aria-busy="true"] { visibility: hidden; }
+    #startupStatus { position: absolute; inset: 0 0 auto; color: var(--muted); }
     .page-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 14px; padding-bottom: 12px; }
     .page-header p { color: var(--muted); font-size: 0.83rem; }
     .page-header-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px; }
     .coffee-support {
+      margin-top: 20px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -52,7 +55,7 @@
       line-height: 1.45;
     }
     .coffee-support p { flex: 1 1 20rem; font-weight: 500; letter-spacing: 0.005em; }
-    .coffee-support button {
+    .coffee-support a {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -68,7 +71,8 @@
       font-weight: 700;
       letter-spacing: 0.045em;
     }
-    .coffee-support button:disabled { opacity: 1; }
+    .coffee-support a[href] { text-decoration: none; }
+    .coffee-support a[href]:hover { background: #e6dcc9; }
     .coffee-support svg { color: #966721; }
     h1, h2, h3 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; line-height: 1.1; }
     h1 { font-size: 1.95rem; color: var(--accent-dark); letter-spacing: -0.032em; margin: 0; }
@@ -81,7 +85,8 @@
     body[data-resizing="row"] { cursor: ns-resize; }
     .workspace {
       display: grid;
-      grid-template-columns: minmax(360px, 1fr) 16px var(--ensemble-w, 326px);
+      --splitter-w: 28px;
+      grid-template-columns: minmax(360px, 1fr) var(--splitter-w) var(--ensemble-w, 326px);
       grid-template-rows: var(--cantus-h, auto) 14px auto;
       gap: 0;
       align-items: start;
@@ -105,12 +110,18 @@
       flex-direction: column;
       overflow: hidden;
     }
-    .pane-cantus[data-sized="true"] > .pane-scroll {
+    .pane-cantus[data-sized="true"] > .pane-scroll,
+    #resultSection[data-sized="true"] > .pane-scroll,
+    .settings > .pane-scroll {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
       overflow-x: hidden;
-      padding-right: 2px;
+      /* Keep overlay scrollbars in the pane's outer padding, clear of the controls. */
+      margin-right: -13px;
+      padding-right: 13px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--muted) transparent;
     }
     .settings {
       grid-column: 3;
@@ -124,13 +135,6 @@
       padding: 13px 15px 15px;
       container-type: inline-size;
       container-name: ensemble;
-    }
-    .settings > .pane-scroll {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      overflow-x: hidden;
-      padding-right: 1px;
     }
     .settings[data-sized="true"] {
       height: var(--pane-h);
@@ -161,7 +165,6 @@
       padding: 12px 4px;
     }
     .ensemble-rail-tab:hover { background: var(--accent-light); }
-    .rail-tab-chevron { font-size: 1.2rem; line-height: 1; font-weight: 700; }
     .rail-tab-label {
       writing-mode: vertical-rl;
       transform: rotate(180deg);
@@ -182,7 +185,7 @@
     .pane-splitter-v {
       grid-column: 2;
       grid-row: 1 / 4;
-      width: 16px;
+      width: var(--splitter-w);
       align-self: stretch;
       cursor: ew-resize;
       flex-direction: column;
@@ -204,23 +207,22 @@
     .pane-edge-bottom[data-dragging="true"] .splitter-grip { background: var(--accent); }
     .splitter-collapse-btn {
       position: sticky;
-      top: 22px;
-      width: 16px;
-      height: 28px;
+      top: 24px;
+      width: 24px;
+      height: 30px;
       padding: 0;
-      margin-top: 10px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--paper);
+      margin-top: 12px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
       color: var(--muted);
-      font-size: 0.95rem;
-      line-height: 1;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 1px 3px rgba(23, 42, 36, 0.08);
     }
-    .splitter-collapse-btn:hover { background: var(--accent-light); border-color: #9ab8a7; color: var(--accent-dark); }
+    .splitter-collapse-btn:hover { background: var(--accent-light); color: var(--accent-dark); }
+    .splitter-collapse-btn:focus-visible { outline-offset: 0; }
+    .splitter-collapse-btn[aria-expanded="false"] svg { transform: rotate(180deg); }
     .pane-edge-bottom {
       position: absolute;
       left: 14px;
@@ -417,26 +419,24 @@
     #scoreContainer[data-mode="select"] { cursor: default; user-select: none; }
     .score-editor-drawer {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: 0fr;
-      opacity: 0;
-      transform: translateY(-6px);
-      pointer-events: none;
       margin-bottom: 0;
-      transition:
-        grid-template-rows 1s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 1s cubic-bezier(0.22, 1, 0.36, 1),
-        transform 1s cubic-bezier(0.22, 1, 0.36, 1),
-        margin-bottom 1s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: grid-template-rows 180ms ease-in-out, margin-bottom 180ms ease-in-out;
     }
     .score-editor-drawer.open {
       grid-template-rows: 1fr;
-      opacity: 1;
-      transform: translateY(0);
-      pointer-events: auto;
       margin-bottom: 10px;
+      transition-duration: 280ms;
     }
-    .score-editor-drawer-inner { overflow: hidden; min-height: 0; }
-    .score-editor-sheet { border-radius: 9px; }
+    .score-editor-drawer-inner {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      overflow: clip;
+      min-height: 0;
+    }
+    .score-editor-sheet { flex: none; border-radius: 9px; }
     .score-editor-sheet .editor-toolbar { border-bottom: 0; border-radius: 8px; }
     .score-editor-bar-status { padding: 4px 10px 6px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 0.77rem; }
     .import-voice-switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.8rem; }
@@ -484,12 +484,6 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-    }
-    #resultSection[data-sized="true"] > .pane-scroll {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      padding-right: 2px;
     }
     #searchPreview { overflow-anchor: none; margin-block: 10px; }
     /* While the solver searches, its intermediate states take the place of the score. */
@@ -613,10 +607,10 @@
         max-height: none !important;
         overflow: visible !important;
       }
-      .pane-scroll { overflow: visible !important; padding-right: 0 !important; }
-      .settings { padding: 14px 15px; container-type: normal; }
+      .pane-scroll { overflow: visible !important; margin-right: 0 !important; padding-right: 0 !important; }
+      .settings, .settings[data-collapsed="true"] { padding: 14px 15px; container-type: normal; }
       .settings[data-collapsed="true"] > .pane-scroll { display: block; }
-      .pane-splitter, .pane-edge-bottom, .ensemble-rail-tab, #layoutResetBtn { display: none !important; }
+      .pane-splitter, .pane-edge-bottom, .ensemble-rail-tab { display: none !important; }
       .voice-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: 24px; }
       #resultSection { margin-top: 0; }
     }
@@ -649,8 +643,47 @@
       .editor-tools.editor-history { margin-left: 0; }
       .editor-footer { padding-inline: 7px; }
     }
+    @media (prefers-reduced-motion: no-preference) {
+      .splitter-collapse-btn svg { transition: transform 180ms ease-in-out; }
+      .mixer-popover, .issue-popover, dialog[open] {
+        animation: reveal-panel 180ms cubic-bezier(.2,.7,.25,1);
+      }
+      dialog[open]::backdrop { animation: dim-backdrop 180ms ease-out; }
+      @keyframes reveal-panel {
+        from { opacity: 0; transform: translateY(-8px); }
+      }
+      @keyframes dim-backdrop { from { opacity: 0; } }
+      @supports (interpolate-size: allow-keywords) {
+        details::details-content, .range-popover, .editor-text {
+          interpolate-size: allow-keywords;
+          overflow: clip;
+          transition: height 220ms ease-in-out, opacity 160ms ease-out,
+                      content-visibility 220ms allow-discrete, display 220ms allow-discrete;
+        }
+        details:not([open])::details-content, .range-popover[hidden], .editor-text[hidden] {
+          height: 0;
+          opacity: 0;
+        }
+        @starting-style {
+          .range-popover, .editor-text { height: 0; opacity: 0; }
+        }
+      }
+      @supports not (interpolate-size: allow-keywords) {
+        details[open] > :not(summary), .range-popover, .editor-text {
+          animation: reveal-panel 180ms ease-out;
+        }
+      }
+    }
     @media (prefers-reduced-motion: reduce) {
-      .score-editor-drawer, .progress-fill, .rule-pill-btn { transition: none; }
+      .progress-fill, .rule-pill-btn { transition: none; }
+      .score-editor-drawer, .score-editor-drawer.open {
+        transition: grid-template-rows 140ms ease-out, margin-bottom 140ms ease-out;
+      }
+      .score-editor-drawer-inner { justify-content: flex-start; }
+      .score-editor-drawer.open .editor-sheet,
+      .mixer-popover, .issue-popover, dialog[open], .range-popover, .editor-text,
+      details[open] > :not(summary) { animation: fade-panel 140ms ease-out; }
+      @keyframes fade-panel { from { opacity: 0; } }
       .beat-guide { animation: none; }
     }
     .issue-popover { position:fixed; z-index:100; width:min(340px,calc(100vw - 16px)); max-height:60vh; overflow:auto;
@@ -684,7 +717,6 @@
     #repairStatus, #recomposeHint { font-size:.84rem; overflow-wrap:anywhere }
     #recomposeHint { color:var(--muted) }
     #selectionLock[aria-pressed=true] { border-color:#087f78; color:#087f78 }
-    #layoutResetBtn { color: var(--muted); }
     #ruleDialog { width:min(940px,96vw); padding-top:0; overscroll-behavior:contain }
     .rule-menu-head { display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:white; padding:8px 0; z-index:1 }
     .catalog h3 { margin:20px 0 7px; color:var(--accent); font-size:.96rem }
@@ -709,11 +741,26 @@
   </style>
 </head>
 <body>
-  <main class="wrap">
+  <div class="wrap" id="startupStatus" role="status">Please enable JavaScript to load the score.</div>
+  <script>
+    {
+      const status = document.getElementById('startupStatus');
+      let de = false;
+      try { de = localStorage.getItem('counterpoint_lang') === 'de'; } catch { /* Storage is optional. */ }
+      if (de) status.lang = 'de';
+      status.textContent = de ? 'Partitur wird geladen…' : 'Loading score…';
+      window.addEventListener('load', () => {
+        if (!status.isConnected) return;
+        status.textContent = de
+          ? 'Die Partitur konnte nicht geladen werden. Bitte lade die Seite neu oder öffne die Offline-Version.'
+          : 'The score could not load. Reload the page or open the offline version.';
+      }, { once: true });
+    }
+  </script>
+  <main class="wrap" aria-busy="true">
     <header class="page-header">
       <h1 id="appTitle">Counterpoint</h1>
       <div class="page-header-actions">
-        <button type="button" class="btn-sm" id="layoutResetBtn" hidden>Reset layout</button>
         <button type="button" class="btn-sm" id="ruleMenuBtn">Rules</button>
         <dialog id="ruleDialog" aria-label="Rules"></dialog>
         <button type="button" class="btn-sm lang-toggle" id="langToggleBtn" aria-label="Switch language (EN / DE)" title="Switch language (EN / DE)">
@@ -906,7 +953,7 @@
         </div>
         </div>
         <button type="button" class="ensemble-rail-tab" id="ensembleRailTab" aria-label="Expand Ensemble panel" hidden>
-          <span class="rail-tab-chevron" aria-hidden="true">‹</span>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg>
           <span class="rail-tab-label" id="ensembleRailLabel">Ensemble</span>
         </button>
         <div class="pane-edge-bottom" id="resizeEnsembleBottom" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize Ensemble height" title="Drag edge to resize · Double-click to reset">
@@ -915,7 +962,9 @@
       </section>
 
       <div class="pane-splitter pane-splitter-v" id="splitMainEnsemble" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize Ensemble width" title="Drag edge to resize · Double-click to reset">
-        <button type="button" class="splitter-collapse-btn" id="ensembleCollapseBtn" aria-label="Collapse Ensemble panel" title="Collapse Ensemble panel" aria-expanded="true">›</button>
+        <button type="button" class="splitter-collapse-btn" id="ensembleCollapseBtn" aria-label="Collapse Ensemble panel" title="Collapse Ensemble panel" aria-controls="ensemblePane" aria-expanded="true">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg>
+        </button>
         <span class="splitter-grip" aria-hidden="true"></span>
       </div>
 
@@ -927,7 +976,7 @@
       </div>
       <div class="toolbar">
         <div class="btn-group">
-          <button type="button" class="btn-sm" id="editScoreBtn">Edit</button>
+          <button type="button" class="btn-sm" id="editScoreBtn" aria-controls="scoreEditorDrawer" aria-expanded="false">Edit</button>
           <button type="button" class="btn-sm btn-play" id="playBtn">▶ Play</button>
           <button type="button" class="btn-sm" id="pauseAudioBtn" disabled>⏸ Pause</button>
           <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stop</button>
@@ -962,7 +1011,7 @@
       </div>
       <details class="input-options" id="scoreAssignments"></details>
       <dialog id="chordDialog"></dialog>
-      <div class="score-editor-drawer" id="scoreEditorDrawer" aria-hidden="true">
+      <div class="score-editor-drawer" id="scoreEditorDrawer" aria-hidden="true" inert>
         <div class="score-editor-drawer-inner">
           <div class="editor-sheet score-editor-sheet">
             <div class="editor-toolbar" id="scoreEditorToolbar" role="group">
@@ -1042,19 +1091,16 @@
       </section>
     </div>
     <button type="button" class="btn-sm" id="cameraBtn" aria-pressed="false" hidden></button>
-  </main>
-  <!-- Inaktive Vorlage. Kein Zahlungsziel und keine automatische Anzeige. -->
-  <template id="coffeeSupport">
-    <aside class="coffee-support" lang="de">
-      <p>Die App ist kostenlos. Wenn du bei ihrer Erhaltung helfen möchtest, gib mir gerne einen Kaffee aus.</p>
-      <button type="button" disabled>
+    <aside class="coffee-support" id="coffeeSupport">
+      <p id="coffeeMessage"></p>
+      <a id="coffeeLink" target="_blank" rel="noopener noreferrer">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4 10h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h2a3 3 0 0 1 0 6h-2M2 21h17M8 7c-2-2 2-2 0-4M12 7c-2-2 2-2 0-4"/>
         </svg>
-        PayPal
-      </button>
+        PayPal <span id="coffeeStatus"></span>
+      </a>
     </aside>
-  </template>
+  </main>
   <!--
 Vex Flow - A JavaScript library for rendering music notation.
 Copyright (c) 2010 Mohit Muthanna Cheppudira
@@ -12212,9 +12258,36 @@ function noWorse(a,b) {
   return costs.every(k=>a[k]<=b[k]) && (a.styleExceptions?.length ?? 0)<=(b.styleExceptions?.length ?? 0);
 }
 
+function preservesTexture(candidate, original) {
+  return candidate.rhythmWarnings <= original.rhythmWarnings &&
+    candidate.overlaps <= original.overlaps && candidate.clashCost <= original.clashCost &&
+    candidate.roughCost <= original.roughCost;
+}
+
+// Compare the same two scores in the solver, the editor and both profile views.
+// A lower total penalty alone could hide a new warning in another category.
+function improvesDissonance(original, alternative, profile) {
+  if (!compatible(original, alternative)) return false;
+  const a = review(alternative, profile, false);
+  const b = review(original, profile, false);
+  return a.views[1].yellowCount < b.views[1].yellowCount && a.views[1].yellowCost < b.views[1].yellowCost &&
+    a.views.every((v,i) => !v.aborted && !v.redCount && noWorse(v,b.views[i]) &&
+      v.strictNoteCount <= b.views[i].strictNoteCount) &&
+    preservesTexture(a,b) &&
+    computeMusicalityPenalty(alternative,a.reference) <= computeMusicalityPenalty(original,b.reference) &&
+    computeMusicalityPenalty(alternative,a.views[1]) <= computeMusicalityPenalty(original,b.views[1]);
+}
+function pickTiedWinner(tied, random = Math.random) {
+  const pool = tied.some(x => x.motif) ? tied.filter(x => x.motif) : tied;
+  const bestMusic = Math.min(...pool.map(x => x.music));
+  const best = pool.filter(x => x.music === bestMusic);
+  const pick = best.length === 1 ? 0 : Math.min(best.length - 1, Math.floor(random() * best.length));
+  return best[pick];
+}
+
 // Only after normal search and repair. Keep the best rule class separate
 // from all style decisions: there is no motif bonus in any search score.
-function chooseVariants(result, finalists, { profile, dissonance, effort, shouldCancel, compareVersions }) {
+function chooseVariants(result, finalists, { profile, dissonance, effort, shouldCancel, random = Math.random }) {
   if (result.validation.redCount || result.piece.foundation) return;
   const original = review(result.piece, profile, dissonance);
   if (original.views.some(v => v.aborted || v.redCount)) return;
@@ -12236,9 +12309,7 @@ function chooseVariants(result, finalists, { profile, dissonance, effort, should
     // score is safe only when none of the other views or textures deteriorate.
     const saves = candidate.views.some((v,i) => lessCostly(v, original.views[i]));
     if (saves) cheaper = true;
-    if (candidate.rhythmWarnings > original.rhythmWarnings ||
-        candidate.overlaps > original.overlaps || candidate.clashCost > original.clashCost ||
-        candidate.roughCost > original.roughCost) return;
+    if (!preservesTexture(candidate, original)) return;
     if (saves && candidate.views.every((v,i) => noWorse(v,(improvement ?? original).views[i]))) {
       candidate.music = computeMusicalityPenalty(piece,candidate.reference);
       if (!improvement || candidate.views.some((v,i)=>lessCostly(v,improvement.views[i])) ||
@@ -12262,16 +12333,9 @@ function chooseVariants(result, finalists, { profile, dissonance, effort, should
     x.motif = motifReply(x.piece);
     x.music = computeMusicalityPenalty(x.piece, x.reference);
   }
-  const replies = tied.filter(x => x.motif).sort((a,b) => a.music-b.music);
-  const winner = replies[0] ?? original;
-  const other = winner === original
-    ? tied.slice(1).sort((a,b) => Number(!!a.motif) - Number(!!b.motif) || a.music-b.music)[0] : original;
-  if (winner !== original) applyCandidate(result,winner);
+  const winner = pickTiedWinner(tied, random);
+  if (winner !== original) applyCandidate(result, winner);
   if (winner.motif) result.motif = winner.motif;
-  if (compareVersions) {
-    result.alternative = { piece: other.piece, musicalityPenalty: other.music,
-      motif: other.motif, cantusTranspositionSemitones: result.cantusTranspositionSemitones };
-  }
 }
 
 function applyCandidate(result,winner) {
@@ -12284,6 +12348,8 @@ function applyCandidate(result,winner) {
 
 __exports.sameRuleCosts = sameRuleCosts;
 __exports.motifReply = motifReply;
+__exports.improvesDissonance = improvesDissonance;
+__exports.pickTiedWinner = pickTiedWinner;
 __exports.chooseVariants = chooseVariants;
 },
 "src/solver/skeleton.js": function(__exports, __require) {
@@ -18663,7 +18729,7 @@ const { EAR, roughMoments } = __require("src/solver/ear.js");
 const { dissonantInterval } = __require("src/theory/dissonance.js");
 const { solveSpeciesFive } = __require("src/solver/speciesFive.js");
 const { repairScore } = __require("src/solver/repair.js");
-const { chooseVariants } = __require("src/solver/variants.js");
+const { chooseVariants, improvesDissonance } = __require("src/solver/variants.js");
 const { profileRank, searchWithProfile } = __require("src/solver/profileSearch.js");
 const { solveFixedMelody } = __require("src/solver/fixedMelody.js");
 const SEARCH_PROFILES = {
@@ -18741,10 +18807,38 @@ async function solveCounterpoint(options, plannedEntries = null) {
   if (plannedEntries) return solveBase(options,plannedEntries);
   const started=Date.now();
   const profile=options.ruleProfile ? normalizeProfile(options.ruleProfile) : {};
+  const dissonance=options.dissonance || Object.keys(profile).some(key => key.startsWith('Y61_'));
+  let percent = 0;
+  const progress = (info, next) => {
+    percent = Math.max(percent, Math.min(99, next));
+    options.onProgress?.({ ...info, percent, elapsedMs: Date.now() - started });
+  };
+  let result = await solvePass({ ...options, onProgress: info => progress(info, info.percent) }, profile, dissonance);
+  // The editor also judges simultaneous attacks. Preserve the normal winner
+  // unless a second search removes a visible warning without other losses.
+  if (options.effort === 'deep' && !dissonance && !options.foundation && !options.donor &&
+      !result.validation.redCount && !result.piece.foundation) {
+    const display = validatePiece(result.piece, { dissonance: true });
+    if (display.violations.some(v => v.code === 'Y61_DISSONANCE' && v.severity === 'yellow')) {
+      const alternative = await solvePass({
+        ...options,
+        onRepair: null,
+        onProgress: info => progress(info, 97 + Math.round(info.percent / 50)),
+      }, profile, true);
+      if (improvesDissonance(result.piece, alternative.piece, profile)) result = alternative;
+      result.dissonanceRetry = true;
+    }
+  }
+  result.effort = options.effort ?? 'standard';
+  result.elapsedMs=Date.now()-started;
+  options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
+  return result;
+}
+
+async function solvePass(options, profile, dissonance) {
   const custom=Object.keys(profile).length>0;
   const finalists = [];
   const explore = !options.foundation && !options.donor;
-  const dissonance=options.dissonance || Object.keys(profile).some(key => key.startsWith('Y61_'));
   const input={...options, dissonance, finalists: explore ? finalists : null,
     onProgress:info=>{if(info.phase!=='done') options.onProgress?.(info);}};
   const result=custom ? await searchWithProfile(input, solveBase) : await solveBase(input);
@@ -18765,14 +18859,12 @@ async function solveCounterpoint(options, plannedEntries = null) {
   }
   if (explore) {
     chooseVariants(result, finalists, {
-      profile, effort: options.effort, compareVersions: options.compareVersions,
+      profile, effort: options.effort,
       dissonance,
       shouldCancel: options.shouldCancel,
     });
   }
   if (custom) result.score=profileRank(result.validation,result.musicalityPenalty,result.piece.harmonicRhythm==='half-bars');
-  result.elapsedMs=Date.now()-started;
-  options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
   return result;
 }
 
@@ -23561,7 +23653,6 @@ const DICT = Object.freeze({
     mixerSolo: 'Solo',
     mixerReset: 'Reset',
     mixerVolume: 'Volume',
-    layoutResetBtn: 'Reset layout',
     paneResizeHint: 'Drag edge to resize · Double-click to reset',
     paneResizeEnsembleW: 'Resize Ensemble width',
     paneResizeCantusH: 'Resize Cantus and Score height',
@@ -23710,7 +23801,6 @@ const DICT = Object.freeze({
     mixerSolo: 'Solo',
     mixerReset: 'Zurücksetzen',
     mixerVolume: 'Lautstärke',
-    layoutResetBtn: 'Layout zurücksetzen',
     paneResizeHint: 'Am Rand ziehen zum Skalieren · Doppelklick zum Zurücksetzen',
     paneResizeEnsembleW: 'Breite der Besetzung anpassen',
     paneResizeCantusH: 'Höhe von Cantus und Partitur anpassen',
@@ -24874,6 +24964,13 @@ const EDITOR_DURATIONS = { whole: 8, half: 4, quarter: 2, eighth: 1 };
 function draftBarSteps(draft) {
   return barStepsFor(draft?.meter, EDITOR_QUARTER);
 }
+function melodyPlaybackPiece(draft, voiceId) {
+  const score = detectAutoPickup(draft);
+  return {
+    ...score, totalSteps: timeBounds(score).end, activeVoiceIds: [voiceId],
+    voices: { [voiceId]: { role: 'melody', notes: score.notes } },
+  };
+}
 
 const LETTERS = 'CDEFGAB';
 const NATURAL = [0, 2, 4, 5, 7, 9, 11];
@@ -25343,6 +25440,7 @@ __exports.EDITOR_QUARTER = EDITOR_QUARTER;
 __exports.EDITOR_BAR = EDITOR_BAR;
 __exports.EDITOR_DURATIONS = EDITOR_DURATIONS;
 __exports.draftBarSteps = draftBarSteps;
+__exports.melodyPlaybackPiece = melodyPlaybackPiece;
 __exports.staffPosition = staffPosition;
 __exports.noteAtPosition = noteAtPosition;
 __exports.writtenPitch = writtenPitch;
@@ -27712,7 +27810,8 @@ function initResultEditor({
     if (!draft || !res?.piece) {
       guide.hide();
       scoreView?.setEditSelection(null);
-      if (readout) readout.textContent = '';
+      // Keep the last line in place while the drawer slides closed.
+      if (readout && !drawer.inert) readout.textContent = '';
       return;
     }
 
@@ -27780,11 +27879,17 @@ function initResultEditor({
     deleteBtn.disabled = !hasRange() && (mode === 'select' || !note);
   }
 
+  function setDrawerOpen(open) {
+    drawer.classList.toggle('open', open);
+    drawer.inert = !open;
+    drawer.setAttribute('aria-hidden', String(!open));
+    document.getElementById('editScoreBtn').setAttribute('aria-expanded', String(open));
+  }
+
   function openDrawerFor(voiceId, nextStep) {
     activeVoiceId = voiceId;
     step = Math.max(timeBounds(getPieceDraft()).start,nextStep);
-    drawer.classList.add('open');
-    drawer.setAttribute('aria-hidden', 'false');
+    setDrawerOpen(true);
     syncToolsFromSelection();
     paint();
   }
@@ -27793,8 +27898,8 @@ function initResultEditor({
     guide.hide();
     mode = 'select';
     inputAlter = null;
-    drawer.classList.remove('open');
-    drawer.setAttribute('aria-hidden', 'true');
+    if (drawer.contains(document.activeElement)) container.focus({ preventScroll: true });
+    setDrawerOpen(false);
     activeVoiceId = null;
     clearRange();
     keyboardPosition = null;
@@ -28026,8 +28131,7 @@ function initResultEditor({
       const range = selectStepRangeFromMarquee(cells, rect, barGrid, res.piece.measures);
       if (range) {
         activeVoiceId = targetVoice;
-        drawer.classList.add('open');
-        drawer.setAttribute('aria-hidden', 'false');
+        setDrawerOpen(true);
         setRange(range.startStep * scale, range.endStep * scale);
         step = range.startStep * scale;
         if (!isLive) syncToolsFromSelection();
@@ -28403,10 +28507,9 @@ function renderComparison(state, play, decide) {
   root.hidden = !state;
   if (!state) return;
   const {base,next,window:w,kind} = state;
-  const title = element('strong',kind === 'solve'
-    ? uiText('Zwei Fassungen mit gleichen Regelkosten','Two versions with identical rule costs')
-    : kind === 'repair' ? uiText('Punktuelle Änderung','Local revision')
-      : uiText('Neuer Satz mit Fixierungen','Recomposition with locks'));
+  const title = element('strong',kind === 'repair'
+    ? uiText('Punktuelle Änderung','Local revision')
+    : uiText('Neuer Satz mit Fixierungen','Recomposition with locks'));
   title.id='comparisonTitle';
   const copy = element('p');
   copy.append(title);
@@ -28686,7 +28789,6 @@ function initPaneLayout({ onResize } = {}) {
   const resizeScoreBottom = document.getElementById('resizeScoreBottom');
   const collapseBtn = document.getElementById('ensembleCollapseBtn');
   const railTab = document.getElementById('ensembleRailTab');
-  const resetBtn = document.getElementById('layoutResetBtn');
   if (!workspace || !cantusPane || !ensemblePane || !scorePane) {
     return { refreshLocale() {} };
   }
@@ -28702,20 +28804,14 @@ function initPaneLayout({ onResize } = {}) {
   };
 
   function maxEnsembleWidth() {
+    // In the stacked layout the workspace width says nothing about the saved desktop split.
+    if (window.innerWidth <= 925) return 540;
     const wsW = workspace.clientWidth || 1200;
-    return Math.max(MIN_ENSEMBLE_W, Math.min(540, wsW - MIN_MAIN_W - 14));
+    return Math.max(MIN_ENSEMBLE_W, Math.min(540, wsW - MIN_MAIN_W - (splitV?.offsetWidth ?? 0)));
   }
 
   function clampEnsembleWidth(w) {
     return Math.round(Math.max(MIN_ENSEMBLE_W, Math.min(maxEnsembleWidth(), w)));
-  }
-
-  function isCustomized() {
-    return state.ensembleCollapsed
-      || Math.abs(state.ensembleW - DEFAULT_ENSEMBLE_W) > 1
-      || state.cantusH != null
-      || state.ensembleH != null
-      || state.scoreH != null;
   }
 
   function apply() {
@@ -28726,7 +28822,6 @@ function initPaneLayout({ onResize } = {}) {
     ensemblePane.dataset.collapsed = String(state.ensembleCollapsed);
     if (railTab) railTab.hidden = !state.ensembleCollapsed;
     if (collapseBtn) {
-      collapseBtn.textContent = state.ensembleCollapsed ? '‹' : '›';
       collapseBtn.setAttribute('aria-expanded', String(!state.ensembleCollapsed));
       if (lastTFn) {
         const lbl = lastTFn(state.ensembleCollapsed ? 'paneExpandEnsemble' : 'paneCollapseEnsemble');
@@ -28765,7 +28860,6 @@ function initPaneLayout({ onResize } = {}) {
       delete scorePane.dataset.sized;
     }
 
-    if (resetBtn) resetBtn.hidden = !isCustomized();
     writeSaved(state);
     if (onResize) onResize();
   }
@@ -28819,6 +28913,7 @@ function initPaneLayout({ onResize } = {}) {
     apply();
   });
   splitV?.addEventListener('keydown', (e) => {
+    if (e.target !== splitV) return;
     const step = e.shiftKey ? 56 : 24;
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
@@ -28848,6 +28943,7 @@ function initPaneLayout({ onResize } = {}) {
   railTab?.addEventListener('click', () => {
     state.ensembleCollapsed = false;
     apply();
+    collapseBtn?.focus({ preventScroll: true });
   });
 
   // 2. Horizontal splitter: Cantus <-> Score
@@ -28931,16 +29027,6 @@ function initPaneLayout({ onResize } = {}) {
     }
   });
 
-  // Reset all panes to smart start position
-  resetBtn?.addEventListener('click', () => {
-    state.ensembleW = DEFAULT_ENSEMBLE_W;
-    state.ensembleCollapsed = false;
-    state.cantusH = null;
-    state.ensembleH = null;
-    state.scoreH = null;
-    apply();
-  });
-
   window.addEventListener('resize', () => {
     if (window.innerWidth > 925 && !state.ensembleCollapsed) {
       const clamped = clampEnsembleWidth(state.ensembleW);
@@ -28983,9 +29069,6 @@ function initPaneLayout({ onResize } = {}) {
         railTab.setAttribute('title', tFn('paneExpandEnsemble'));
         const railLabel = document.getElementById('ensembleRailLabel');
         if (railLabel) railLabel.textContent = tFn('settingsTitle');
-      }
-      if (resetBtn) {
-        resetBtn.textContent = tFn('layoutResetBtn');
       }
     },
   };
@@ -29622,7 +29705,7 @@ const { solveCounterpoint } = __require("src/solver/solver.js");
 const { CounterpointAudioPlayer } = __require("src/ui/audioPlayer.js");
 const { EFFORT_LABELS, ENSEMBLE_PRESET_LABELS, MODE_LABELS, PRESET_LABELS, TONIC_NAMES, VOICE_ROLE_LABELS, voiceRoleLabel, formatSpelling, getLang, onLangChange, severityInfo, t, toggleLang, translateDiagnosticDetail, voiceName } = __require("src/ui/i18n.js");
 const { initMelodyEditor } = __require("src/ui/melodyEditor.js");
-const { detectAutoPickup, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, parseMelodyDraft } = __require("src/ui/melodyDraft.js");
+const { detectAutoPickup, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, melodyPlaybackPiece, parseMelodyDraft } = __require("src/ui/melodyDraft.js");
 const { initResultEditor } = __require("src/ui/resultEditor.js");
 const { issueText, issuePosition, closeIssuePopup } = __require("src/ui/diagnostics.js");
 const { renderScore } = __require("src/ui/scoreRenderer.js");
@@ -29981,7 +30064,6 @@ function initApp() {
     if (!pop) return;
     if (openRangeVoiceId !== vId) {
       pop.hidden = true;
-      pop.replaceChildren();
       document.getElementById(`voiceBadge_${vId}`)?.setAttribute('aria-expanded', 'false');
       return;
     }
@@ -30286,10 +30368,7 @@ function initApp() {
   melodyPlay.addEventListener('click', () => {
     if (melodyPlayingState) { player.stop(); return; }
     player.stop();
-    const playDraft = detectAutoPickup(editor.draft);
-    const { measures, stepsPerQuarter, notes } = playDraft;
-    player.play({ ...playDraft, totalSteps: measures * draftBarSteps(playDraft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
-      voices: { [lastCantusVoice]: { role: 'melody', notes } } }, Number(bpmSlider.value), {
+    player.play(melodyPlaybackPiece(editor.draft, lastCantusVoice), Number(bpmSlider.value), {
       onStepChange: step => {
         editor.setPlayback(step);
         if (step < 0) {
@@ -30644,7 +30723,6 @@ function initApp() {
       autoTransposeCf: autoTransposeCheck.checked,
       effort: effortSelect.value,
       ruleProfile: ruleMenu.current(),
-      compareVersions: true,
       bpm: parseInt(bpmSlider.value, 10),
     };
 
@@ -30660,6 +30738,11 @@ function initApp() {
     ruleMenu.localize();
     document.title = t('pageTitle');
     document.getElementById('appTitle').textContent = t('appHeading');
+    document.getElementById('coffeeMessage').textContent = uiText(
+      'Die App ist kostenlos. Wenn du bei ihrer Erhaltung helfen möchtest, gib mir gerne einen Kaffee aus.',
+      'This app is free. If you’d like to help keep it running, you can buy me a coffee.');
+    document.getElementById('coffeeStatus').textContent = document.getElementById('coffeeLink').href
+      ? '' : uiText('· Link folgt', '· Link pending');
     langToggleBtn.setAttribute('aria-label', t('langToggleTitle'));
     langToggleBtn.setAttribute('title', t('langToggleTitle'));
     for (const span of langToggleBtn.querySelectorAll('.lang-opt')) {
@@ -30888,6 +30971,8 @@ function initApp() {
     if (!lastResult || !scoreContainer.clientWidth || scoreWidth === scoreContainer.clientWidth) return;
     updateScore();
   }).observe(scoreContainer);
+  document.querySelector('main').removeAttribute('aria-busy');
+  document.getElementById('startupStatus').remove();
 }
 
 function resetTransport() {
@@ -31362,7 +31447,7 @@ function refreshLocalizedResult(data) {
 
   const exceptions = validation.styleExceptions ?? [];
   const summary = [
-    label,
+    custom ? label : uiText('Standardregeln', 'Default rules'),
     ...['red','yellow','green'].map((level,i)=>{
       const count = validation[level+'Count'];
       const points = custom && count ? ' ('+validation[level+'Cost']+' '+uiText('Pkt.','pts')+')' : '';
@@ -31372,6 +31457,8 @@ function refreshLocalizedResult(data) {
   if (exceptions.length) summary.push(`${exceptions.length} ${t(exceptions.length === 1 ? 'extraHarmonySingular' : 'extraHarmonyPlural')}`);
   if (data.extraDissonanceCheck) summary.push(uiText('inkl. zusätzlicher Dissonanzprüfung','includes an additional dissonance check'));
   const checked = data.imported || data.revision>0;
+  if (!checked && EFFORT_LABELS[data.effort]) summary.unshift(EFFORT_LABELS[data.effort][getLang()]);
+  if (!checked && data.dissonanceRetry) summary.push(uiText('zweiter Suchlauf mit Dissonanzprüfung','second search with dissonance checks'));
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
   if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
@@ -31453,11 +31540,11 @@ function decideComparison(state,useB) {
 function presentSolve(result) {
   const bpm=Number(document.getElementById('bpmSlider').value);
   const base=checkedResult(result.piece,result,bpm);
+  base.effort = result.effort;
+  base.dissonanceRetry = result.dissonanceRetry;
   const foundDissonance = v=>v.violations.some(x=>x.code.startsWith('Y61_'));
-  base.extraDissonanceCheck=foundDissonance(base.reference) && !foundDissonance(result.reference ?? result.validation);
+  base.extraDissonanceCheck=!result.dissonanceRetry && foundDissonance(base.reference) && !foundDissonance(result.reference ?? result.validation);
   presentResult(base);
-  const alt=result.alternative;
-  if (alt) stageComparison(checkedResult(alt.piece,{...alt,revision:base.revision},bpm),'solve',result.motif);
 }
 
 function presentResult(data) {

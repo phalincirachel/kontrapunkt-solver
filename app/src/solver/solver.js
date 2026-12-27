@@ -27,7 +27,7 @@ import { EAR, roughMoments } from './ear.js';
 import { dissonantInterval } from '../theory/dissonance.js';
 import { solveSpeciesFive } from './speciesFive.js';
 import { repairScore } from './repair.js';
-import { chooseVariants } from './variants.js';
+import { chooseVariants, improvesDissonance } from './variants.js';
 import { profileRank, searchWithProfile } from './profileSearch.js';
 import { solveFixedMelody } from './fixedMelody.js';
 
@@ -107,10 +107,38 @@ export async function solveCounterpoint(options, plannedEntries = null) {
   if (plannedEntries) return solveBase(options,plannedEntries);
   const started=Date.now();
   const profile=options.ruleProfile ? normalizeProfile(options.ruleProfile) : {};
+  const dissonance=options.dissonance || Object.keys(profile).some(key => key.startsWith('Y61_'));
+  let percent = 0;
+  const progress = (info, next) => {
+    percent = Math.max(percent, Math.min(99, next));
+    options.onProgress?.({ ...info, percent, elapsedMs: Date.now() - started });
+  };
+  let result = await solvePass({ ...options, onProgress: info => progress(info, info.percent) }, profile, dissonance);
+  // The editor also judges simultaneous attacks. Preserve the normal winner
+  // unless a second search removes a visible warning without other losses.
+  if (options.effort === 'deep' && !dissonance && !options.foundation && !options.donor &&
+      !result.validation.redCount && !result.piece.foundation) {
+    const display = validatePiece(result.piece, { dissonance: true });
+    if (display.violations.some(v => v.code === 'Y61_DISSONANCE' && v.severity === 'yellow')) {
+      const alternative = await solvePass({
+        ...options,
+        onRepair: null,
+        onProgress: info => progress(info, 97 + Math.round(info.percent / 50)),
+      }, profile, true);
+      if (improvesDissonance(result.piece, alternative.piece, profile)) result = alternative;
+      result.dissonanceRetry = true;
+    }
+  }
+  result.effort = options.effort ?? 'standard';
+  result.elapsedMs=Date.now()-started;
+  options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
+  return result;
+}
+
+async function solvePass(options, profile, dissonance) {
   const custom=Object.keys(profile).length>0;
   const finalists = [];
   const explore = !options.foundation && !options.donor;
-  const dissonance=options.dissonance || Object.keys(profile).some(key => key.startsWith('Y61_'));
   const input={...options, dissonance, finalists: explore ? finalists : null,
     onProgress:info=>{if(info.phase!=='done') options.onProgress?.(info);}};
   const result=custom ? await searchWithProfile(input, solveBase) : await solveBase(input);
@@ -131,14 +159,12 @@ export async function solveCounterpoint(options, plannedEntries = null) {
   }
   if (explore) {
     chooseVariants(result, finalists, {
-      profile, effort: options.effort, compareVersions: options.compareVersions,
+      profile, effort: options.effort,
       dissonance,
       shouldCancel: options.shouldCancel,
     });
   }
   if (custom) result.score=profileRank(result.validation,result.musicalityPenalty,result.piece.harmonicRhythm==='half-bars');
-  result.elapsedMs=Date.now()-started;
-  options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
   return result;
 }
 

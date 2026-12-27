@@ -43,7 +43,7 @@ import {
   voiceName,
 } from './i18n.js';
 import { initMelodyEditor } from './melodyEditor.js';
-import { detectAutoPickup, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, parseMelodyDraft } from './melodyDraft.js';
+import { detectAutoPickup, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, melodyPlaybackPiece, parseMelodyDraft } from './melodyDraft.js';
 import { initResultEditor } from './resultEditor.js';
 import { issueText, issuePosition, closeIssuePopup } from './diagnostics.js';
 import { renderScore } from './scoreRenderer.js';
@@ -404,7 +404,6 @@ export function initApp() {
     if (!pop) return;
     if (openRangeVoiceId !== vId) {
       pop.hidden = true;
-      pop.replaceChildren();
       document.getElementById(`voiceBadge_${vId}`)?.setAttribute('aria-expanded', 'false');
       return;
     }
@@ -709,10 +708,7 @@ export function initApp() {
   melodyPlay.addEventListener('click', () => {
     if (melodyPlayingState) { player.stop(); return; }
     player.stop();
-    const playDraft = detectAutoPickup(editor.draft);
-    const { measures, stepsPerQuarter, notes } = playDraft;
-    player.play({ ...playDraft, totalSteps: measures * draftBarSteps(playDraft), stepsPerQuarter, activeVoiceIds: [lastCantusVoice],
-      voices: { [lastCantusVoice]: { role: 'melody', notes } } }, Number(bpmSlider.value), {
+    player.play(melodyPlaybackPiece(editor.draft, lastCantusVoice), Number(bpmSlider.value), {
       onStepChange: step => {
         editor.setPlayback(step);
         if (step < 0) {
@@ -1067,7 +1063,6 @@ export function initApp() {
       autoTransposeCf: autoTransposeCheck.checked,
       effort: effortSelect.value,
       ruleProfile: ruleMenu.current(),
-      compareVersions: true,
       bpm: parseInt(bpmSlider.value, 10),
     };
 
@@ -1083,6 +1078,11 @@ export function initApp() {
     ruleMenu.localize();
     document.title = t('pageTitle');
     document.getElementById('appTitle').textContent = t('appHeading');
+    document.getElementById('coffeeMessage').textContent = uiText(
+      'Die App ist kostenlos. Wenn du bei ihrer Erhaltung helfen möchtest, gib mir gerne einen Kaffee aus.',
+      'This app is free. If you’d like to help keep it running, you can buy me a coffee.');
+    document.getElementById('coffeeStatus').textContent = document.getElementById('coffeeLink').href
+      ? '' : uiText('· Link folgt', '· Link pending');
     langToggleBtn.setAttribute('aria-label', t('langToggleTitle'));
     langToggleBtn.setAttribute('title', t('langToggleTitle'));
     for (const span of langToggleBtn.querySelectorAll('.lang-opt')) {
@@ -1311,6 +1311,8 @@ export function initApp() {
     if (!lastResult || !scoreContainer.clientWidth || scoreWidth === scoreContainer.clientWidth) return;
     updateScore();
   }).observe(scoreContainer);
+  document.querySelector('main').removeAttribute('aria-busy');
+  document.getElementById('startupStatus').remove();
 }
 
 function resetTransport() {
@@ -1785,7 +1787,7 @@ function refreshLocalizedResult(data) {
 
   const exceptions = validation.styleExceptions ?? [];
   const summary = [
-    label,
+    custom ? label : uiText('Standardregeln', 'Default rules'),
     ...['red','yellow','green'].map((level,i)=>{
       const count = validation[level+'Count'];
       const points = custom && count ? ' ('+validation[level+'Cost']+' '+uiText('Pkt.','pts')+')' : '';
@@ -1795,6 +1797,8 @@ function refreshLocalizedResult(data) {
   if (exceptions.length) summary.push(`${exceptions.length} ${t(exceptions.length === 1 ? 'extraHarmonySingular' : 'extraHarmonyPlural')}`);
   if (data.extraDissonanceCheck) summary.push(uiText('inkl. zusätzlicher Dissonanzprüfung','includes an additional dissonance check'));
   const checked = data.imported || data.revision>0;
+  if (!checked && EFFORT_LABELS[data.effort]) summary.unshift(EFFORT_LABELS[data.effort][getLang()]);
+  if (!checked && data.dissonanceRetry) summary.push(uiText('zweiter Suchlauf mit Dissonanzprüfung','second search with dissonance checks'));
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
   if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
@@ -1876,11 +1880,11 @@ function decideComparison(state,useB) {
 function presentSolve(result) {
   const bpm=Number(document.getElementById('bpmSlider').value);
   const base=checkedResult(result.piece,result,bpm);
+  base.effort = result.effort;
+  base.dissonanceRetry = result.dissonanceRetry;
   const foundDissonance = v=>v.violations.some(x=>x.code.startsWith('Y61_'));
-  base.extraDissonanceCheck=foundDissonance(base.reference) && !foundDissonance(result.reference ?? result.validation);
+  base.extraDissonanceCheck=!result.dissonanceRetry && foundDissonance(base.reference) && !foundDissonance(result.reference ?? result.validation);
   presentResult(base);
-  const alt=result.alternative;
-  if (alt) stageComparison(checkedResult(alt.piece,{...alt,revision:base.revision},bpm),'solve',result.motif);
 }
 
 function presentResult(data) {

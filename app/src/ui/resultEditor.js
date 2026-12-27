@@ -285,7 +285,8 @@ export function initResultEditor({
     if (!draft || !res?.piece) {
       guide.hide();
       scoreView?.setEditSelection(null);
-      if (readout) readout.textContent = '';
+      // Keep the last line in place while the drawer slides closed.
+      if (readout && !drawer.inert) readout.textContent = '';
       return;
     }
 
@@ -353,11 +354,17 @@ export function initResultEditor({
     deleteBtn.disabled = !hasRange() && (mode === 'select' || !note);
   }
 
+  function setDrawerOpen(open) {
+    drawer.classList.toggle('open', open);
+    drawer.inert = !open;
+    drawer.setAttribute('aria-hidden', String(!open));
+    document.getElementById('editScoreBtn').setAttribute('aria-expanded', String(open));
+  }
+
   function openDrawerFor(voiceId, nextStep) {
     activeVoiceId = voiceId;
     step = Math.max(timeBounds(getPieceDraft()).start,nextStep);
-    drawer.classList.add('open');
-    drawer.setAttribute('aria-hidden', 'false');
+    setDrawerOpen(true);
     syncToolsFromSelection();
     paint();
   }
@@ -366,8 +373,8 @@ export function initResultEditor({
     guide.hide();
     mode = 'select';
     inputAlter = null;
-    drawer.classList.remove('open');
-    drawer.setAttribute('aria-hidden', 'true');
+    if (drawer.contains(document.activeElement)) container.focus({ preventScroll: true });
+    setDrawerOpen(false);
     activeVoiceId = null;
     clearRange();
     keyboardPosition = null;
@@ -599,8 +606,7 @@ export function initResultEditor({
       const range = selectStepRangeFromMarquee(cells, rect, barGrid, res.piece.measures);
       if (range) {
         activeVoiceId = targetVoice;
-        drawer.classList.add('open');
-        drawer.setAttribute('aria-hidden', 'false');
+        setDrawerOpen(true);
         setRange(range.startStep * scale, range.endStep * scale);
         step = range.startStep * scale;
         if (!isLive) syncToolsFromSelection();

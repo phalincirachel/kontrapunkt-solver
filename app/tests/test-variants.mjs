@@ -5,7 +5,7 @@ import { comparisonWindow, issueWindow, scoreStep } from '../src/ui/scoreControl
 import { buildKeyContext } from '../src/theory/key.js';
 import { buildPiece, replaceVoiceInPiece } from '../src/theory/score.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
-import { chooseVariants, motifReply, sameRuleCosts } from '../src/solver/variants.js';
+import { chooseVariants, motifReply, pickTiedWinner, sameRuleCosts } from '../src/solver/variants.js';
 import { melodicArcBonus, songArrivalCost } from '../src/solver/musicality.js';
 import { validatePiece } from '../src/validator/validator.js';
 
@@ -67,12 +67,22 @@ async function example(id) {
   Date.now = () => ++t;
   try {
     return await solveCounterpoint({cantusPitches:PRESET_CANTUS_FIRMI[0].pitches,
-      voiceRoles:ENSEMBLE_PRESETS.find(e=>e.id===id).roles, mode:'dorian',effort:'fast',compareVersions:true});
+      voiceRoles:ENSEMBLE_PRESETS.find(e=>e.id===id).roles, mode:'dorian',effort:'fast'});
   } finally { Date.now = now; }
 }
 const result = await example('3v_melange');
+assert.equal(result.alternative,undefined);
 assert.deepEqual(result.motif,{sourceVoice:3,sourceStep:0,voice:0,startStep:8,endStep:12});
-const a = result.piece, b = result.alternative.piece;
+const a = result.piece;
+const swapBar2 = p => {
+  const notes = p.voices[0].notes.slice();
+  const i = notes.findIndex(n => n.startStep === 9);
+  const x = notes[i], y = notes[i+1];
+  notes[i] = {...x, pitch: y.pitch, spelling: y.spelling};
+  notes[i+1] = {...y, pitch: x.pitch, spelling: x.spelling};
+  return replaceVoiceInPiece(p, 0, notes);
+};
+const b = swapBar2(a);
 assert.ok(validatePiece(a,{dissonance:true}).yellowCost>validatePiece(a).yellowCost);
 assert.equal(validatePiece(a).yellowCost,0);
 assert.equal(motifReply(b),null);
@@ -104,7 +114,7 @@ for (const dissonance of [false,true]) {
 const rest = replaceVoiceInPiece(a,0,a.voices[0].notes.filter(n=>n.startStep!==9));
 assert.equal(motifReply(rest),null);
 const untouched = {piece:a,validation:{redCount:1}};
-chooseVariants(untouched,[b],{profile:{},compareVersions:true});
+chooseVariants(untouched,[b],{profile:{}});
 assert.equal(untouched.alternative,undefined);
 
 // Two more versions tie with each other at 300 yellow points. Only the
@@ -117,11 +127,30 @@ assert.equal(validatePiece(costlyB).yellowCost,300);
 assert.ok(motifReply(costlyA));
 for (const finalists of [[b,costlyA],[costlyA,b]]) {
   const test = {piece:costlyB,validation:validatePiece(costlyB)};
-  chooseVariants(test,finalists,{profile:{},effort:'fast',compareVersions:true});
+  chooseVariants(test,finalists,{profile:{},effort:'fast'});
   assert.equal(test.validation.yellowCost,0);
   assert.equal(test.motif,undefined);
   assert.equal(test.alternative,undefined);
   assert.equal(motifReply(test.piece),null);
+}
+
+// When rule-identical candidates have no motif reply, pick the more musical
+// one (lower penalty); if musicality is also tied, break the tie randomly.
+{
+  const worse = { id: 'worse', motif: null, music: 40 };
+  const better = { id: 'better', motif: null, music: 10 };
+  assert.equal(pickTiedWinner([worse, better], () => 0), better);
+  assert.equal(pickTiedWinner([better, worse], () => 0.99), better);
+
+  const tiedA = { id: 'a', motif: null, music: 10 };
+  const tiedB = { id: 'b', motif: null, music: 10 };
+  assert.equal(pickTiedWinner([tiedA, tiedB], () => 0), tiedA);
+  assert.equal(pickTiedWinner([tiedA, tiedB], () => 0.99), tiedB);
+
+  const motifA = { id: 'mA', motif: { voice: 0 }, music: 25 };
+  const motifB = { id: 'mB', motif: { voice: 0 }, music: 25 };
+  assert.equal(pickTiedWinner([better, motifA, motifB], () => 0), motifA);
+  assert.equal(pickTiedWinner([better, motifA, motifB], () => 0.99), motifB);
 }
 
 const four = await example('4v_t_cf_melange');
@@ -129,5 +158,5 @@ const parallel = replaceVoiceInPiece(four.piece,0,four.piece.voices[0].notes.map
   [17,18].includes(n.startStep) ? {...n,pitch:four.piece.voices[0].atStep[35-n.startStep].pitch} : n));
 assert.ok(validatePiece(parallel).violations.some(v=>v.ruleId==='R42_PAR_5_8.fifths'));
 assert.equal(four.validation.redCount,0);
-if (four.alternative) assert.equal(validatePiece(four.alternative.piece).redCount,0);
-console.log('PASS: melodic arcs, song-only arrivals and rule-identical motif replies');
+assert.equal(four.alternative,undefined);
+console.log('PASS: melodic arcs, song-only arrivals and rule-identical variant selection');

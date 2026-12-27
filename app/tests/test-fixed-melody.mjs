@@ -12,6 +12,22 @@ const spans = notes => notes.map(({ pitch, startStep, durationSteps }) => ({ pit
 const reds = validation => validation.violations.filter(issue => issue.severity === 'red');
 
 const prepared = parseTextMelody('C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5:W | C5:W');
+{
+  // The default study used to pass generation but show Y61 on beat 3 of bar 1.
+  const progress = [];
+  const deep = await solveCounterpoint({
+    ...options, fixedMelody: prepared, effort: 'deep', autoTransposeCf: true,
+    voiceRoles: { 0: 'cantus', 1: 'sp2', 2: 'sp3', 3: 'sp1' },
+    onProgress: info => progress.push(info.percent),
+  });
+  const display = validatePiece(deep.piece, { dissonance: true });
+  assert.equal(deep.effort, 'deep');
+  assert.deepEqual(spans(deep.piece.voices[0].notes), prepared.notes);
+  assert.deepEqual([display.redCount, display.yellowCount], [0, 0]);
+  assert.ok(display.greenCount <= 5 && display.strictNoteCount <= 3);
+  assert.equal(progress.at(-1), 100);
+  assert.ok(progress.every((n,i) => !i || n >= progress[i-1]));
+}
 assert.deepEqual(prepared.notes.slice(0, 3), [
   { pitch: 72, startStep: 0, durationSteps: 3 },
   { pitch: 74, startStep: 3, durationSteps: 1 },

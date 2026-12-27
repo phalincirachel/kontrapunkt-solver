@@ -12,6 +12,7 @@ import { buildKeyContext, spellPitch } from '../src/theory/key.js';
 import { buildPiece } from '../src/theory/score.js';
 import { validatePiece } from '../src/validator/validator.js';
 import { CounterpointAudioPlayer } from '../src/ui/audioPlayer.js';
+import { melodyPlaybackPiece, parseMelodyDraft } from '../src/ui/melodyDraft.js';
 import { ENSEMBLE_PRESET_LABELS, PRESET_LABELS, voiceName } from '../src/ui/i18n.js';
 import { applyVoiceNotesToPiece, reconcileEditedHarmonies } from '../src/ui/resultEditor.js';
 
@@ -74,7 +75,9 @@ function makeMxlBuffer(entries) {
   assert.match(html, /id="pauseAudioBtn"/, 'Task 11: #pauseAudioBtn must exist in result toolbar');
   const melodyActionsSection = html.slice(html.indexOf('class="editor-actions"'), html.indexOf('id="melodyTextPanel"'));
   assert.ok(!melodyActionsSection.includes('pause'), 'Task 11: Cantus player must NOT have a pause button');
-  assert.match(html, /\.score-editor-drawer\s*\{[^}]*1s\s+cubic-bezier/, 'Task 11: score editor drawer must transition over 1s');
+  assert.match(html, /\.score-editor-drawer\s*\{[^}]*grid-template-rows:\s*0fr[^}]*transition:\s*grid-template-rows \d+ms/);
+  assert.match(html, /\.score-editor-drawer\.open\s*\{[^}]*grid-template-rows:\s*1fr/);
+  assert.match(html, /id="scoreEditorDrawer"[^>]*inert/, 'Closed tools must stay out of tab order');
   assert.match(html, /accept="[^"]*\.mxl/, 'Task 12: file input must accept .mxl');
   assert.match(html, /\.voice-row\[data-off="true"\]/, 'Task 13: calm dashed inactive voice-row style must exist');
   assert.match(html, /\.range-badge-btn/, 'Task 10: clickable range badge CSS must exist');
@@ -231,6 +234,18 @@ function makeMxlBuffer(entries) {
     assert.equal(player.totalSteps,6);
     player.stop();
     assert.throws(()=>player.play(res.piece,120,{rangeStart:6,endStep:6}),RangeError);
+    const melody = melodyPlaybackPiece(parseMelodyDraft(PRESET_MELODIES[0].text), 2);
+    const before = startedOscs;
+    player.play(melody, 96);
+    assert.deepEqual(melody.activeVoiceIds, [2]);
+    assert.ok(startedOscs > before, 'Play melody should schedule the initial preset');
+    player.stop();
+    const pickup = melodyPlaybackPiece({ meter: '3/4', stepsPerQuarter: 2, measures: 2,
+      pickupSteps: 2, finalSteps: 4, notes: [{pitch: 60, startStep: 4, durationSteps: 2},
+        {pitch: 62, startStep: 6, durationSteps: 4}] }, 0);
+    player.play(pickup, 96);
+    assert.deepEqual([player.startStep, player.totalSteps], [4, 10]);
+    player.stop();
   } finally {
     globalThis.window = origWin;
     globalThis.requestAnimationFrame = origRaf;

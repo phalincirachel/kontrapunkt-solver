@@ -70,10 +70,9 @@ export function renderComparison(state, play, decide) {
   root.hidden = !state;
   if (!state) return;
   const {base,next,window:w,kind} = state;
-  const title = element('strong',kind === 'solve'
-    ? uiText('Zwei Fassungen mit gleichen Regelkosten','Two versions with identical rule costs')
-    : kind === 'repair' ? uiText('Punktuelle Änderung','Local revision')
-      : uiText('Neuer Satz mit Fixierungen','Recomposition with locks'));
+  const title = element('strong',kind === 'repair'
+    ? uiText('Punktuelle Änderung','Local revision')
+    : uiText('Neuer Satz mit Fixierungen','Recomposition with locks'));
   title.id='comparisonTitle';
   const copy = element('p');
   copy.append(title);

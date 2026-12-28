@@ -5,11 +5,12 @@ import { spellPitch } from '../theory/key.js';
 import { buildVoiceTrack } from '../theory/score.js';
 import { formatSpelling, getLang, t } from './i18n.js';
 import { CLEFS, bindTenorClef, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } from './notation.js';
-import { createMarqueeDrag, createBeatGuide, adjacentPick, hitAnchor, nearestGrid, pickAt, paintPicks, togglePick, getStaffClipboard, selectStepRangeFromMarquee, setStaffClipboard } from './staffInteraction.js';
+import { createMarqueeDrag, createBeatGuide, adjacentPick, hitAnchor, nearestGrid, pickAt, paintPicks, togglePick, getStaffClipboard,
+  barSpan, extendByBeat, keyboardBarRange, revealBarRange, nearestMeasure, selectsWholeBars, selectStepRangeFromMarquee, setStaffClipboard } from './staffInteraction.js';
 import {
   EDITOR_QUARTER, EDITOR_DURATIONS, changePickup, changeDraftMeter, clearDraftRange, detectAutoPickup, draftBarSteps, draftFromPitches,
   editTie, endStep, extractDraftRange, formatPickupLength, insertDraftBar, isWholeNoteCantus, noteAtPosition, noteAtStep,
-  pasteDraftRange, removeDraftBars, shiftDraftRangeDiatonic, staffPosition, tieBoundary, transposeDraft,
+  extractDraftBars, planBarPaste, pasteDraftRange, removeDraftBars, shiftDraftRangeDiatonic, staffPosition, tieBoundary, transposeDraft,
   editPickedEvents, overwriteEvent, pickedClip, transposeDraftRange, writtenPitch, writeDraftEvent,
 } from './melodyDraft.js';
 
@@ -164,6 +165,7 @@ export function initMelodyEditor(onChange, options = {}) {
   const undo = document.getElementById('melodyUndo');
   const redo = document.getElementById('melodyRedo');
   const remove = document.getElementById('melodyRemove');
+  const removeBar = document.getElementById('melodyRemoveBar');
   const clear = document.getElementById('melodyClear');
   const past = [];
   const future = [];
@@ -386,6 +388,7 @@ export function initMelodyEditor(onChange, options = {}) {
     undo.disabled = !past.length;
     redo.disabled = !future.length;
     remove.disabled = !hasRange() && (mode === 'select' || !note);
+    removeBar.disabled = !hasRange() && measureAtCursor() >= draft.measures;
     clear.disabled = !draft.measures;
   }
 
@@ -513,7 +516,8 @@ export function initMelodyEditor(onChange, options = {}) {
     }
     const range = effectiveRange();
     if (!range) return null;
-    const clip = extractDraftRange(draft, range[0], range[1]);
+    const clip = selectsWholeBars(draft, selStart, selEnd, picks)
+      ? extractDraftBars(draft, ...range) : extractDraftRange(draft, ...range);
     setStaffClipboard(clip);
     return { range, clip };
   }
@@ -521,24 +525,29 @@ export function initMelodyEditor(onChange, options = {}) {
   function cutSelection() {
     const copied = copySelection();
     if (!copied) return;
+    if (copied.clip.barCount) return deleteSelectedMeasures();
     if (picks.length) return modifyPicks('delete');
     const [lo, hi] = copied.range;
     commit(clearDraftRange(draft, lo, hi), lo);
   }
 
-  function pasteAtCursor() {
-    const clip = getStaffClipboard();
+  function pasteAtCursor(clip = getStaffClipboard(), cursor = hasRange() ? selStart : step, duplicate = false) {
     if (!clip) return;
-    const target = hasRange() ? selStart : step;
-    const next = pasteDraftRange(draft, target, clip);
+    const plan = clip.barCount ? planBarPaste([draft], cursor, clip, duplicate) : null;
+    const target = plan?.target ?? cursor;
+    const base = plan?.insert ? insertDraftBar(draft, plan.at, plan.insert) : draft;
+    const next = pasteDraftRange(base, target, clip);
     commit(next,target);
-    setRange(target,target+clip.lengthSteps);
+    setRange(target,plan?.end ?? target+clip.lengthSteps);
     paint();
   }
 
   function repeatSelection() {
     const range = effectiveRange();
     if (!range) return;
+    if (selectsWholeBars(draft, selStart, selEnd, picks)) {
+      return pasteAtCursor(extractDraftBars(draft, ...range), selEnd, true);
+    }
     const copied = picks.length ? pickedClip(draft,picks) : {range,clip:extractDraftRange(draft,...range)};
     const at = copied.range[1];
     commit(pasteDraftRange(draft,at,copied.clip),at);
@@ -617,10 +626,13 @@ export function initMelodyEditor(onChange, options = {}) {
       const bar = editorBar();
       const res = selectStepRangeFromMarquee(geometry.cells, rect, bar, draft.measures);
       if (res) {
-        setRange(res.startStep, res.endStep);
+        const row = geometry.cells.filter(c => rect.y1 >= c.rowTop && rect.y1 < c.rowTop+c.rowHeight && c.measure < draft.measures);
+        const anchor = res.isWholeBars && row.length ? nearestMeasure(row,rect.x1)*bar : res.startStep;
+        setRange(res.startStep, res.endStep, anchor);
         step = res.startStep;
         if (!isLive) syncTools();
         paint();
+        return res.isWholeBars;
       } else if (!isLive) {
         clearRange();
         paint();
@@ -648,6 +660,12 @@ export function initMelodyEditor(onChange, options = {}) {
         }
         if (mode === 'write') setMode('select');
         if (cell.measure >= draft.measures) { select(base,false); return; }
+        if (event.shiftKey && selectsWholeBars(draft, selStart, selEnd, picks)) {
+          const span = barSpan(Math.floor(selAnchor / bar), cell.measure, bar);
+          setRange(span.startStep, span.endStep, selAnchor);
+          select(base, true, true);
+          return;
+        }
         const item = hitNote && pickAt(draft,voiceId,base+hitNote.step,hitNote.event);
         if (item && !event.shiftKey) {
           choose(togglePick(picks,item,additive));
@@ -675,6 +693,15 @@ export function initMelodyEditor(onChange, options = {}) {
     const key = event.key.toLowerCase();
     const modKey = event.metaKey || event.ctrlKey;
 
+    const range = keyboardBarRange(event, draft, step, selAnchor, selStart, selEnd);
+    if (range) {
+      event.preventDefault();
+      setRange(range.from, range.to, range.anchor);
+      select(range.step, true, true);
+      revealBarRange(staff, range);
+      return;
+    }
+
     if (modKey) {
       if (key === 'z' || key === 'y') {
         event.preventDefault();
@@ -693,7 +720,7 @@ export function initMelodyEditor(onChange, options = {}) {
       }
       if (key === 'c') {
         event.preventDefault();
-        act(() => copySelection(), false);
+        act(copySelection, false);
         return;
       }
       if (key === 'x') {
@@ -791,21 +818,17 @@ export function initMelodyEditor(onChange, options = {}) {
       else if (key === '.') setValue(value, !dotted);
       else if (key === '0' || key === 'r') insertRest();
       else if (key === 't' || key === '+') toggleTie();
-      else if (key === 'delete' || key === 'backspace') erase(key === 'backspace');
+      else if (key === 'delete' || key === 'backspace') {
+        if (selectsWholeBars(draft, selStart, selEnd, picks)) deleteSelectedMeasures();
+        else erase(key === 'backspace');
+      }
       else if (key === 'home' || key === 'end') {
-        const targetStep = key === 'home' ? 0 : draft.measures * bar;
-        if (event.shiftKey) {
-          const anchor = selAnchor ?? step;
-          setRange(Math.min(anchor, targetStep), Math.max(anchor, targetStep), anchor);
-          select(targetStep, true, true);
-        } else {
-          select(targetStep);
-        }
+        select(key === 'home' ? 0 : draft.measures * bar);
       } else if (key === 'arrowleft' || key === 'arrowright') {
         const delta = key === 'arrowleft' ? -1 : 1;
         if (event.shiftKey) {
           const anchor = selAnchor ?? step;
-          const next = Math.max(0, Math.min(draft.measures * bar, (hasRange() ? (delta > 0 ? selEnd : selStart) : step) + delta * EDITOR_QUARTER));
+          const next = extendByBeat(draft, anchor, selStart, selEnd, delta);
           setRange(Math.min(anchor, next), Math.max(anchor, next), anchor);
           select(next, true, true);
         } else {
@@ -864,6 +887,7 @@ export function initMelodyEditor(onChange, options = {}) {
   rest.addEventListener('click', () => act(insertRest));
   tie.addEventListener('click', () => act(toggleTie));
   remove.addEventListener('click', () => act(() => erase()));
+  removeBar.addEventListener('click', () => act(deleteSelectedMeasures));
   clear.addEventListener('click', () => act(() => commit(draftFromPitches([], draft.meter || '4/4'), 0, CLEFS[voiceId])));
   undo.addEventListener('click', () => act(() => traverse(past, future)));
   redo.addEventListener('click', () => act(() => traverse(future, past)));

@@ -1136,6 +1136,8 @@ export function initApp() {
     document.getElementById('melodyRedo').setAttribute('title', t('redoLabel'));
     document.getElementById('melodyRemove').setAttribute('aria-label', t('deleteLabel'));
     document.getElementById('melodyRemove').setAttribute('title', t('deleteLabel'));
+    document.getElementById('melodyRemoveBar').setAttribute('aria-label', t('deleteBarLabel'));
+    document.getElementById('melodyRemoveBar').setAttribute('title', t('deleteBarLabel'));
 
     melodyPlay.textContent = t(melodyPlayingState ? 'melodyStop' : 'melodyPlay');
     document.getElementById('melodyImport').textContent = t('melodyImport');
@@ -1307,6 +1309,10 @@ export function initApp() {
   applyI18n();
   applyPreset(PRESET_MELODIES[0].id);
   const scoreContainer = document.getElementById('scoreContainer');
+  // Toolbars wrap and the editor opens above the independently scrolling music.
+  new ResizeObserver(([entry]) => {
+    scoreContainer.style.setProperty('--tools-height', Math.ceil(entry.contentRect.height) + 'px');
+  }).observe(document.getElementById('scoreTools'));
   new ResizeObserver(() => {
     if (!lastResult || !scoreContainer.clientWidth || scoreWidth === scoreContainer.clientWidth) return;
     updateScore();

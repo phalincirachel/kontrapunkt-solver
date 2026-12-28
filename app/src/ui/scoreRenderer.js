@@ -601,14 +601,14 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
           const e = Math.min(selEnd, barEnd) - barStart;
           const x1 = s === 0 ? cell.left + 2 : cell.stepX[s] - 7;
           const x2 = e === barSteps ? cell.right - 2 : cell.stepX[e] - 7;
-          sys.editRangeLayer.append(svgElement('rect', {
-            x: x1,
-            y: vr.baseline - 46,
-            width: Math.max(14, x2 - x1),
-            height: 52,
-            rx: 4,
-            class: 'editor-range-selection',
-          }));
+          // Whole-bar clipboard and deletion commands include every voice.
+          for (const row of sel.wholeBars ? sys.voiceRows : [vr]) {
+            sys.editRangeLayer.append(svgElement('rect', {
+              x: x1, y: row.baseline - 46, width: Math.max(14, x2 - x1), height: 52,
+              rx: 4, class: 'editor-range-selection', opacity: row === vr ? 1 : 0.45,
+              'data-secondary': String(row !== vr),
+            }));
+          }
         }
       } else if (mode === 'write' && step != null && step >= 0) {
         const mIdx = Math.floor(step / barSteps);

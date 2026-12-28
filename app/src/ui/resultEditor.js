@@ -10,10 +10,11 @@ import { reviseScore, inferHarmonies, spliceBars } from '../theory/checkedScore.
 import { formatSpelling, getLang, t } from './i18n.js';
 import {
   clearDraftRange, EDITOR_DURATIONS, EDITOR_QUARTER, editTie, endStep, extractDraftRange,
-  noteAtPosition, noteAtStep, pasteDraftRange, shiftDraftRangeDiatonic, staffPosition, tieBoundary,
+  extractDraftBars, planBarPaste, noteAtPosition, noteAtStep, pasteDraftRange, shiftDraftRangeDiatonic, staffPosition, tieBoundary,
   editPickedEvents, overwriteEvent, pickedClip, transposeDraftRange,
 } from './melodyDraft.js';
-import { clientToSvgPoint, createMarqueeDrag, createBeatGuide, adjacentPick, pickAt, togglePick, getStaffClipboard, selectStepRangeFromMarquee, setStaffClipboard } from './staffInteraction.js';
+import { clientToSvgPoint, createMarqueeDrag, createBeatGuide, adjacentPick, pickAt, togglePick, getStaffClipboard,
+  barSpan, extendByBeat, keyboardBarRange, revealBarRange, nearestMeasure, selectsWholeBars, selectStepRangeFromMarquee, setStaffClipboard } from './staffInteraction.js';
 
 const HAND_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg>';
 const PENCIL_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
@@ -259,7 +260,7 @@ export function initResultEditor({
     paint();
   });
 
-  function paint() {
+  function paint(previewRange = false) {
     const scoreView = getScoreView();
     const res = getResult();
     const playing = isPlaying();
@@ -292,8 +293,9 @@ export function initResultEditor({
 
     const pieceGrid = res.piece.stepsPerQuarter ?? 1;
     const toViewStep = s => Math.floor((s * pieceGrid) / EDITOR_QUARTER);
-    scoreView?.setEditSelection(drawer.classList.contains('open') ? {
-      voiceId: activeVoiceId, picks, editorStep:step,
+    const wholeBars = selectsWholeBars(draft, selStart, selEnd, picks);
+    scoreView?.setEditSelection(previewRange || drawer.classList.contains('open') ? {
+      voiceId: activeVoiceId, picks, wholeBars, editorStep:step,
       step: toViewStep(step),
       selStart: hasRange() ? toViewStep(selStart) : null,
       selEnd: hasRange() ? Math.max(toViewStep(selStart) + 1, toViewStep(selEnd)) : null,
@@ -326,10 +328,11 @@ export function initResultEditor({
         } else if (picks.length>1) {
           readout.textContent = picks.length + (getLang()==='de' ? ' ausgewählt' : ' selected');
         } else if (hasRange()) {
-          if (selStart % bar === 0 && selEnd % bar === 0) {
-            const m1 = selStart / bar;
-            const m2 = selEnd / bar - 1;
+          if (wholeBars) {
+            const m1 = Math.floor(selStart / bar);
+            const m2 = Math.ceil(selEnd / bar) - 1;
             readout.textContent = m1 === m2 ? `${barLabel(draft,m1,getLang())}` : `${barLabel(draft,m1,getLang())}–${barLabel(draft,m2,getLang())}`;
+            readout.textContent += getLang() === 'de' ? ' · Kopieren und Löschen in allen Stimmen' : ' · Copy and delete across all voices';
           } else {
             readout.textContent = `${barLabel(draft,mCur,getLang())} · ${t('beatWord')} ${beatStr}`;
           }
@@ -367,6 +370,22 @@ export function initResultEditor({
     setDrawerOpen(true);
     syncToolsFromSelection();
     paint();
+  }
+
+  // Follow keyboard navigation inside the paper without scrolling the menus away.
+  function revealPosition(bar) {
+    const measure = Math.floor(step / bar);
+    const system = getScoreView()?.getSystems().find(s => measure >= s.firstMeasure && measure <= s.lastMeasure);
+    const row = system?.voiceRows.find(r => r.voiceId === activeVoiceId);
+    if (!row || container.scrollHeight <= container.clientHeight) return;
+    const area = container.getBoundingClientRect();
+    const line = system.svg.getBoundingClientRect();
+    const fits = line.height <= container.clientHeight;
+    const offset = line.top - area.top - container.clientTop;
+    const top = offset + (fits ? 0 : row.rowTop);
+    const bottom = offset + (fits ? line.height : row.rowBottom);
+    if (top < 0) container.scrollTop += top;
+    else if (bottom > container.clientHeight) container.scrollTop += bottom - container.clientHeight;
   }
 
   function closeDrawer() {
@@ -523,6 +542,12 @@ export function initResultEditor({
     if (!draft) return null;
     if (!picks.length) {
       const range = effectiveRange();
+      if (selectsWholeBars(draft, selStart, selEnd, picks)) {
+        const tracks = getResult().piece.activeVoiceIds.map(voiceId => ({
+          voiceId, ...extractDraftBars(getPieceDraft(voiceId), ...range),
+        }));
+        return {range, clip: { ...tracks.find(track => track.voiceId === activeVoiceId), tracks }};
+      }
       return range && {range,clip:extractDraftRange(draft,...range)};
     }
     const start = Math.min(...picks.map(p => p.start));
@@ -551,17 +576,20 @@ export function initResultEditor({
     const clip = clipOverride || getStaffClipboard();
     if (!clip) return;
     const ids = getResult().piece.activeVoiceIds;
-    const target = atOverride ?? (hasRange() ? selStart : step);
+    const cursor = atOverride ?? (hasRange() ? selStart : step);
+    const plan = clip.barCount ? planBarPaste(ids.map(id => getPieceDraft(id)), cursor, clip, atOverride != null) : null;
+    const base = plan?.insert ? spliceBars(getResult(), plan.at, 0, plan.insert, getBpm()) : getResult();
+    const target = plan?.target ?? cursor;
     const drafts = new Map();
-    let end = target;
+    let end = plan?.end ?? target;
     for (const track of clip.tracks ?? [clip]) {
-      const id = ids[ids.indexOf(activeVoiceId)+(track.offset ?? 0)];
-      if (id == null) throw new RangeError(getLang()==='de' ? 'Die Auswahl passt nicht in diese Stimmen.' : 'The selection does not fit these voices.');
+      const id = track.voiceId ?? ids[ids.indexOf(activeVoiceId)+(track.offset ?? 0)];
+      if (!ids.includes(id)) throw new RangeError(getLang()==='de' ? 'Die Auswahl passt nicht in diese Stimmen.' : 'The selection does not fit these voices.');
       const at = target+(track.delay ?? 0);
-      drafts.set(id,pasteDraftRange(getPieceDraft(id),at,track));
+      drafts.set(id,pasteDraftRange(getPieceDraft(id,base),at,track));
       end = Math.max(end,at+track.lengthSteps);
     }
-    commitNotes(drafts,target);
+    commitNotes(drafts,target,false,base);
     setRange(target,end);
     paint();
   }
@@ -584,44 +612,53 @@ export function initResultEditor({
     openDrawerFor(item.voice,item.start);
   }
 
-  let activeDragSvg = null;
   const marquee = createMarqueeDrag({
     element: container,
-    getSvg: () => activeDragSvg || getScoreView()?.getSystems?.()?.[0]?.svg || null,
+    getSvg: event => event.target.closest?.('svg'),
     shouldDrag: event => !isPlaying() && (mode === 'select' || event.shiftKey),
-    onDragSelect: (rect, event, isLive) => {
+    onDragSelect: (rect, event, isLive, svg) => {
       if (mode === 'write') setMode('select');
       const sv = getScoreView();
       const res = getResult();
       if (!sv || !res?.piece) return;
-      const svg = activeDragSvg || event.target?.closest?.('svg') || sv.getSystems()[0]?.svg;
-      const pt1 = clientToSvgPoint(svg, event.clientX, event.clientY);
-      const hit = sv.hitTest(svg, pt1);
-      const targetVoice = sv.hitTest(svg,{x:rect.x1,y:rect.y1})?.voiceId ?? hit?.voiceId;
-      if (targetVoice == null) return;
+      const origin = sv.hitTest(svg,{x:rect.x1,y:rect.y1});
+      if (!origin || origin.measure >= res.piece.measures) return;
+      const targetVoice = origin.voiceId;
       const pieceGrid = res.piece.stepsPerQuarter ?? 1;
       const scale = EDITOR_QUARTER / pieceGrid;
-      const cells = sv.getCellsForVoice(targetVoice, svg);
       const barGrid = sv.getBarSteps();
-      const range = selectStepRangeFromMarquee(cells, rect, barGrid, res.piece.measures);
+      // Each system has its own SVG coordinate space. Pointer capture keeps
+      // delivering events to the container even after crossing a system break.
+      const systems = sv.getSystems();
+      const dest = systems.find(sys => event.clientY < sys.svg.getBoundingClientRect().bottom) ?? systems.at(-1);
+      let range;
+      if (dest.svg !== svg) {
+        const pt = clientToSvgPoint(dest.svg, event.clientX, event.clientY);
+        if (!pt) return;
+        const last = Math.min(res.piece.measures - 1, nearestMeasure(dest.measures, pt.x));
+        range = barSpan(origin.measure, last, barGrid);
+      } else {
+        range = selectStepRangeFromMarquee(sv.getCellsForVoice(targetVoice, svg), rect, barGrid, res.piece.measures);
+      }
       if (range) {
         activeVoiceId = targetVoice;
-        setDrawerOpen(true);
-        setRange(range.startStep * scale, range.endStep * scale);
-        step = range.startStep * scale;
+        // Opening the drawer during a drag would move the music under the pointer.
+        if (!isLive) setDrawerOpen(true);
+        setRange(range.startStep * scale, range.endStep * scale,
+          range.isWholeBars ? origin.measure * barGrid * scale : range.startStep * scale);
+        step = selStart;
         if (!isLive) syncToolsFromSelection();
-        paint();
+        paint(isLive);
+        return range.isWholeBars;
       } else if (!isLive) {
         clearRange();
         paint();
       }
     },
-    onClick: (event) => {
+    onClick: (event, svg) => {
       const sv = getScoreView();
       const res = getResult();
       if (!sv || !res?.piece) return;
-      // Pointer capture retargets pointerup to the enclosing div.
-      const svg = activeDragSvg ?? event.target?.closest?.('svg');
       if (!svg) return;
       const pt = clientToSvgPoint(svg, event.clientX, event.clientY);
       const hit = sv.hitTest(svg, pt);
@@ -657,6 +694,12 @@ export function initResultEditor({
           return;
         }
         if (mode === 'write') setMode('select');
+        if (event.shiftKey && selectsWholeBars(draft, selStart, selEnd, picks)) {
+          const span = barSpan(Math.floor(selAnchor / bar), hit.measure, bar);
+          setRange(span.startStep, span.endStep, selAnchor);
+          openDrawerFor(hit.voiceId, base);
+          return;
+        }
         const item = hit.hitNote && pickAt(draft,hit.voiceId,base+hit.hitNote.step*scale,hit.hitNote.event,scale);
         if (item && !event.shiftKey) {
           choose(togglePick(picks,item,additive));
@@ -685,12 +728,6 @@ export function initResultEditor({
   });
   container.addEventListener('pointerleave', () => guide.hide());
 
-  // Ensure drag works properly across whichever system <svg> was pressed inside #scoreContainer
-  container.addEventListener('pointerdown', event => {
-    activeDragSvg = event.target?.closest?.('svg') || null;
-    void marquee;
-  }, true);
-
   container.addEventListener('keydown', event => {
     if (event.key === ' ') {
       if (!getResult() || event.target !== container || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -704,6 +741,15 @@ export function initResultEditor({
     const draft = getPieceDraft();
     if (!draft) return;
     const bar = barStepsFor(draft.meter, EDITOR_QUARTER);
+
+    const range = keyboardBarRange(event, draft, step, selAnchor, selStart, selEnd);
+    if (range) {
+      event.preventDefault();
+      setRange(range.from, range.to, range.anchor);
+      openDrawerFor(activeVoiceId, range.step);
+      revealBarRange(container, range);
+      return;
+    }
 
     if (modKey) {
       if (key === 'z' || key === 'y') {
@@ -722,11 +768,12 @@ export function initResultEditor({
         });
         return;
       }
-      if (key === 'c') { event.preventDefault(); act(() => copySelection()); return; }
+      if (key === 'c') { event.preventDefault(); act(copySelection); return; }
       if (key === 'x') {
         event.preventDefault();
         act(() => {
           const copied = copySelection();
+          if (copied?.clip.barCount) return deleteBars();
           if (picks.length) return modifyPicks('delete');
           if (copied) commitNotes(clearDraftRange(draft, copied.range[0], copied.range[1]), copied.range[0]);
         });
@@ -751,6 +798,7 @@ export function initResultEditor({
         step = clampStep(draft, step + (key === 'arrowleft' ? -bar : bar), key === 'arrowleft');
         syncToolsFromSelection();
         paint();
+        revealPosition(bar);
         return;
       }
       return;
@@ -787,6 +835,7 @@ export function initResultEditor({
       || ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'enter', 'delete', 'backspace', 'home', 'end'].includes(key))) return;
 
     event.preventDefault();
+    const previousStep = step;
     act(() => {
       const curNote = noteAtStep(draft.notes, step);
       const pos = keyboardPosition ?? staffPosition(spellPitch(curNote?.pitch ?? 60, draft.keyCtx));
@@ -794,7 +843,10 @@ export function initResultEditor({
       else if (key === '.') setValue(value, !dotted);
       else if (key === '0' || key === 'r') insertRest();
       else if (key === 't' || key === '+') toggleTie();
-      else if (key === 'delete' || key === 'backspace') insertRest(true);
+      else if (key === 'delete' || key === 'backspace') {
+        if (selectsWholeBars(draft, selStart, selEnd, picks)) deleteBars();
+        else insertRest(true);
+      }
       else if (key === 'home' || key === 'end') {
         clearRange();
         step = key === 'home' ? timeBounds(draft).start : Math.max(timeBounds(draft).start, timeBounds(draft).end - EDITOR_QUARTER);
@@ -804,7 +856,7 @@ export function initResultEditor({
         const delta = key === 'arrowleft' ? -1 : 1;
         if (event.shiftKey) {
           const anchor = selAnchor ?? step;
-          const next = Math.max(0, Math.min(draft.measures * bar, (hasRange() ? (delta > 0 ? selEnd : selStart) : step) + delta * EDITOR_QUARTER));
+          const next = extendByBeat(draft, anchor, selStart, selEnd, delta);
           setRange(Math.min(anchor, next), Math.max(anchor, next), anchor);
           step = next;
           syncToolsFromSelection();
@@ -844,6 +896,7 @@ export function initResultEditor({
         writePitch(noteAtPosition(nearest, effAlter));
       }
     });
+    if (step !== previousStep || key === 'home' || key === 'end') revealPosition(bar);
   });
 
   modeToggle?.addEventListener('click', () => {

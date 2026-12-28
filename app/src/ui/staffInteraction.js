@@ -3,7 +3,69 @@
  * used by the Cantus editor and later by interactive score editing.
  */
 
+import { timeBounds } from '../theory/meter.js';
+
 let clipboard = null;
+
+// An explicitly picked note can span a full bar without selecting the bar itself.
+export function selectsWholeBars(draft, from, to, picks) {
+  if (picks.length || from == null || to == null || to <= from) return false;
+  const { bar, start, end } = timeBounds(draft);
+  return (from === start || from % bar === 0) && (to === end || to % bar === 0);
+}
+
+export function barSpan(first, last, bar) {
+  return {
+    startStep: Math.min(first, last) * bar,
+    endStep: (Math.max(first, last) + 1) * bar,
+    isWholeBars: true,
+  };
+}
+
+// Keep the first clicked bar fixed when extending, shrinking or reversing a range.
+function extendBars(draft, anchor, from, to, key) {
+  const { bar, start, end } = timeBounds(draft);
+  if (!draft.measures) return null;
+  const last = draft.measures - 1;
+  const origin = Math.min(last, Math.floor(anchor / bar));
+  const left = Math.floor((from ?? anchor) / bar);
+  const right = to == null ? origin : Math.floor((to - 1) / bar);
+  const moving = left < origin ? left : right;
+  const target = key === 'home' ? 0 : key === 'end' ? last
+    : Math.max(0, Math.min(last, moving + (key === 'arrowleft' ? -1 : 1)));
+  const range = barSpan(origin, target, bar);
+  return {
+    from: Math.max(start, range.startStep), to: Math.min(end, range.endStep),
+    anchor: Math.max(start, origin * bar), step: Math.max(start, target * bar),
+  };
+}
+
+export function keyboardBarRange(event, draft, step, anchor, from, to) {
+  if (!event.shiftKey || event.altKey) return null;
+  const key = event.key.toLowerCase();
+  const arrow = key === 'arrowleft' || key === 'arrowright';
+  if (arrow && !(event.ctrlKey || event.metaKey)) return null;
+  if (!arrow && key !== 'home' && key !== 'end') return null;
+  return extendBars(draft, anchor ?? step, from, to, key);
+}
+
+export function revealBarRange(element, range) {
+  const marks = element.querySelectorAll('.editor-range-selection:not([data-secondary="true"])');
+  const mark = range.step < range.anchor ? marks[0] : marks[marks.length - 1];
+  mark?.scrollIntoView({block:'nearest', inline:'nearest'});
+}
+
+export function nearestMeasure(cells, x) {
+  const distance = c => Math.max(0, c.left - x, x - c.right);
+  return cells.reduce((best, c) => distance(c) < distance(best) ? c : best).measure;
+}
+
+// Shift+arrow moves the free edge, even after reversing direction.
+export function extendByBeat(draft, anchor, from, to, delta) {
+  const {start, end} = timeBounds(draft);
+  const edge = from == null ? anchor : from < anchor ? from : to;
+  return Math.max(start, Math.min(end, edge + delta * draft.stepsPerQuarter));
+}
 
 export function togglePick(items, item, additive) {
   if (!additive) return [item];
@@ -156,6 +218,21 @@ export function selectStepRangeFromMarquee(cells, rect, barSteps, maxMeasures = 
   const usableCells = maxMeasures == null
     ? cells
     : cells.filter(c => c.measure < maxMeasures);
+  if (!usableCells.length) return null;
+
+  // On wrapped staves, follow musical order from the two endpoints. A bounding
+  // rectangle would include unrelated bars to the left and right of the break.
+  if (cells[0].rowTop !== cells.at(-1).rowTop) {
+    const rowAt = y => cells.find(c => y < c.rowTop + c.rowHeight)?.rowTop ?? cells.at(-1).rowTop;
+    const a = rowAt(rect.y1);
+    const b = rowAt(rect.y2);
+    if (a !== b) {
+      // The trailing "+" may occupy an entire row on its own.
+      const measureAt = (row, x) => Math.min(usableCells.at(-1).measure,
+        nearestMeasure(cells.filter(c => c.rowTop === row), x));
+      return barSpan(measureAt(a, rect.x1), measureAt(b, rect.x2), barSteps);
+    }
+  }
 
   const hitCells = usableCells.filter(cell =>
     x2 >= cell.left && x1 <= cell.right
@@ -169,11 +246,7 @@ export function selectStepRangeFromMarquee(cells, rect, barSteps, maxMeasures = 
 
   // Expand to full measures when spanning multiple bars or covering most of one bar
   if (hitCells.length > 1) {
-    return {
-      startStep: firstCell.measure * barSteps,
-      endStep: (lastCell.measure + 1) * barSteps,
-      isWholeBars: true,
-    };
+    return barSpan(firstCell.measure, lastCell.measure, barSteps);
   }
 
   const cell = firstCell;
@@ -219,6 +292,43 @@ export function selectStepRangeFromMarquee(cells, rect, barSteps, maxMeasures = 
 export function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDragSelect }) {
   let state = null;
   let dragging = false;
+  let scrollFrame = 0;
+
+  function scrollAtEdge() {
+    scrollFrame = 0;
+    if (!state?.moved) return;
+    const { pointer } = state;
+    const pane = element.closest('.pane-scroll');
+    const bounds = pane?.getBoundingClientRect();
+    const edgeSpeed = (top, bottom) => {
+      const y = pointer.clientY;
+      if (y < top + 32) return -Math.min(14, Math.ceil((top + 32 - y) / 3));
+      if (y > bottom - 32) return Math.min(14, Math.ceil((y - bottom + 32) / 3));
+      return 0;
+    };
+    const {top:before, bottom} = element.getBoundingClientRect();
+    // At the edge of the score, scroll its music before moving the outer pane.
+    if (element.scrollHeight > element.clientHeight) {
+      const speed = edgeSpeed(before, bottom);
+      if (speed) {
+        const previous = element.scrollTop;
+        element.scrollTop += speed;
+        if (previous !== element.scrollTop) onPointerMove(pointer);
+        return;
+      }
+    }
+    const limit = speed => speed > 0 ? Math.min(speed, Math.max(0, bottom - pointer.clientY))
+      : Math.max(speed, Math.min(0, before - pointer.clientY));
+    if (pane && pane.scrollHeight > pane.clientHeight) {
+      pane.scrollTop += limit(edgeSpeed(Math.max(0, bounds.top), Math.min(innerHeight, bounds.bottom)));
+    }
+    if (before === element.getBoundingClientRect().top) {
+      const speed = limit(edgeSpeed(0, innerHeight));
+      if (!speed) return;
+      window.scrollBy(0, speed);
+    }
+    if (before !== element.getBoundingClientRect().top) onPointerMove(pointer);
+  }
 
   function removeRect(rectEl) {
     rectEl?.remove();
@@ -232,8 +342,8 @@ export function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDrag
   }
 
   const onPointerDown = (event) => {
-    if (event.button !== 0) return;
-    const svg = getSvg();
+    if (event.button !== 0 || state) return;
+    const svg = getSvg(event);
     const pt = clientToSvgPoint(svg, event.clientX, event.clientY);
     if (!pt) return;
     state = {
@@ -269,18 +379,23 @@ export function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDrag
       const pt = clientToSvgPoint(state.svg, event.clientX, event.clientY) || state.lastSvg;
       state.lastSvg = pt;
       updateRectEl(state.rectEl, state.startSvg.x, state.startSvg.y, pt.x, pt.y);
-      onDragSelect?.({
+      const whole = onDragSelect?.({
         x1: state.startSvg.x,
         y1: state.startSvg.y,
         x2: pt.x,
         y2: pt.y,
-      }, event, true);
+      }, event, true, state.svg);
+      state.rectEl.style.display = whole ? 'none' : '';
+      state.pointer = event;
+      if (!scrollFrame) scrollFrame = requestAnimationFrame(scrollAtEdge);
     }
   };
 
   const finish = (event, canceled = false) => {
     if (!state || event.pointerId !== state.pointerId) return;
     const current = state;
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
     state = null;
     dragging = false;
     removeRect(current.rectEl);
@@ -293,9 +408,10 @@ export function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDrag
         y1: current.startSvg.y,
         x2: pt.x,
         y2: pt.y,
-      }, event, false);
+      }, event, false, current.svg);
+      element.focus({preventScroll:true});
     } else {
-      onClick?.(event);
+      onClick?.(event, current.svg);
     }
   };
 
@@ -306,14 +422,17 @@ export function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDrag
   element.addEventListener('pointermove', onPointerMove);
   element.addEventListener('pointerup', onPointerUp);
   element.addEventListener('pointercancel', onPointerCancel);
+  element.addEventListener('lostpointercapture', onPointerCancel);
 
   return {
     isDragging: () => dragging,
     destroy() {
+      cancelAnimationFrame(scrollFrame);
       element.removeEventListener('pointerdown', onPointerDown);
       element.removeEventListener('pointermove', onPointerMove);
       element.removeEventListener('pointerup', onPointerUp);
       element.removeEventListener('pointercancel', onPointerCancel);
+      element.removeEventListener('lostpointercapture', onPointerCancel);
     },
   };
 }

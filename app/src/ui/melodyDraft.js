@@ -272,18 +272,19 @@ export function editTie(draft, step, length) {
   return writeDraftEvent(score, note.startStep, note.durationSteps + (next?.durationSteps ?? length), note);
 }
 
-export function insertDraftBar(draft, measure) {
+export function insertDraftBar(draft, measure, count = 1) {
   if (draft.pickupSteps && !measure) measure = 1;
   if (draft.finalSteps && measure >= draft.measures) measure = draft.measures - 1;
   const bar = draftBarSteps(draft);
   const start = measure * bar;
+  const shift = count * bar;
   const notes = draft.notes.flatMap(note => {
-    if (note.startStep >= start) return { ...note, startStep: note.startStep + bar };
+    if (note.startStep >= start) return { ...note, startStep: note.startStep + shift };
     if (endStep(note) <= start) return note;
     return [{ ...note, durationSteps: start - note.startStep },
-      { ...note, startStep: start + bar, durationSteps: endStep(note) - start }];
+      { ...note, startStep: start + shift, durationSteps: endStep(note) - start }];
   });
-  return { ...draft, notes, measures: draft.measures + 1 };
+  return { ...draft, notes, measures: draft.measures + count };
 }
 
 export function removeDraftBar(draft, measure) {
@@ -364,6 +365,32 @@ export function extractDraftRange(draft, startStep, endStep) {
     });
   }
   return { lengthSteps: end - start, barSteps: draftBarSteps(draft), notes };
+}
+
+// Keep short pickup and final bars aligned on the full measure grid.
+export function extractDraftBars(draft, from, to) {
+  const bar = draftBarSteps(draft);
+  const first = Math.floor(from / bar);
+  const end = Math.ceil(to / bar);
+  return { ...extractDraftRange(draft, first * bar, end * bar), barCount: end - first };
+}
+
+export function planBarPaste(drafts, step, clip, duplicate = false) {
+  const [draft] = drafts;
+  const bar = draftBarSteps(draft);
+  const at = Math.max(draft.pickupSteps ? 1 : 0, Math.min(Math.floor(step / bar),
+    draft.measures - (draft.finalSteps ? 1 : 0)));
+  const count = Math.ceil(clip.lengthSteps / bar);
+  // Reuse consecutive empty bars, including the one added by clicking "+".
+  let free = duplicate ? 0 : Math.min(count, draft.measures - at - (draft.finalSteps ? 1 : 0));
+  for (const voice of drafts) {
+    if (free <= 0) break;
+    for (const note of voice.notes) {
+      if (endStep(note) <= at * bar) continue;
+      free = Math.min(free, Math.max(0, Math.floor(note.startStep / bar) - at));
+    }
+  }
+  return { at, target: at * bar, end: (at + count) * bar, insert: count - Math.max(0, free) };
 }
 
 function endStepOf(note) {

@@ -289,7 +289,15 @@ export function initPaneLayout({ onResize } = {}) {
     }
   });
 
+  // A taller panel must scroll with the page so its last controls stay reachable.
+  function updateEnsembleStickiness() {
+    const fits = ensemblePane.offsetHeight + 24 <= window.innerHeight;
+    ensemblePane.toggleAttribute('data-fits-viewport', fits);
+  }
+  new ResizeObserver(updateEnsembleStickiness).observe(ensemblePane, { box: 'border-box' });
+
   window.addEventListener('resize', () => {
+    updateEnsembleStickiness();
     if (window.innerWidth > 925 && !state.ensembleCollapsed) {
       const clamped = clampEnsembleWidth(state.ensembleW);
       if (clamped !== state.ensembleW) {

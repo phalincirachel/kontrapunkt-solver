@@ -1,4 +1,5 @@
 import { getLang, translateRuleTitle } from './i18n.js';
+import { RULE_HELP_DE, TOPICS_DE } from './ruleHelpDe.js';
 import { action, choice, element, uiText } from './scoreControls.js';
 import { PROFILE_RULES, normalizeProfile, profileRule } from '../validator/ruleProfile.js';
 
@@ -90,72 +91,72 @@ const summaries = `Kontrapunkt · Wie sich eigenständige Linien zueinander bewe
 Strenger Satz · Kurze Vokallinien und Grenzen der Modulation
 Cantus firmus · Ein vorgegebener Ton pro ganzem Takt
 Tonarten · Dur, melodisch Moll und die fünf Kirchentonarten
-Stimmen verbinden · Akkordtöne bei Einsatz und Harmoniewechsel
-Akkordtöne · Im C-Dur-Dreiklang gehören C, E und G zum Akkord
+Stimmen verbinden · Welche Töne passen beim Akkordwechsel?
+Akkordtöne · Woran erkenne ich einen harmoniefremden Ton?
 Intervalle · Die Funktion einer Quarte hängt vom Bass ab
-Akkorde · Dreiklänge, Umkehrungen und der besondere Fall V7
+Akkorde · Welche Dreiklänge und Umkehrungen darf ich verwenden?
 Harmoniefremde Töne · Einordnung nach Bewegung und Auflösung
 Stimmenzahl · Umfang der Satzaufgabe
-Stimmumfang · Grenztöne und gleichzeitig hohe und tiefe Register
+Stimmumfang · Wann überdeckt eine Stimme die andere?
 Spezies · Verhältnis der Notenwerte zum Cantus
 Gemischter Satz · Verschiedene Spezies in einer Aufgabe
 Stimmfolge · Lage des Cantus und Transposition
 Satzaufgaben · Selbstständige Linien und Imitation
 Taktart · Ein Cantuston füllt jeweils einen ganzen Takt
-Notenwerte · In 4/4 etwa zwei Halbe in Spezies 2
-Einsatz · Anfangspause und gleichzeitiger Beginn mehrerer Stimmen
-Schluss · Der letzte Ton soll den Takt ausfüllen
-Mischung · Welche Spezies zusammenpassen
-Floride Rhythmen · Zulässige Notenfolgen je Takt
-Florider Einsatz · Mögliche Pausen und Bindungen im ersten Takt
-Rhythmuswechsel · Gleichförmige Taktfolgen vermeiden
-Schrittbewegung · Länge und Richtung zusammenhängender Schritte
-Sprünge · Häufigkeit, Vorbereitung und Ausgleich
-Taktstrich · Wie ein Sprung über die Taktgrenze vorbereitet wird
-Melodische Intervalle · Größe und Qualität zweier aufeinanderfolgender Töne
-Intervallrahmen · Tritonus über mehrere Töne und große Sprünge
+Notenwerte · Wie hängen Spezies und Taktart zusammen?
+Einsatz · Wann beginnt jede Stimme zu singen?
+Schlusstakt · Wie lange soll der letzte Ton klingen?
+Gemischte Spezies · Welche Rhythmen kann ich kombinieren?
+Fünfte Spezies · Welche Rhythmen passen in einen Takt?
+Fünfte Spezies · Wie kann die Stimme im ersten Takt einsetzen?
+Rhythmuswechsel · Wann klingen zwei Takte zu ähnlich?
+Schrittbewegung · Wie lange darf eine Melodie in Schritten weitergehen?
+Sprünge · Wie bereite ich sie vor und gleiche sie aus?
+Taktstrich · Wann darf ich zum ersten Schlag springen?
+Melodische Intervalle · Welche Abstände sind zwischen zwei Tönen möglich?
+Intervallrahmen · Was höre ich über mehrere Melodietöne hinweg?
 Vorbereitung · Anschluss an Vorhalte und Verzierungen
-Auflösung · Wohin Leittöne und Dissonanzen führen
-Tonwiederholung · Unterschied zwischen neuem Einsatz und Bindung
-Melodieverlauf · Motiv, Tonhäufung, Stagnation und Hochpunkt
+Auflösung · Wann muss der Leitton zum Grundton gehen?
+Tonwiederholung · Wann darf ich denselben Ton erneut anschlagen?
+Melodiebogen · Wie vermeide ich Wiederholungen und Stillstand?
 Melodisch Moll · In a-Moll aufwärts Fis–Gis–A, abwärts A–G–F
-Harmoniefremde Stufen · Erhöhte VI und natürliche VII
-Akkorde in Moll · Führung der veränderlichen Stufen
-Querstand · Verschiedene Formen derselben Stufe in enger Folge
-Gegenbewegung · Eine Stimme steigt, die andere fällt
-Seitenbewegung · Eine Stimme hält ihren Ton, während die andere steigt oder fällt
-Gleichgerichtete Bewegung · Beide Stimmen steigen oder beide fallen
-Intervallketten · Terzen, Quarten und Sexten in Folge
+Melodisch Moll · Welche Stufen passen als Durchgang oder Wechselnote?
+Melodisch Moll · Wie führe ich die sechste und siebte Stufe als Akkordtöne?
+Querstand · Wie weit müssen zwei Formen derselben Tonstufe auseinanderliegen?
+Gegenbewegung · Was bewirkt es, wenn eine Stimme steigt und die andere fällt?
+Seitenbewegung · Wann kann eine Stimme ihren Ton halten?
+Gleichgerichtete Bewegung · Dürfen alle Stimmen gemeinsam steigen oder fallen?
+Intervallketten · Wie viele Terzen, Quarten oder Sexten dürfen aufeinanderfolgen?
 Zielintervalle · Terz, Quarte oder Sexte bei gleichgerichteter Bewegung
-Quint- und Oktavfolgen · C–G nach D–A ergibt zwei reine Quinten
-Nachschlagende Quinten und Oktaven · Abstand und Taktposition
-Verdeckte Quinten und Oktaven · Beide Außenstimmen steigen oder fallen zum Zielintervall
-Verdeckte Quinten und Oktaven · Beteiligung einer Innenstimme
-Dissonanzfolgen · Sekunden, Septimen oder Nonen nacheinander
-Gleichgerichtete Bewegung · Ziel ist eine Sekunde, Septime oder None
-Einsatzdissonanz · Abstand zu bereits klingenden Stimmen
+Quinten und Oktaven · Welche direkten Folgen muss ich vermeiden?
+Nachschlagende Quinten und Oktaven · Wann reicht der Abstand trotz Zwischentönen nicht aus?
+Verdeckte Quinten und Oktaven · Wie erreichen die Außenstimmen das Zielintervall?
+Verdeckte Quinten und Oktaven · Was ändert sich bei einer Innenstimme?
+Dissonanzfolgen · Wann dürfen Sekunden, Septimen oder Nonen aufeinanderfolgen?
+Annäherung an eine Dissonanz · Dürfen beide Stimmen in dieselbe Richtung gehen?
+Einsatzdissonanz · Welche Abstände zu den klingenden Stimmen sind möglich?
 Abstand · Entfernung der Stimmen voneinander
-Kreuzung und Überlappung · Stimmen vertauschen ihre Lage
-Stimmkreuzung · Vorbereitung und Fortsetzung
-Verdopplung · Leitton, Vorhalt und Tritonustöne
-Einklang · Taktposition und Art der Annäherung
-Quarte · Unterschied zwischen Oberstimmen und Bass
-Harmonischer Tritonus · Vorbereitung und Auflösung der beteiligten Töne
-Quartsextakkord · Die Quinte des Dreiklangs liegt im Bass
-Pflichtharmonien · Anfang, vorletzter Akkord und Schluss
-Vollständigkeit · Welche Akkordtöne beim Wechsel erklingen
-Harmonischer Rhythmus · Wiederholung und Wechsel innerhalb eines Takts
+Stimmenlage · Was unterscheidet eine Kreuzung von einer Überlappung?
+Stimmkreuzung · Wie können die Stimmen ihre Lage tauschen?
+Verdopplung · Welche Töne sollte nur eine Stimme singen?
+Einklang · Wann dürfen zwei Stimmen dieselbe Tonhöhe erreichen?
+Quarte · Warum spielt die Lage des Basses eine Rolle?
+Harmonischer Tritonus · Wann darf er erklingen und wie löst er sich auf?
+Quartsextakkord · Wann darf die Quinte im Bass liegen?
+Kadenz · Welche Akkorde geben Anfang und Schluss Halt?
+Vollständigkeit · Welche Töne brauche ich am Akkordbeginn?
+Harmonischer Rhythmus · Wie oft sollte der Akkord wechseln?
 Modulation · Vorübergehender Wechsel in eine verwandte Tonart
-Vorhalt abwärts · Ein gebundener Ton löst sich nach unten auf
+Vorhalt · Wie entsteht die Spannung und wohin führt sie?
 Vorhalt aufwärts · Bedingungen für den aufsteigenden Schritt
-Vorhaltsvorbereitung · Klang und Dauer vor der Bindung
-Vorhaltsauflösung · Zeitpunkt, Verzierung und Verdopplung
-Vorhalt und Zielton · Wann beide gleichzeitig erklingen dürfen
-Durchgang und Wechselnote · C–D–E oder C–D–C über C-Dur
-Zusammenklang · Harmoniefremde Töne in mehreren Stimmen
-Doppelwechselnote · C–H–D–C um den Akkordton C
-Cambiata · C–H–G–A über a-Moll
-Betonter Durchgang · Sofortige Auflösung im selben Takt
+Vorbereitung · Wie lange muss der Ton vor dem Vorhalt klingen?
+Auflösung · Wie gelangt der Vorhalt zum Zielton?
+Vorhalt und Zielton · Wann dürfen beide gleichzeitig erklingen?
+Durchgang und Wechselnote · Woran erkenne ich den Unterschied?
+Zusammenklang · Was geschieht, wenn mehrere Stimmen gleichzeitig fremde Töne singen?
+Doppelwechselnote · Wie umspiele ich einen Ton von beiden Seiten?
+Cambiata · Wo liegt der Terzsprung in dieser Figur?
+Betonter Durchgang · Wann ist eine Dissonanz auf dem ersten Schlag möglich?
 Mehrere Figuren · Die Harmonie entscheidet über die Deutung`.split('\n');
 
 function sections(sec) {
@@ -180,32 +181,19 @@ const catalog = chapters.flatMap(chapter=>chapter[2].map(number=>({
 }))).filter(entry=>entry.rules.length>0);
 // Explanations for the distinctions that are easy to miss in a single warning.
 const examples = {
-  25: ['C–G–F. Das F führt nach der Quinte sofort zurück. Der weitere schrittweise Ausgleich wird getrennt beurteilt.',
-    'C–G–F reverses immediately after the fifth. Longer-term stepwise recovery is assessed separately.'],
-  26: ['C | G im Bass. Ohne Vorgängerton fehlt die Vorbereitung. D–C | G hat die Gegenbewegung. Gleicher Akkordgrundton befreit vom Hinweis, außer bei I oder I⁶ nach I⁶₄. Zwischen I⁶₄ und V ist der Sprung erlaubt.',
-    'C | G in the bass has no preceding preparation. D–C | G reverses direction. The same chord root exempts the leap except I or I⁶ to I⁶₄. A leap between I⁶₄ and V is allowed.'],
-  32: ['C–E–D–E–C erreicht denselben Hochpunkt zweimal. Das zählt auch in der Oberstimme als grüner Hinweis. Ein Cantus ist davon ausgenommen.',
-    'C–E–D–E–C reaches the same peak twice. This is green even in the top voice. A cantus is exempt.'],
-  37: ['Geht der Bass von E nach F und der Sopran von G nach A, steigen beide Stimmen. Das Ziel ist eine Terz über F. Bei Gegenbewegung würde eine Stimme steigen und die andere fallen.',
-    'If the bass moves from E to F and the soprano from G to A, both rise to a third above F. In contrary motion one voice rises while the other falls.'],
-  38: ['Bleibt der Bass auf C, während die Oberstimme von E nach F geht, bewegt sich nur eine Stimme. Das nennt man Seitenbewegung.',
-    'When the bass holds C while the upper voice moves from E to F, only one voice moves. This is oblique motion.'],
-  42: ['C–G und danach D–A ergeben zwei reine Quinten. Beide Stimmen steigen um einen Ganzton und behalten dabei ihren Abstand.',
-    'C–G followed by D–A gives two perfect fifths. Both voices rise by a whole step and keep the same spacing.'],
-  43: ['Auch mit Zwischentönen können zwei Quinten oder Oktaven zu dicht aufeinanderfolgen. Entscheidend sind der zeitliche Abstand und die Zählzeiten der beiden Intervalle.',
-    'Two fifths or octaves can be too close even with intervening notes. Check how far apart the intervals fall and which beats they occupy.'],
-  44: ['Steigt der Bass von C nach D und der Sopran von E nach A, wird aus einer Terz eine reine Quinte. Diese Quinte heißt verdeckt, weil beide Stimmen sie aus derselben Richtung erreichen. Beim Akkordwechsel wiegt sie auf dem ersten Schlag besonders schwer.',
-    'When the bass rises from C to D and the soprano from E to A, a third opens into a perfect fifth. This is a hidden fifth because both voices approach it in the same direction. It is especially exposed on the downbeat at a chord change.'],
-  45: ['Ist eine Innenstimme beteiligt, darf eine Stimme die Quinte oder Oktave schrittweise erreichen. Springen beide, ist es günstig, wenn einer der Zieltöne schon zum vorigen Akkord gehört.',
-    'When an inner voice is involved, one voice may approach the fifth or octave by step. If both leap, it helps if one target note belongs to the preceding chord.'],
-  50: ['Bei einer Kreuzung klingt der Alt über dem Sopran. Bei einer Überlappung kann der Alt unter dem Sopran bleiben und dennoch dessen vorigen Ton erreichen oder überschreiten.',
-    'In a crossing the alto sounds above the soprano. In an overlap the alto can stay below the soprano while reaching or passing the soprano’s previous pitch.'],
-  53: ['Beim Einklang treffen sich zwei Stimmen auf genau derselben Tonhöhe. Für die Beurteilung zählt auch, ob beide Stimmen dorthin gehen oder eine ihren Ton hält.',
-    'Two voices in unison sound the very same pitch. The approach matters too. Both voices may move, or one may hold its note.'],
-  57: ['In C-Dur ist ein erstes E über der Tonika bei synkopiertem Einsatz möglich. Ohne Synkope ist es eine Ausnahme. Eine vorzeitige V–I-Kadenz wird unabhängig davon bewertet.',
-    'In C major, an opening E over the tonic is allowed with syncopation. Without it this is an exception. Premature V–I cadences are assessed separately.'],
-  67: ['Eine Halbe D ab Schlag 3 kann auf Schlag 4 mit einem neuen C eine Sekunde bilden. Entscheidend sind beide Stimmen, ihre Bewegung und die Art der Töne. Zwei gleichzeitig harmoniefremde Töne sind für sich kein pauschales Verbot.',
-    'A half-note D from beat 3 can form a second with a new C on beat 4. Both voices, their motion and note types matter. Concurrent non-chord notes alone do not imply a violation.'],
+  25: 'C–G–F reverses immediately after the fifth. Longer-term stepwise recovery is assessed separately.',
+  26: 'C | G in the bass has no preceding preparation. D–C | G reverses direction. The same chord root exempts the leap except I or I⁶ to I⁶₄. A leap between I⁶₄ and V is allowed.',
+  32: 'C–E–D–E–C reaches the same peak twice. This is green even in the top voice. A cantus is exempt.',
+  37: 'If the bass moves from E to F and the soprano from G to A, both rise to a third above F. In contrary motion one voice rises while the other falls.',
+  38: 'When the bass holds C while the upper voice moves from E to F, only one voice moves. This is oblique motion.',
+  42: 'C–G followed by D–A gives two perfect fifths. Both voices rise by a whole step and keep the same spacing.',
+  43: 'Two fifths or octaves can be too close even with intervening notes. Check how far apart the intervals fall and which beats they occupy.',
+  44: 'When the bass rises from C to D and the soprano from E to A, a third opens into a perfect fifth. This is a hidden fifth because both voices approach it in the same direction. It is especially exposed on the downbeat at a chord change.',
+  45: 'When an inner voice is involved, one voice may approach the fifth or octave by step. If both leap, it helps if one target note belongs to the preceding chord.',
+  50: 'In a crossing the alto sounds above the soprano. In an overlap the alto can stay below the soprano while reaching or passing the soprano’s previous pitch.',
+  53: 'Two voices in unison sound the very same pitch. The approach matters too. Both voices may move, or one may hold its note.',
+  57: 'In C major, an opening E over the tonic is allowed with syncopation. Without it this is an exception. Premature V–I cadences are assessed separately.',
+  67: 'A half-note D from beat 3 can form a second with a new C on beat 4. Both voices, their motion and note types matter. Concurrent non-chord notes alone do not imply a violation.',
 };
 export function initRuleMenu(onChange, saveFile, getReference = () => null) {
   const dialog=document.getElementById('ruleDialog');
@@ -274,21 +262,12 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
     controls.append(reset,action(tr('Sichern','Save file'),()=>saveFile(JSON.stringify({version:1,rules:custom},null,2),'counterpoint-rules.json','application/json')),
       action(tr('Laden','Load file'),()=>input.click()),input);
     top.append(title,action(tr('Schließen','Close'),()=>dialog.close()));
-    const info=element('footer',tr('Als fachliche Grundlage dienen unter anderem die Artinfuser Counterpoint Rules.',
-      'References include Artinfuser Counterpoint Rules.'),'muted');
-    dialog.replaceChildren(top,controls,filters,message,list,info);
-    function control(rule) {
+    dialog.replaceChildren(top,controls,filters,message,list);
+    function control(rule, sectionNumber) {
       const row=element('div',null,'score-fields weight-control');
       row.dataset.rule=rule.id;
-      const germanTitle = {
-        G37_SIMILAR:'Beide Außenstimmen steigen oder fallen gemeinsam zum ersten Schlag',
-        Y44_UPBEAT_OUT:'Verdeckte Quinte oder Oktave auf leichter Zählzeit oder durch Sprünge mit Beteiligung einer Innenstimme',
-        Y46_DISS_MOTION:'Sekunden, Septimen oder Nonen in Folge oder als Ziel gleichgerichteter Bewegung',
-        R64_SUS_RES:'Beide Stimmen erreichen bei der Vorhaltsauflösung gleichgerichtet eine Oktave oder einen Einklang',
-      }[rule.code] ?? rule.title;
-      const name=lang==='de'?germanTitle.replace(/Gerade Bewegung/g,'Gleichgerichtete Bewegung')
-        .replace(/gerade Bewegung/g,'gleichgerichtete Bewegung').replace(/gerader Bewegung/g,'gleichgerichteter Bewegung')
-        .replace(/schiefe Annäherung/g,'Annäherung durch Seitenbewegung').replace(/auf Takt-Eins/g,'auf dem ersten Schlag'):rule.en || translateRuleTitle(rule.code,rule.title,lang);
+      const help = lang === 'de' ? RULE_HELP_DE[rule.id] : null;
+      const name = lang === 'de' ? help?.title ?? rule.title : rule.en || translateRuleTitle(rule.code,rule.title,lang);
       const cleanName=name.replace(/\s*\(§[^)]*\)/g,'');
       const toggleLabel=element('label',null,'rule-enable-toggle');
       const toggle=element('input');
@@ -349,6 +328,12 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
       number.onchange=()=>{if(number.value && number.validity.valid) set(level.value, +number.value); else sync();};
       row.append(action('↺',()=>{level.value=rule.severity;set(rule.severity,rule.cost);}));
       row.lastChild.title=tr('Regel zurücksetzen','Reset rule');
+      if (help) {
+        const explanation = element('p', help.text, 'rule-explanation');
+        explanation.id = 'rule-help-' + rule.id + '-' + sectionNumber;
+        toggle.setAttribute('aria-describedby', explanation.id);
+        row.append(explanation);
+      }
       row.sync=sync;
       sync();
       return row;
@@ -368,12 +353,17 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
       const query=search.value.toLowerCase().trim();
       for (const section of catalog) {
         const {number,title,de,rules}=section;
-        const text=[...section.chapter.slice(0,2),title,de,...(examples[number]??[]),...rules.flatMap(r=>[r.title,r.en??''])].join(' ').toLowerCase();
-        if (!text.includes(query)) continue;
+        const intro = lang === 'de' ? TOPICS_DE[number] : examples[number];
+        const text=[...section.chapter.slice(0,2),title,de,intro,...rules.flatMap(r=>[r.title,r.en??''])].join(' ').toLowerCase();
+        const matches = text.includes(query) ? rules : rules.filter(r => {
+          const help = RULE_HELP_DE[r.id];
+          return lang === 'de' && help && (help.title+' '+help.text).toLowerCase().includes(query);
+        });
+        if (!matches.length) continue;
         if (species.value && !speciesTopics[species.value].includes(number) && !new RegExp('(?:species |sp|spezies )'+species.value+'\\b').test(text)) continue;
         const n=Number(voices.value);
         if (n && !voiceTopics[n].includes(number) && !new RegExp('(?:'+n+'|'+['','','two','three','four','five'][n]+')[- ](?:voices?|parts?|stimm)').test(text)) continue;
-        const relevant = showHits.checked ? rules.filter(r=>counts.has(r.id)) : rules;
+        const relevant = showHits.checked ? matches.filter(r=>counts.has(r.id)) : matches;
         const shown=relevant.filter(r=>!color.value || (color.value==='changed' ? custom[r.id] : (current()[r.id]||r).severity===color.value));
         if ((color.value || showHits.checked) && !shown.length) continue;
         if (chapter!==section.chapter) {
@@ -386,8 +376,8 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
         summaryEl.append(offBadge);
         sectionBadges.push({ badge: offBadge, rules });
         item.append(summaryEl);
-        if (examples[number]) item.append(element('p',examples[number][lang==='de'?0:1],'muted'));
-        for (const r of shown) item.append(control(r));
+        if (intro) item.append(element('p',intro,'rule-intro'));
+        for (const r of shown) item.append(control(r,number));
         item.open=showHits.checked || !!query || !!color.value || !!target && shown.some(r=>r.id===target.id);
         list.append(item);
       }

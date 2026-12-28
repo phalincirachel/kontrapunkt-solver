@@ -34,13 +34,13 @@
       font: 0.9rem/1.5 system-ui, 'Segoe UI', sans-serif;
     }
     .wrap { max-width: 1460px; margin: auto; padding: 14px clamp(14px, 2.2vw, 30px) 36px; }
+    main { min-height: 100svh; }
     main[aria-busy="true"] { visibility: hidden; }
     #startupStatus { position: absolute; inset: 0 0 auto; color: var(--muted); }
     .page-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 14px; padding-bottom: 12px; }
     .page-header p { color: var(--muted); font-size: 0.83rem; }
     .page-header-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px; }
     .coffee-support {
-      margin-top: 20px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -112,7 +112,7 @@
     }
     .pane-cantus[data-sized="true"] > .pane-scroll,
     #resultSection[data-sized="true"] > .pane-scroll,
-    .settings > .pane-scroll {
+    .settings[data-sized="true"] > .pane-scroll {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
@@ -126,9 +126,6 @@
     .settings {
       grid-column: 3;
       grid-row: 1 / 4;
-      position: sticky;
-      top: 12px;
-      max-height: calc(100vh - 24px);
       display: flex;
       flex-direction: column;
       background: var(--subtle);
@@ -136,10 +133,11 @@
       container-type: inline-size;
       container-name: ensemble;
     }
-    .settings[data-sized="true"] {
-      height: var(--pane-h);
-      max-height: none;
+    .settings:where([data-fits-viewport]) {
+      position: sticky;
+      top: 12px;
     }
+    .settings[data-sized="true"] { height: var(--pane-h); }
     .settings[data-collapsed="true"] {
       padding: 0;
       height: auto;
@@ -386,6 +384,8 @@
     .editor-tool[aria-pressed="true"] { background: var(--accent-light); border-color: #aac3b3; color: var(--accent-dark); }
     .tool-symbol { height: 20px; font: 1.24rem/1 'Segoe UI Symbol', 'Noto Music', Georgia, serif; }
     .tool-svg { width: 16px; height: 16px; display: block; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .editor-history .tool-svg { transform: translateY(1.25px); }
+    #melodyRemove .tool-svg { width: 22.4px; }
     .lang-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 9px; font-size: 0.78rem; letter-spacing: 0.03em; }
     .lang-toggle .lang-opt { color: var(--muted); font-weight: 500; }
     .lang-toggle .lang-opt.active { opacity: 1; font-weight: 700; color: var(--accent-dark); }
@@ -411,6 +411,21 @@
     .btn-sm[aria-pressed="true"] { background: var(--accent-light); color: var(--accent-dark); border-color: #acbbac; }
     .notation-paper { overflow-x: auto; border: 1px solid var(--border); border-radius: 7px; background: #fff; }
     .notation-paper svg { display: block; max-width: none; }
+    #scoreTools { display: flow-root; }
+    #scoreTools .section-heading, #scoreTools .toolbar { margin-bottom: 8px; }
+    #scoreTools .score-editor-drawer.open { margin-bottom: 4px; }
+    #scoreTools #scoreRepair { padding-block: 4px; }
+    #scoreContainer {
+      --score-height: 100dvh;
+      max-height: max(min(220px, 35dvh), calc(var(--score-height) - var(--tools-height, 0px) - 36px));
+      overflow: auto;
+      scrollbar-gutter: stable;
+      scrollbar-color: var(--muted) var(--subtle);
+      scroll-padding-block: 10px;
+    }
+    @media (min-width: 926px) {
+      #resultSection[data-sized="true"] #scoreContainer { --score-height: min(100dvh, var(--pane-h)); }
+    }
     #melodyStaff { cursor: crosshair; border: 0; border-radius: 0; }
     #melodyStaff[data-mode="select"] { cursor: default; user-select: none; }
     #melodyStaff:focus-visible, #scoreContainer:focus-visible { outline-offset: -2px; }
@@ -598,6 +613,13 @@
     .rule-table td:has(.rule-listen) { white-space:nowrap; }
     .rule-listen:hover, .rule-listen:focus-visible { background:var(--accent-light); }
     .rule-table .rule-empty { padding: 11px; color: var(--green); }
+    @media (min-width: 926px) and (max-height: 715px) {
+      .settings h2 { min-height: 0; margin-bottom: 6px; }
+      .voice-list { margin-block: 8px; gap: 4px; }
+      .voice-heading { line-height: 1.15; }
+      .settings .pane-scroll > .check-row { margin-top: 6px; }
+      .run-options { margin-top: 8px; padding-top: 8px; gap: 6px; }
+    }
     @media (max-width: 925px) {
       .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; gap: 12px; }
       .pane-cantus, .settings, #resultSection {
@@ -723,6 +745,10 @@
     .catalog h3 { margin:20px 0 7px; color:var(--accent); font-size:.96rem }
     .catalog details { border-top:1px solid var(--border); padding:9px 0; font-size:.87rem }
     .catalog summary { cursor:pointer; font-weight:550; line-height:1.55 }
+    .catalog .rule-intro { max-width:76ch; margin:10px 0 16px; line-height:1.6 }
+    .weight-control .rule-explanation { flex:1 0 100%; max-width:76ch; line-height:1.6; margin-bottom:6px }
+    .weight-control:has(.rule-explanation) > div { font-weight:650 }
+    .weight-control small { font-weight:400 }
     .catalog details.source { border:0; color:var(--muted); font-size:.8rem }
     .source-text { overflow:auto; max-width:100%; line-height:1.6 }
     .source-text p { margin:8px 0 }
@@ -837,7 +863,12 @@
             <div class="editor-tools editor-history" aria-label="Edit" role="group">
               <button type="button" class="editor-tool" id="melodyUndo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)"><span class="tool-symbol" aria-hidden="true">↶</span></button>
               <button type="button" class="editor-tool" id="melodyRedo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)"><span class="tool-symbol" aria-hidden="true">↷</span></button>
-              <button type="button" class="editor-tool" id="melodyRemove" aria-label="Delete note (Del)" title="Delete note (Del)"><span class="tool-symbol" aria-hidden="true">×</span></button>
+              <button type="button" class="editor-tool" id="melodyRemove" aria-label="Delete note (Del)" title="Delete note (Del)">
+                <svg class="tool-svg" viewBox="0 0 28 20" aria-hidden="true"><path d="M1 10l8-8h18v16H9ZM9 2l18 16M9 18L27 2"/></svg>
+              </button>
+              <button type="button" class="editor-tool" id="melodyRemoveBar" aria-label="Delete bar (Ctrl+Del)" title="Delete bar (Ctrl+Del)">
+                <svg class="tool-svg" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 2v16M19 2v16M6 6l8 8M14 6l-8 8"/></svg>
+              </button>
             </div>
           </div>
           <div class="notation-paper" id="melodyStaff" tabindex="0" role="group" aria-labelledby="melodyTitle" data-mode="select"></div>
@@ -971,6 +1002,7 @@
 
       <section class="card pane pane-score" id="resultSection" aria-labelledby="resultTitle">
         <div class="pane-scroll">
+      <div id="scoreTools">
       <div class="section-heading">
         <h2 id="resultTitle">Score</h2>
         <button type="button" class="btn-sm" id="referenceBtn"></button>
@@ -1064,6 +1096,7 @@
       <details id="scoreLocks" hidden></details>
       <details id="textureReview" hidden></details>
       <div id="scoreComparison" role="group" aria-labelledby="comparisonTitle" aria-live="polite" hidden></div>
+      </div>
       <div id="searchPreview" role="region" aria-labelledby="searchPreviewTitle" hidden>
         <div class="section-heading">
           <h3 id="searchPreviewTitle">Live search</h3>
@@ -1092,7 +1125,9 @@
       </section>
     </div>
     <button type="button" class="btn-sm" id="cameraBtn" aria-pressed="false" hidden></button>
-    <aside class="coffee-support" id="coffeeSupport">
+  </main>
+  <footer class="wrap">
+    <div class="coffee-support" id="coffeeSupport">
       <p id="coffeeMessage"></p>
       <a id="coffeeLink" target="_blank" rel="noopener noreferrer">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1100,8 +1135,8 @@
         </svg>
         PayPal <span id="coffeeStatus"></span>
       </a>
-    </aside>
-  </main>
+    </div>
+  </footer>
   <!--
 Vex Flow - A JavaScript library for rendering music notation.
 Copyright (c) 2010 Mohit Muthanna Cheppudira
@@ -23663,6 +23698,7 @@ const DICT = Object.freeze({
     undoLabel: 'Undo (Ctrl+Z)',
     redoLabel: 'Redo (Ctrl+Y)',
     deleteLabel: 'Delete note (Del)',
+    deleteBarLabel: 'Delete bar (Ctrl+Del)',
     melodyPlay: '▷ Play melody',
     melodyStop: '■ Stop melody',
     melodyImport: 'Load file',
@@ -23811,6 +23847,7 @@ const DICT = Object.freeze({
     undoLabel: 'Rückgängig (Strg+Z)',
     redoLabel: 'Wiederholen (Strg+Y)',
     deleteLabel: 'Note löschen (Entf)',
+    deleteBarLabel: 'Takt löschen (Strg+Entf)',
     melodyPlay: '▷ Melodie anhören',
     melodyStop: '■ Melodie stoppen',
     melodyImport: 'Datei laden',
@@ -24701,8 +24738,64 @@ __exports.svgElement = svgElement;
  * Shared staff marquee drag-selection, SVG hit conversion, and in-memory clipboard
  * used by the Cantus editor and later by interactive score editing.
  */
-
+const { timeBounds } = __require("src/theory/meter.js");
 let clipboard = null;
+
+// An explicitly picked note can span a full bar without selecting the bar itself.
+function selectsWholeBars(draft, from, to, picks) {
+  if (picks.length || from == null || to == null || to <= from) return false;
+  const { bar, start, end } = timeBounds(draft);
+  return (from === start || from % bar === 0) && (to === end || to % bar === 0);
+}
+function barSpan(first, last, bar) {
+  return {
+    startStep: Math.min(first, last) * bar,
+    endStep: (Math.max(first, last) + 1) * bar,
+    isWholeBars: true,
+  };
+}
+
+// Keep the first clicked bar fixed when extending, shrinking or reversing a range.
+function extendBars(draft, anchor, from, to, key) {
+  const { bar, start, end } = timeBounds(draft);
+  if (!draft.measures) return null;
+  const last = draft.measures - 1;
+  const origin = Math.min(last, Math.floor(anchor / bar));
+  const left = Math.floor((from ?? anchor) / bar);
+  const right = to == null ? origin : Math.floor((to - 1) / bar);
+  const moving = left < origin ? left : right;
+  const target = key === 'home' ? 0 : key === 'end' ? last
+    : Math.max(0, Math.min(last, moving + (key === 'arrowleft' ? -1 : 1)));
+  const range = barSpan(origin, target, bar);
+  return {
+    from: Math.max(start, range.startStep), to: Math.min(end, range.endStep),
+    anchor: Math.max(start, origin * bar), step: Math.max(start, target * bar),
+  };
+}
+function keyboardBarRange(event, draft, step, anchor, from, to) {
+  if (!event.shiftKey || event.altKey) return null;
+  const key = event.key.toLowerCase();
+  const arrow = key === 'arrowleft' || key === 'arrowright';
+  if (arrow && !(event.ctrlKey || event.metaKey)) return null;
+  if (!arrow && key !== 'home' && key !== 'end') return null;
+  return extendBars(draft, anchor ?? step, from, to, key);
+}
+function revealBarRange(element, range) {
+  const marks = element.querySelectorAll('.editor-range-selection:not([data-secondary="true"])');
+  const mark = range.step < range.anchor ? marks[0] : marks[marks.length - 1];
+  mark?.scrollIntoView({block:'nearest', inline:'nearest'});
+}
+function nearestMeasure(cells, x) {
+  const distance = c => Math.max(0, c.left - x, x - c.right);
+  return cells.reduce((best, c) => distance(c) < distance(best) ? c : best).measure;
+}
+
+// Shift+arrow moves the free edge, even after reversing direction.
+function extendByBeat(draft, anchor, from, to, delta) {
+  const {start, end} = timeBounds(draft);
+  const edge = from == null ? anchor : from < anchor ? from : to;
+  return Math.max(start, Math.min(end, edge + delta * draft.stepsPerQuarter));
+}
 function togglePick(items, item, additive) {
   if (!additive) return [item];
   const rest = items.filter(p => p.voice !== item.voice || p.start !== item.start);
@@ -24845,6 +24938,21 @@ function selectStepRangeFromMarquee(cells, rect, barSteps, maxMeasures = null) {
   const usableCells = maxMeasures == null
     ? cells
     : cells.filter(c => c.measure < maxMeasures);
+  if (!usableCells.length) return null;
+
+  // On wrapped staves, follow musical order from the two endpoints. A bounding
+  // rectangle would include unrelated bars to the left and right of the break.
+  if (cells[0].rowTop !== cells.at(-1).rowTop) {
+    const rowAt = y => cells.find(c => y < c.rowTop + c.rowHeight)?.rowTop ?? cells.at(-1).rowTop;
+    const a = rowAt(rect.y1);
+    const b = rowAt(rect.y2);
+    if (a !== b) {
+      // The trailing "+" may occupy an entire row on its own.
+      const measureAt = (row, x) => Math.min(usableCells.at(-1).measure,
+        nearestMeasure(cells.filter(c => c.rowTop === row), x));
+      return barSpan(measureAt(a, rect.x1), measureAt(b, rect.x2), barSteps);
+    }
+  }
 
   const hitCells = usableCells.filter(cell =>
     x2 >= cell.left && x1 <= cell.right
@@ -24858,11 +24966,7 @@ function selectStepRangeFromMarquee(cells, rect, barSteps, maxMeasures = null) {
 
   // Expand to full measures when spanning multiple bars or covering most of one bar
   if (hitCells.length > 1) {
-    return {
-      startStep: firstCell.measure * barSteps,
-      endStep: (lastCell.measure + 1) * barSteps,
-      isWholeBars: true,
-    };
+    return barSpan(firstCell.measure, lastCell.measure, barSteps);
   }
 
   const cell = firstCell;
@@ -24908,6 +25012,43 @@ function selectStepRangeFromMarquee(cells, rect, barSteps, maxMeasures = null) {
 function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDragSelect }) {
   let state = null;
   let dragging = false;
+  let scrollFrame = 0;
+
+  function scrollAtEdge() {
+    scrollFrame = 0;
+    if (!state?.moved) return;
+    const { pointer } = state;
+    const pane = element.closest('.pane-scroll');
+    const bounds = pane?.getBoundingClientRect();
+    const edgeSpeed = (top, bottom) => {
+      const y = pointer.clientY;
+      if (y < top + 32) return -Math.min(14, Math.ceil((top + 32 - y) / 3));
+      if (y > bottom - 32) return Math.min(14, Math.ceil((y - bottom + 32) / 3));
+      return 0;
+    };
+    const {top:before, bottom} = element.getBoundingClientRect();
+    // At the edge of the score, scroll its music before moving the outer pane.
+    if (element.scrollHeight > element.clientHeight) {
+      const speed = edgeSpeed(before, bottom);
+      if (speed) {
+        const previous = element.scrollTop;
+        element.scrollTop += speed;
+        if (previous !== element.scrollTop) onPointerMove(pointer);
+        return;
+      }
+    }
+    const limit = speed => speed > 0 ? Math.min(speed, Math.max(0, bottom - pointer.clientY))
+      : Math.max(speed, Math.min(0, before - pointer.clientY));
+    if (pane && pane.scrollHeight > pane.clientHeight) {
+      pane.scrollTop += limit(edgeSpeed(Math.max(0, bounds.top), Math.min(innerHeight, bounds.bottom)));
+    }
+    if (before === element.getBoundingClientRect().top) {
+      const speed = limit(edgeSpeed(0, innerHeight));
+      if (!speed) return;
+      window.scrollBy(0, speed);
+    }
+    if (before !== element.getBoundingClientRect().top) onPointerMove(pointer);
+  }
 
   function removeRect(rectEl) {
     rectEl?.remove();
@@ -24921,8 +25062,8 @@ function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDragSelect 
   }
 
   const onPointerDown = (event) => {
-    if (event.button !== 0) return;
-    const svg = getSvg();
+    if (event.button !== 0 || state) return;
+    const svg = getSvg(event);
     const pt = clientToSvgPoint(svg, event.clientX, event.clientY);
     if (!pt) return;
     state = {
@@ -24958,18 +25099,23 @@ function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDragSelect 
       const pt = clientToSvgPoint(state.svg, event.clientX, event.clientY) || state.lastSvg;
       state.lastSvg = pt;
       updateRectEl(state.rectEl, state.startSvg.x, state.startSvg.y, pt.x, pt.y);
-      onDragSelect?.({
+      const whole = onDragSelect?.({
         x1: state.startSvg.x,
         y1: state.startSvg.y,
         x2: pt.x,
         y2: pt.y,
-      }, event, true);
+      }, event, true, state.svg);
+      state.rectEl.style.display = whole ? 'none' : '';
+      state.pointer = event;
+      if (!scrollFrame) scrollFrame = requestAnimationFrame(scrollAtEdge);
     }
   };
 
   const finish = (event, canceled = false) => {
     if (!state || event.pointerId !== state.pointerId) return;
     const current = state;
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
     state = null;
     dragging = false;
     removeRect(current.rectEl);
@@ -24982,9 +25128,10 @@ function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDragSelect 
         y1: current.startSvg.y,
         x2: pt.x,
         y2: pt.y,
-      }, event, false);
+      }, event, false, current.svg);
+      element.focus({preventScroll:true});
     } else {
-      onClick?.(event);
+      onClick?.(event, current.svg);
     }
   };
 
@@ -24995,18 +25142,27 @@ function createMarqueeDrag({ element, getSvg, shouldDrag, onClick, onDragSelect 
   element.addEventListener('pointermove', onPointerMove);
   element.addEventListener('pointerup', onPointerUp);
   element.addEventListener('pointercancel', onPointerCancel);
+  element.addEventListener('lostpointercapture', onPointerCancel);
 
   return {
     isDragging: () => dragging,
     destroy() {
+      cancelAnimationFrame(scrollFrame);
       element.removeEventListener('pointerdown', onPointerDown);
       element.removeEventListener('pointermove', onPointerMove);
       element.removeEventListener('pointerup', onPointerUp);
       element.removeEventListener('pointercancel', onPointerCancel);
+      element.removeEventListener('lostpointercapture', onPointerCancel);
     },
   };
 }
 
+__exports.selectsWholeBars = selectsWholeBars;
+__exports.barSpan = barSpan;
+__exports.keyboardBarRange = keyboardBarRange;
+__exports.revealBarRange = revealBarRange;
+__exports.nearestMeasure = nearestMeasure;
+__exports.extendByBeat = extendByBeat;
 __exports.togglePick = togglePick;
 __exports.pickAt = pickAt;
 __exports.adjacentPick = adjacentPick;
@@ -25277,18 +25433,19 @@ function editTie(draft, step, length) {
   const score = next ? { ...draft, notes: draft.notes.filter(span => span !== next) } : draft;
   return writeDraftEvent(score, note.startStep, note.durationSteps + (next?.durationSteps ?? length), note);
 }
-function insertDraftBar(draft, measure) {
+function insertDraftBar(draft, measure, count = 1) {
   if (draft.pickupSteps && !measure) measure = 1;
   if (draft.finalSteps && measure >= draft.measures) measure = draft.measures - 1;
   const bar = draftBarSteps(draft);
   const start = measure * bar;
+  const shift = count * bar;
   const notes = draft.notes.flatMap(note => {
-    if (note.startStep >= start) return { ...note, startStep: note.startStep + bar };
+    if (note.startStep >= start) return { ...note, startStep: note.startStep + shift };
     if (endStep(note) <= start) return note;
     return [{ ...note, durationSteps: start - note.startStep },
-      { ...note, startStep: start + bar, durationSteps: endStep(note) - start }];
+      { ...note, startStep: start + shift, durationSteps: endStep(note) - start }];
   });
-  return { ...draft, notes, measures: draft.measures + 1 };
+  return { ...draft, notes, measures: draft.measures + count };
 }
 function removeDraftBar(draft, measure) {
   const bar = draftBarSteps(draft);
@@ -25366,6 +25523,31 @@ function extractDraftRange(draft, startStep, endStep) {
     });
   }
   return { lengthSteps: end - start, barSteps: draftBarSteps(draft), notes };
+}
+
+// Keep short pickup and final bars aligned on the full measure grid.
+function extractDraftBars(draft, from, to) {
+  const bar = draftBarSteps(draft);
+  const first = Math.floor(from / bar);
+  const end = Math.ceil(to / bar);
+  return { ...extractDraftRange(draft, first * bar, end * bar), barCount: end - first };
+}
+function planBarPaste(drafts, step, clip, duplicate = false) {
+  const [draft] = drafts;
+  const bar = draftBarSteps(draft);
+  const at = Math.max(draft.pickupSteps ? 1 : 0, Math.min(Math.floor(step / bar),
+    draft.measures - (draft.finalSteps ? 1 : 0)));
+  const count = Math.ceil(clip.lengthSteps / bar);
+  // Reuse consecutive empty bars, including the one added by clicking "+".
+  let free = duplicate ? 0 : Math.min(count, draft.measures - at - (draft.finalSteps ? 1 : 0));
+  for (const voice of drafts) {
+    if (free <= 0) break;
+    for (const note of voice.notes) {
+      if (endStep(note) <= at * bar) continue;
+      free = Math.min(free, Math.max(0, Math.floor(note.startStep / bar) - at));
+    }
+  }
+  return { at, target: at * bar, end: (at + count) * bar, insert: count - Math.max(0, free) };
 }
 
 function endStepOf(note) {
@@ -25536,6 +25718,8 @@ __exports.removeDraftBar = removeDraftBar;
 __exports.changeDraftMeter = changeDraftMeter;
 __exports.transposeDraft = transposeDraft;
 __exports.extractDraftRange = extractDraftRange;
+__exports.extractDraftBars = extractDraftBars;
+__exports.planBarPaste = planBarPaste;
 __exports.clearDraftRange = clearDraftRange;
 __exports.pasteDraftRange = pasteDraftRange;
 __exports.removeDraftBars = removeDraftBars;
@@ -25551,8 +25735,8 @@ const { spellPitch } = __require("src/theory/key.js");
 const { buildVoiceTrack } = __require("src/theory/score.js");
 const { formatSpelling, getLang, t } = __require("src/ui/i18n.js");
 const { CLEFS, bindTenorClef, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } = __require("src/ui/notation.js");
-const { createMarqueeDrag, createBeatGuide, adjacentPick, hitAnchor, nearestGrid, pickAt, paintPicks, togglePick, getStaffClipboard, selectStepRangeFromMarquee, setStaffClipboard } = __require("src/ui/staffInteraction.js");
-const { EDITOR_QUARTER, EDITOR_DURATIONS, changePickup, changeDraftMeter, clearDraftRange, detectAutoPickup, draftBarSteps, draftFromPitches, editTie, endStep, extractDraftRange, formatPickupLength, insertDraftBar, isWholeNoteCantus, noteAtPosition, noteAtStep, pasteDraftRange, removeDraftBars, shiftDraftRangeDiatonic, staffPosition, tieBoundary, transposeDraft, editPickedEvents, overwriteEvent, pickedClip, transposeDraftRange, writtenPitch, writeDraftEvent } = __require("src/ui/melodyDraft.js");
+const { createMarqueeDrag, createBeatGuide, adjacentPick, hitAnchor, nearestGrid, pickAt, paintPicks, togglePick, getStaffClipboard, barSpan, extendByBeat, keyboardBarRange, revealBarRange, nearestMeasure, selectsWholeBars, selectStepRangeFromMarquee, setStaffClipboard } = __require("src/ui/staffInteraction.js");
+const { EDITOR_QUARTER, EDITOR_DURATIONS, changePickup, changeDraftMeter, clearDraftRange, detectAutoPickup, draftBarSteps, draftFromPitches, editTie, endStep, extractDraftRange, formatPickupLength, insertDraftBar, isWholeNoteCantus, noteAtPosition, noteAtStep, extractDraftBars, planBarPaste, pasteDraftRange, removeDraftBars, shiftDraftRangeDiatonic, staffPosition, tieBoundary, transposeDraft, editPickedEvents, overwriteEvent, pickedClip, transposeDraftRange, writtenPitch, writeDraftEvent } = __require("src/ui/melodyDraft.js");
 const LEFT = 14;
 const HEADER = 55;
 const SIGNATURES = ['Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#'];
@@ -25704,6 +25888,7 @@ function initMelodyEditor(onChange, options = {}) {
   const undo = document.getElementById('melodyUndo');
   const redo = document.getElementById('melodyRedo');
   const remove = document.getElementById('melodyRemove');
+  const removeBar = document.getElementById('melodyRemoveBar');
   const clear = document.getElementById('melodyClear');
   const past = [];
   const future = [];
@@ -25926,6 +26111,7 @@ function initMelodyEditor(onChange, options = {}) {
     undo.disabled = !past.length;
     redo.disabled = !future.length;
     remove.disabled = !hasRange() && (mode === 'select' || !note);
+    removeBar.disabled = !hasRange() && measureAtCursor() >= draft.measures;
     clear.disabled = !draft.measures;
   }
 
@@ -26053,7 +26239,8 @@ function initMelodyEditor(onChange, options = {}) {
     }
     const range = effectiveRange();
     if (!range) return null;
-    const clip = extractDraftRange(draft, range[0], range[1]);
+    const clip = selectsWholeBars(draft, selStart, selEnd, picks)
+      ? extractDraftBars(draft, ...range) : extractDraftRange(draft, ...range);
     setStaffClipboard(clip);
     return { range, clip };
   }
@@ -26061,24 +26248,29 @@ function initMelodyEditor(onChange, options = {}) {
   function cutSelection() {
     const copied = copySelection();
     if (!copied) return;
+    if (copied.clip.barCount) return deleteSelectedMeasures();
     if (picks.length) return modifyPicks('delete');
     const [lo, hi] = copied.range;
     commit(clearDraftRange(draft, lo, hi), lo);
   }
 
-  function pasteAtCursor() {
-    const clip = getStaffClipboard();
+  function pasteAtCursor(clip = getStaffClipboard(), cursor = hasRange() ? selStart : step, duplicate = false) {
     if (!clip) return;
-    const target = hasRange() ? selStart : step;
-    const next = pasteDraftRange(draft, target, clip);
+    const plan = clip.barCount ? planBarPaste([draft], cursor, clip, duplicate) : null;
+    const target = plan?.target ?? cursor;
+    const base = plan?.insert ? insertDraftBar(draft, plan.at, plan.insert) : draft;
+    const next = pasteDraftRange(base, target, clip);
     commit(next,target);
-    setRange(target,target+clip.lengthSteps);
+    setRange(target,plan?.end ?? target+clip.lengthSteps);
     paint();
   }
 
   function repeatSelection() {
     const range = effectiveRange();
     if (!range) return;
+    if (selectsWholeBars(draft, selStart, selEnd, picks)) {
+      return pasteAtCursor(extractDraftBars(draft, ...range), selEnd, true);
+    }
     const copied = picks.length ? pickedClip(draft,picks) : {range,clip:extractDraftRange(draft,...range)};
     const at = copied.range[1];
     commit(pasteDraftRange(draft,at,copied.clip),at);
@@ -26157,10 +26349,13 @@ function initMelodyEditor(onChange, options = {}) {
       const bar = editorBar();
       const res = selectStepRangeFromMarquee(geometry.cells, rect, bar, draft.measures);
       if (res) {
-        setRange(res.startStep, res.endStep);
+        const row = geometry.cells.filter(c => rect.y1 >= c.rowTop && rect.y1 < c.rowTop+c.rowHeight && c.measure < draft.measures);
+        const anchor = res.isWholeBars && row.length ? nearestMeasure(row,rect.x1)*bar : res.startStep;
+        setRange(res.startStep, res.endStep, anchor);
         step = res.startStep;
         if (!isLive) syncTools();
         paint();
+        return res.isWholeBars;
       } else if (!isLive) {
         clearRange();
         paint();
@@ -26188,6 +26383,12 @@ function initMelodyEditor(onChange, options = {}) {
         }
         if (mode === 'write') setMode('select');
         if (cell.measure >= draft.measures) { select(base,false); return; }
+        if (event.shiftKey && selectsWholeBars(draft, selStart, selEnd, picks)) {
+          const span = barSpan(Math.floor(selAnchor / bar), cell.measure, bar);
+          setRange(span.startStep, span.endStep, selAnchor);
+          select(base, true, true);
+          return;
+        }
         const item = hitNote && pickAt(draft,voiceId,base+hitNote.step,hitNote.event);
         if (item && !event.shiftKey) {
           choose(togglePick(picks,item,additive));
@@ -26215,6 +26416,15 @@ function initMelodyEditor(onChange, options = {}) {
     const key = event.key.toLowerCase();
     const modKey = event.metaKey || event.ctrlKey;
 
+    const range = keyboardBarRange(event, draft, step, selAnchor, selStart, selEnd);
+    if (range) {
+      event.preventDefault();
+      setRange(range.from, range.to, range.anchor);
+      select(range.step, true, true);
+      revealBarRange(staff, range);
+      return;
+    }
+
     if (modKey) {
       if (key === 'z' || key === 'y') {
         event.preventDefault();
@@ -26233,7 +26443,7 @@ function initMelodyEditor(onChange, options = {}) {
       }
       if (key === 'c') {
         event.preventDefault();
-        act(() => copySelection(), false);
+        act(copySelection, false);
         return;
       }
       if (key === 'x') {
@@ -26331,21 +26541,17 @@ function initMelodyEditor(onChange, options = {}) {
       else if (key === '.') setValue(value, !dotted);
       else if (key === '0' || key === 'r') insertRest();
       else if (key === 't' || key === '+') toggleTie();
-      else if (key === 'delete' || key === 'backspace') erase(key === 'backspace');
+      else if (key === 'delete' || key === 'backspace') {
+        if (selectsWholeBars(draft, selStart, selEnd, picks)) deleteSelectedMeasures();
+        else erase(key === 'backspace');
+      }
       else if (key === 'home' || key === 'end') {
-        const targetStep = key === 'home' ? 0 : draft.measures * bar;
-        if (event.shiftKey) {
-          const anchor = selAnchor ?? step;
-          setRange(Math.min(anchor, targetStep), Math.max(anchor, targetStep), anchor);
-          select(targetStep, true, true);
-        } else {
-          select(targetStep);
-        }
+        select(key === 'home' ? 0 : draft.measures * bar);
       } else if (key === 'arrowleft' || key === 'arrowright') {
         const delta = key === 'arrowleft' ? -1 : 1;
         if (event.shiftKey) {
           const anchor = selAnchor ?? step;
-          const next = Math.max(0, Math.min(draft.measures * bar, (hasRange() ? (delta > 0 ? selEnd : selStart) : step) + delta * EDITOR_QUARTER));
+          const next = extendByBeat(draft, anchor, selStart, selEnd, delta);
           setRange(Math.min(anchor, next), Math.max(anchor, next), anchor);
           select(next, true, true);
         } else {
@@ -26404,6 +26610,7 @@ function initMelodyEditor(onChange, options = {}) {
   rest.addEventListener('click', () => act(insertRest));
   tie.addEventListener('click', () => act(toggleTie));
   remove.addEventListener('click', () => act(() => erase()));
+  removeBar.addEventListener('click', () => act(deleteSelectedMeasures));
   clear.addEventListener('click', () => act(() => commit(draftFromPitches([], draft.meter || '4/4'), 0, CLEFS[voiceId])));
   undo.addEventListener('click', () => act(() => traverse(past, future)));
   redo.addEventListener('click', () => act(() => traverse(future, past)));
@@ -27527,14 +27734,14 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
           const e = Math.min(selEnd, barEnd) - barStart;
           const x1 = s === 0 ? cell.left + 2 : cell.stepX[s] - 7;
           const x2 = e === barSteps ? cell.right - 2 : cell.stepX[e] - 7;
-          sys.editRangeLayer.append(svgElement('rect', {
-            x: x1,
-            y: vr.baseline - 46,
-            width: Math.max(14, x2 - x1),
-            height: 52,
-            rx: 4,
-            class: 'editor-range-selection',
-          }));
+          // Whole-bar clipboard and deletion commands include every voice.
+          for (const row of sel.wholeBars ? sys.voiceRows : [vr]) {
+            sys.editRangeLayer.append(svgElement('rect', {
+              x: x1, y: row.baseline - 46, width: Math.max(14, x2 - x1), height: 52,
+              rx: 4, class: 'editor-range-selection', opacity: row === vr ? 1 : 0.45,
+              'data-secondary': String(row !== vr),
+            }));
+          }
         }
       } else if (mode === 'write' && step != null && step >= 0) {
         const mIdx = Math.floor(step / barSteps);
@@ -27611,8 +27818,8 @@ const { buildKeyContext, spellPitch } = __require("src/theory/key.js");
 const { barStepsFor, timeBounds, shortBars, barLabel } = __require("src/theory/meter.js");
 const { reviseScore, inferHarmonies, spliceBars } = __require("src/theory/checkedScore.js");
 const { formatSpelling, getLang, t } = __require("src/ui/i18n.js");
-const { clearDraftRange, EDITOR_DURATIONS, EDITOR_QUARTER, editTie, endStep, extractDraftRange, noteAtPosition, noteAtStep, pasteDraftRange, shiftDraftRangeDiatonic, staffPosition, tieBoundary, editPickedEvents, overwriteEvent, pickedClip, transposeDraftRange } = __require("src/ui/melodyDraft.js");
-const { clientToSvgPoint, createMarqueeDrag, createBeatGuide, adjacentPick, pickAt, togglePick, getStaffClipboard, selectStepRangeFromMarquee, setStaffClipboard } = __require("src/ui/staffInteraction.js");
+const { clearDraftRange, EDITOR_DURATIONS, EDITOR_QUARTER, editTie, endStep, extractDraftRange, extractDraftBars, planBarPaste, noteAtPosition, noteAtStep, pasteDraftRange, shiftDraftRangeDiatonic, staffPosition, tieBoundary, editPickedEvents, overwriteEvent, pickedClip, transposeDraftRange } = __require("src/ui/melodyDraft.js");
+const { clientToSvgPoint, createMarqueeDrag, createBeatGuide, adjacentPick, pickAt, togglePick, getStaffClipboard, barSpan, extendByBeat, keyboardBarRange, revealBarRange, nearestMeasure, selectsWholeBars, selectStepRangeFromMarquee, setStaffClipboard } = __require("src/ui/staffInteraction.js");
 const HAND_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg>';
 const PENCIL_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
 const KEYS = { '1': 'whole', '2': 'half', '3': 'quarter', '4': 'eighth', '5': 'quarter', '6': 'half', '7': 'whole' };
@@ -27855,7 +28062,7 @@ function initResultEditor({
     paint();
   });
 
-  function paint() {
+  function paint(previewRange = false) {
     const scoreView = getScoreView();
     const res = getResult();
     const playing = isPlaying();
@@ -27888,8 +28095,9 @@ function initResultEditor({
 
     const pieceGrid = res.piece.stepsPerQuarter ?? 1;
     const toViewStep = s => Math.floor((s * pieceGrid) / EDITOR_QUARTER);
-    scoreView?.setEditSelection(drawer.classList.contains('open') ? {
-      voiceId: activeVoiceId, picks, editorStep:step,
+    const wholeBars = selectsWholeBars(draft, selStart, selEnd, picks);
+    scoreView?.setEditSelection(previewRange || drawer.classList.contains('open') ? {
+      voiceId: activeVoiceId, picks, wholeBars, editorStep:step,
       step: toViewStep(step),
       selStart: hasRange() ? toViewStep(selStart) : null,
       selEnd: hasRange() ? Math.max(toViewStep(selStart) + 1, toViewStep(selEnd)) : null,
@@ -27922,10 +28130,11 @@ function initResultEditor({
         } else if (picks.length>1) {
           readout.textContent = picks.length + (getLang()==='de' ? ' ausgewählt' : ' selected');
         } else if (hasRange()) {
-          if (selStart % bar === 0 && selEnd % bar === 0) {
-            const m1 = selStart / bar;
-            const m2 = selEnd / bar - 1;
+          if (wholeBars) {
+            const m1 = Math.floor(selStart / bar);
+            const m2 = Math.ceil(selEnd / bar) - 1;
             readout.textContent = m1 === m2 ? `${barLabel(draft,m1,getLang())}` : `${barLabel(draft,m1,getLang())}–${barLabel(draft,m2,getLang())}`;
+            readout.textContent += getLang() === 'de' ? ' · Kopieren und Löschen in allen Stimmen' : ' · Copy and delete across all voices';
           } else {
             readout.textContent = `${barLabel(draft,mCur,getLang())} · ${t('beatWord')} ${beatStr}`;
           }
@@ -27963,6 +28172,22 @@ function initResultEditor({
     setDrawerOpen(true);
     syncToolsFromSelection();
     paint();
+  }
+
+  // Follow keyboard navigation inside the paper without scrolling the menus away.
+  function revealPosition(bar) {
+    const measure = Math.floor(step / bar);
+    const system = getScoreView()?.getSystems().find(s => measure >= s.firstMeasure && measure <= s.lastMeasure);
+    const row = system?.voiceRows.find(r => r.voiceId === activeVoiceId);
+    if (!row || container.scrollHeight <= container.clientHeight) return;
+    const area = container.getBoundingClientRect();
+    const line = system.svg.getBoundingClientRect();
+    const fits = line.height <= container.clientHeight;
+    const offset = line.top - area.top - container.clientTop;
+    const top = offset + (fits ? 0 : row.rowTop);
+    const bottom = offset + (fits ? line.height : row.rowBottom);
+    if (top < 0) container.scrollTop += top;
+    else if (bottom > container.clientHeight) container.scrollTop += bottom - container.clientHeight;
   }
 
   function closeDrawer() {
@@ -28119,6 +28344,12 @@ function initResultEditor({
     if (!draft) return null;
     if (!picks.length) {
       const range = effectiveRange();
+      if (selectsWholeBars(draft, selStart, selEnd, picks)) {
+        const tracks = getResult().piece.activeVoiceIds.map(voiceId => ({
+          voiceId, ...extractDraftBars(getPieceDraft(voiceId), ...range),
+        }));
+        return {range, clip: { ...tracks.find(track => track.voiceId === activeVoiceId), tracks }};
+      }
       return range && {range,clip:extractDraftRange(draft,...range)};
     }
     const start = Math.min(...picks.map(p => p.start));
@@ -28147,17 +28378,20 @@ function initResultEditor({
     const clip = clipOverride || getStaffClipboard();
     if (!clip) return;
     const ids = getResult().piece.activeVoiceIds;
-    const target = atOverride ?? (hasRange() ? selStart : step);
+    const cursor = atOverride ?? (hasRange() ? selStart : step);
+    const plan = clip.barCount ? planBarPaste(ids.map(id => getPieceDraft(id)), cursor, clip, atOverride != null) : null;
+    const base = plan?.insert ? spliceBars(getResult(), plan.at, 0, plan.insert, getBpm()) : getResult();
+    const target = plan?.target ?? cursor;
     const drafts = new Map();
-    let end = target;
+    let end = plan?.end ?? target;
     for (const track of clip.tracks ?? [clip]) {
-      const id = ids[ids.indexOf(activeVoiceId)+(track.offset ?? 0)];
-      if (id == null) throw new RangeError(getLang()==='de' ? 'Die Auswahl passt nicht in diese Stimmen.' : 'The selection does not fit these voices.');
+      const id = track.voiceId ?? ids[ids.indexOf(activeVoiceId)+(track.offset ?? 0)];
+      if (!ids.includes(id)) throw new RangeError(getLang()==='de' ? 'Die Auswahl passt nicht in diese Stimmen.' : 'The selection does not fit these voices.');
       const at = target+(track.delay ?? 0);
-      drafts.set(id,pasteDraftRange(getPieceDraft(id),at,track));
+      drafts.set(id,pasteDraftRange(getPieceDraft(id,base),at,track));
       end = Math.max(end,at+track.lengthSteps);
     }
-    commitNotes(drafts,target);
+    commitNotes(drafts,target,false,base);
     setRange(target,end);
     paint();
   }
@@ -28180,44 +28414,53 @@ function initResultEditor({
     openDrawerFor(item.voice,item.start);
   }
 
-  let activeDragSvg = null;
   const marquee = createMarqueeDrag({
     element: container,
-    getSvg: () => activeDragSvg || getScoreView()?.getSystems?.()?.[0]?.svg || null,
+    getSvg: event => event.target.closest?.('svg'),
     shouldDrag: event => !isPlaying() && (mode === 'select' || event.shiftKey),
-    onDragSelect: (rect, event, isLive) => {
+    onDragSelect: (rect, event, isLive, svg) => {
       if (mode === 'write') setMode('select');
       const sv = getScoreView();
       const res = getResult();
       if (!sv || !res?.piece) return;
-      const svg = activeDragSvg || event.target?.closest?.('svg') || sv.getSystems()[0]?.svg;
-      const pt1 = clientToSvgPoint(svg, event.clientX, event.clientY);
-      const hit = sv.hitTest(svg, pt1);
-      const targetVoice = sv.hitTest(svg,{x:rect.x1,y:rect.y1})?.voiceId ?? hit?.voiceId;
-      if (targetVoice == null) return;
+      const origin = sv.hitTest(svg,{x:rect.x1,y:rect.y1});
+      if (!origin || origin.measure >= res.piece.measures) return;
+      const targetVoice = origin.voiceId;
       const pieceGrid = res.piece.stepsPerQuarter ?? 1;
       const scale = EDITOR_QUARTER / pieceGrid;
-      const cells = sv.getCellsForVoice(targetVoice, svg);
       const barGrid = sv.getBarSteps();
-      const range = selectStepRangeFromMarquee(cells, rect, barGrid, res.piece.measures);
+      // Each system has its own SVG coordinate space. Pointer capture keeps
+      // delivering events to the container even after crossing a system break.
+      const systems = sv.getSystems();
+      const dest = systems.find(sys => event.clientY < sys.svg.getBoundingClientRect().bottom) ?? systems.at(-1);
+      let range;
+      if (dest.svg !== svg) {
+        const pt = clientToSvgPoint(dest.svg, event.clientX, event.clientY);
+        if (!pt) return;
+        const last = Math.min(res.piece.measures - 1, nearestMeasure(dest.measures, pt.x));
+        range = barSpan(origin.measure, last, barGrid);
+      } else {
+        range = selectStepRangeFromMarquee(sv.getCellsForVoice(targetVoice, svg), rect, barGrid, res.piece.measures);
+      }
       if (range) {
         activeVoiceId = targetVoice;
-        setDrawerOpen(true);
-        setRange(range.startStep * scale, range.endStep * scale);
-        step = range.startStep * scale;
+        // Opening the drawer during a drag would move the music under the pointer.
+        if (!isLive) setDrawerOpen(true);
+        setRange(range.startStep * scale, range.endStep * scale,
+          range.isWholeBars ? origin.measure * barGrid * scale : range.startStep * scale);
+        step = selStart;
         if (!isLive) syncToolsFromSelection();
-        paint();
+        paint(isLive);
+        return range.isWholeBars;
       } else if (!isLive) {
         clearRange();
         paint();
       }
     },
-    onClick: (event) => {
+    onClick: (event, svg) => {
       const sv = getScoreView();
       const res = getResult();
       if (!sv || !res?.piece) return;
-      // Pointer capture retargets pointerup to the enclosing div.
-      const svg = activeDragSvg ?? event.target?.closest?.('svg');
       if (!svg) return;
       const pt = clientToSvgPoint(svg, event.clientX, event.clientY);
       const hit = sv.hitTest(svg, pt);
@@ -28253,6 +28496,12 @@ function initResultEditor({
           return;
         }
         if (mode === 'write') setMode('select');
+        if (event.shiftKey && selectsWholeBars(draft, selStart, selEnd, picks)) {
+          const span = barSpan(Math.floor(selAnchor / bar), hit.measure, bar);
+          setRange(span.startStep, span.endStep, selAnchor);
+          openDrawerFor(hit.voiceId, base);
+          return;
+        }
         const item = hit.hitNote && pickAt(draft,hit.voiceId,base+hit.hitNote.step*scale,hit.hitNote.event,scale);
         if (item && !event.shiftKey) {
           choose(togglePick(picks,item,additive));
@@ -28281,12 +28530,6 @@ function initResultEditor({
   });
   container.addEventListener('pointerleave', () => guide.hide());
 
-  // Ensure drag works properly across whichever system <svg> was pressed inside #scoreContainer
-  container.addEventListener('pointerdown', event => {
-    activeDragSvg = event.target?.closest?.('svg') || null;
-    void marquee;
-  }, true);
-
   container.addEventListener('keydown', event => {
     if (event.key === ' ') {
       if (!getResult() || event.target !== container || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -28300,6 +28543,15 @@ function initResultEditor({
     const draft = getPieceDraft();
     if (!draft) return;
     const bar = barStepsFor(draft.meter, EDITOR_QUARTER);
+
+    const range = keyboardBarRange(event, draft, step, selAnchor, selStart, selEnd);
+    if (range) {
+      event.preventDefault();
+      setRange(range.from, range.to, range.anchor);
+      openDrawerFor(activeVoiceId, range.step);
+      revealBarRange(container, range);
+      return;
+    }
 
     if (modKey) {
       if (key === 'z' || key === 'y') {
@@ -28318,11 +28570,12 @@ function initResultEditor({
         });
         return;
       }
-      if (key === 'c') { event.preventDefault(); act(() => copySelection()); return; }
+      if (key === 'c') { event.preventDefault(); act(copySelection); return; }
       if (key === 'x') {
         event.preventDefault();
         act(() => {
           const copied = copySelection();
+          if (copied?.clip.barCount) return deleteBars();
           if (picks.length) return modifyPicks('delete');
           if (copied) commitNotes(clearDraftRange(draft, copied.range[0], copied.range[1]), copied.range[0]);
         });
@@ -28347,6 +28600,7 @@ function initResultEditor({
         step = clampStep(draft, step + (key === 'arrowleft' ? -bar : bar), key === 'arrowleft');
         syncToolsFromSelection();
         paint();
+        revealPosition(bar);
         return;
       }
       return;
@@ -28383,6 +28637,7 @@ function initResultEditor({
       || ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'enter', 'delete', 'backspace', 'home', 'end'].includes(key))) return;
 
     event.preventDefault();
+    const previousStep = step;
     act(() => {
       const curNote = noteAtStep(draft.notes, step);
       const pos = keyboardPosition ?? staffPosition(spellPitch(curNote?.pitch ?? 60, draft.keyCtx));
@@ -28390,7 +28645,10 @@ function initResultEditor({
       else if (key === '.') setValue(value, !dotted);
       else if (key === '0' || key === 'r') insertRest();
       else if (key === 't' || key === '+') toggleTie();
-      else if (key === 'delete' || key === 'backspace') insertRest(true);
+      else if (key === 'delete' || key === 'backspace') {
+        if (selectsWholeBars(draft, selStart, selEnd, picks)) deleteBars();
+        else insertRest(true);
+      }
       else if (key === 'home' || key === 'end') {
         clearRange();
         step = key === 'home' ? timeBounds(draft).start : Math.max(timeBounds(draft).start, timeBounds(draft).end - EDITOR_QUARTER);
@@ -28400,7 +28658,7 @@ function initResultEditor({
         const delta = key === 'arrowleft' ? -1 : 1;
         if (event.shiftKey) {
           const anchor = selAnchor ?? step;
-          const next = Math.max(0, Math.min(draft.measures * bar, (hasRange() ? (delta > 0 ? selEnd : selStart) : step) + delta * EDITOR_QUARTER));
+          const next = extendByBeat(draft, anchor, selStart, selEnd, delta);
           setRange(Math.min(anchor, next), Math.max(anchor, next), anchor);
           step = next;
           syncToolsFromSelection();
@@ -28440,6 +28698,7 @@ function initResultEditor({
         writePitch(noteAtPosition(nearest, effAlter));
       }
     });
+    if (step !== previousStep || key === 'home' || key === 'end') revealPosition(bar);
   });
 
   modeToggle?.addEventListener('click', () => {
@@ -29098,7 +29357,15 @@ function initPaneLayout({ onResize } = {}) {
     }
   });
 
+  // A taller panel must scroll with the page so its last controls stay reachable.
+  function updateEnsembleStickiness() {
+    const fits = ensemblePane.offsetHeight + 24 <= window.innerHeight;
+    ensemblePane.toggleAttribute('data-fits-viewport', fits);
+  }
+  new ResizeObserver(updateEnsembleStickiness).observe(ensemblePane, { box: 'border-box' });
+
   window.addEventListener('resize', () => {
+    updateEnsembleStickiness();
     if (window.innerWidth > 925 && !state.ensembleCollapsed) {
       const clamped = clampEnsembleWidth(state.ensembleW);
       if (clamped !== state.ensembleW) {
@@ -29147,8 +29414,555 @@ function initPaneLayout({ onResize } = {}) {
 
 __exports.initPaneLayout = initPaneLayout;
 },
+"src/ui/ruleHelpDe.js": function(__exports, __require) {
+// Section numbers group related settings. Each setting keeps its stable profile ID.
+const TOPICS_DE = {
+  5: 'Beim Eintritt in einen neuen Akkord sollen die Stimmen dessen Töne erkennen lassen. Ein Vorhalt oder ein betonter Durchgang darf die Ankunft auf einem Akkordton verzögern. Höre in diesem Fall bis zur Auflösung weiter.',
+  6: 'Spiele einen C-Dur-Dreiklang und singe C–D–E dazu. C und E gehören zum Akkord. Das D erhält seinen Sinn durch die Bewegung von einem Akkordton zum nächsten.',
+  8: 'Beim Dreiklang entscheidet der Basston über die Umkehrung. Für C-Dur ergeben sich mit C, E und G im Bass Grundstellung, Sextakkord und Quartsextakkord. Vermeide übermäßige Dreiklänge und Septakkorde. Der Dominantseptakkord ist im vorletzten Takt ab vier Stimmen möglich, bei weniger Stimmen auch dann, wenn eine vorgegebene Liedmelodie selbst die Septime singt.',
+  11: 'Der Stimmumfang umfasst alle erreichbaren Töne. Die Lage beschreibt, wo eine Stimme gerade innerhalb dieses Umfangs singt. Derselbe Ton kann für den Bass hoch und für den Alt tief liegen.',
+  17: 'Die Taktart bestimmt, wie du die Spezies in Notenwerte übersetzt. In der zweiten Spezies stehen im 3/4-Takt drei Viertel, im 2/2-Takt zwei Halbe und im 6/4-Takt zwei punktierte Halbe. Bei einer Liedmelodie kann die erste Spezies einen Ton am Akkordwechsel innerhalb des Takts teilen.',
+  18: 'Der Cantus beginnt ohne Pause. In der zweiten und vierten Spezies beginnt die Gegenstimme im 2/2-Takt nach einer halben Pause. In der dritten Spezies ist im 4/4-Takt eine Viertelpause der übliche Anfang. Nach dem Einsatz sind keine weiteren Pausen vorgesehen. Ohne Cantus ist der Beginn freier.',
+  19: 'Der letzte Takt bringt auch schnell bewegte Stimmen zur Ruhe. Im 3/4-Takt dauert der Schlusston eine punktierte Halbe, im 4/4-Takt eine Ganze.',
+  20: 'Bei gemischten Spezies kann zum Beispiel eine Stimme in Halben gehen, während eine andere Viertel singt. Jede Stimme behält dabei die Regeln ihrer eigenen Spezies.',
+  21: 'Im 4/4-Takt kann eine Halbe von einem Viertel und zwei Achteln gefolgt werden. Stehen zwei Viertel vor einer Halben, bindest du die Halbe gewöhnlich in den nächsten Takt. Im vorletzten Takt oder wenn eine andere Stimme auf Schlag drei einsetzt, darf die Bindung fehlen.',
+  22: 'Von der ersten Pause hängt ab, wie viel Platz für die erste Figur bleibt. Nach einer Viertelpause kannst du im 4/4-Takt auch ein Viertel und eine Halbe schreiben und die Halbe in den nächsten Takt binden.',
+  23: 'Vergleiche zunächst die Einsätze und Notenlängen ohne Rücksicht auf die Tonhöhe. So hörst du, ob zwei Takte denselben Rhythmus haben.',
+  24: 'Ein Schritt führt zur nächsten Stufe der Tonleiter, etwa von C nach D oder von E nach F. Drei Töne wie C–D–E ergeben zwei Schritte.',
+  25: 'Von C nach E überspringst du D. Das ist ein Sprung. Je größer der Sprung, desto wichtiger ist die Bewegung davor und danach. Bei zwei direkt benachbarten Sprüngen unterschiedlicher Größe braucht nur der größere den vollständigen Ausgleich. In der vierten Spezies kann der Ausgleich schon vor dem Sprung liegen.',
+  26: 'Der senkrechte Strich in D–C | G bezeichnet die Taktgrenze. Der Schritt abwärts bereitet den Sprung zum höheren G vor. Bei gleichem Akkordgrundton darf die Vorbereitung entfallen, außer beim Wechsel von der Tonika in Grundstellung oder erster Umkehrung zum Quartsextakkord. Zwischen diesem und der Dominante ist der Sprung erlaubt.',
+  27: 'Singe die beiden Töne nacheinander. Für die Benennung zählt auch die Schreibweise. F–G ist eine große Sekunde, F–Gis eine übermäßige Sekunde. Die erhöhte siebte Stufe in Moll verlangt deshalb besondere Aufmerksamkeit.',
+  28: 'Ein melodischer Tritonus kann auch mit Zwischentönen entstehen. F–G–A–H steigt nur in Schritten, doch zwischen F und H liegen drei Ganztöne. Achte deshalb auch auf den Ton vor und nach der Gruppe.',
+  30: 'Bei der Auflösung folgst du dem Ton in derselben Stimme. Es genügt nicht, dass eine andere Stimme den erwarteten Zielton singt.',
+  31: 'Bei einer Wiederholung schlägst du denselben Ton neu an. Eine Bindung verlängert ihn ohne neuen Einsatz. Im choralmäßigen Liedsatz dürfen die Begleitstimmen gemeinsame Töne bis zu einem Takt lang wiederholen oder halten. Über den Taktstrich darfst du in der Begleitung nur binden, wenn auch die Liedmelodie dort einen Ton hält.',
+  32: 'Singe eine Stimme allein und achte darauf, wie weit sie sich von ihrem Ausgangston entfernt und wo sie ihren höchsten Ton erreicht. Für die Begleitstimmen eines choralmäßigen Liedsatzes gelten die Grenzen für Tonhäufungen und enge Tonräume nicht. Auch der Bass darf dort zwei wechselnde Akkordgrundtöne wiederholen.',
+  34: 'In a-Moll kann Fis als Durchgang in E–Fis–Gis oder als Wechselnote in E–Fis–E auftreten. Das natürliche G passt etwa in A–G–F oder A–G–A. Die Richtung der Figur erklärt, welche Form der Tonstufe passt.',
+  35: 'Prüfe zuerst, ob der betreffende Ton zum gerade klingenden Dreiklang gehört. In a-Moll ist Fis zum Beispiel die Terz von D-Dur. Die melodische Weiterführung bleibt auch dann wichtig, wenn der Ton zum Akkord passt.',
+  36: 'Ein Querstand entsteht zwischen verschiedenen Stimmen, etwa wenn der Alt F singt und unmittelbar darauf der Sopran Fis. Ein dazwischenliegender Akkord oder mindestens ein Takt Abstand trennt die beiden Formen. Bei mindestens drei Stimmen ist die enge Folge weniger streng zu beurteilen, wenn eine Innenstimme beteiligt ist.',
+  37: 'Steigt der Bass von C nach D und fällt der Sopran von G nach F, bewegen sie sich aufeinander zu. Auch wenn sie sich voneinander entfernen, spricht man von Gegenbewegung. Besonders die Außenstimmen bleiben dadurch gut unterscheidbar.',
+  38: 'Hält der Bass C, während die Oberstimme von E nach G geht, bewegt sich nur eine Stimme. Das heißt Seitenbewegung. Überprüfe auch hier, ob das neue Intervall eine Auflösung verlangt.',
+  39: 'Steigen Bass und Sopran gleichzeitig von C und E nach D und F, gehen beide in dieselbe Richtung. Da aus einer großen Terz eine kleine Terz wird, zählt diese Bewegung zugleich als Terzparallele.',
+  40: 'Vergleiche immer dasselbe Stimmenpaar. Eine Folge von Terzen kann angenehm klingen, bis beide Melodien über längere Zeit wie eine einzige Linie wirken.',
+  42: 'Prüfe die Stimmen paarweise, auch die Innenstimmen. Ein anderer Ton in einer dritten Stimme ändert den Abstand des betrachteten Paars nicht.',
+  43: 'Auch mit Zwischentönen kann sich eine Quinte oder Oktave zu früh wiederholen. Als ausreichender Abstand gilt ein Takt, bei längeren Taktarten eine Ganze. Auch ein vollständiger anderer Akkord zwischen beiden Stellen trennt die Intervalle.',
+  44: 'Bei einer verdeckten Quinte war der vorige Zusammenklang keine Quinte. Steigt der Bass von C nach D und die Oberstimme von E nach A, entsteht aus einer Terz durch gleichgerichtete Bewegung eine reine Quinte.',
+  45: 'Sind Alt oder Tenor als Innenstimme beteiligt, darf eine Quinte oder Oktave eher gleichgerichtet erreicht werden. Am leichtesten ist die Verbindung, wenn mindestens eine Stimme einen Schritt macht.',
+  46: 'Vergleiche zwei aufeinanderfolgende Zusammenklänge desselben Stimmenpaars. Eine große Septime oder kleine None klingt milder, wenn eine dritte Stimme zu einem der beiden Töne ein konsonantes Intervall bildet.',
+  47: 'Hier zählt der Weg zum zweiten Klang. Prüfe, ob beide Stimmen gleichzeitig steigen oder gleichzeitig fallen und dabei eine Sekunde, Septime oder None erreichen.',
+  48: 'Vergleiche den ersten Ton der neu einsetzenden Stimme mit jedem Ton, der in diesem Augenblick schon klingt. Das gilt auch für Einsätze mitten im Takt.',
+  50: 'Bei einer Kreuzung klingt zum Beispiel der Alt vorübergehend höher als der Sopran. Bei einer Überlappung bleibt der Alt darunter, erreicht oder überschreitet aber die vorherige Tonhöhe des Soprans.',
+  51: 'Verfolge die Stimmen bis kurz vor die Kreuzung und einen Ton darüber hinaus. Eine Begegnung im Einklang mit anschließender Gegenbewegung macht den Tausch der Lagen besonders gut hörbar.',
+  52: 'Eine Verdopplung liegt auch vor, wenn zwei Stimmen denselben Ton in verschiedenen Oktaven singen. Ihre Einsätze dürfen zeitlich versetzt sein. Entscheidend ist, ob sich die Töne zeitlich überschneiden.',
+  53: 'Im Einklang singen zwei Stimmen genau dieselbe Tonhöhe. Prüfe zuerst die Zählzeit und dann, wie beide Stimmen dorthin gelangen. Nach dem Einklang dürfen sie sich in jede Richtung voneinander lösen.',
+  54: 'Bei C–G–C ist die Quarte G–C zwischen den oberen Stimmen Teil eines C-Dur-Klangs in Grundstellung. Fällt das tiefe C weg, liegt die Quarte unmittelbar über dem Bass und wirkt anders.',
+  55: 'Ein harmonischer Tritonus besteht aus zwei gleichzeitig klingenden Akkordtönen im Abstand von drei Ganztönen. Auch ein später hinzutretender Ton zählt. Gehört ein Ton zu einer Durchgangs- oder Wechselbewegung, prüfe stattdessen den Verlauf der Figur.',
+  56: 'Im C-Dur-Dreiklang mit G im Bass bilden C und E über G eine Quarte und eine Sexte. Daher kommt der Name Quartsextakkord. Bewegt sich über einem gehaltenen Bass bloß eine Stimme von der Quinte zur Sexte, entsteht dadurch allein noch kein Quartsextakkord.',
+  57: 'Höre zuerst den Anfang und dann die letzten beiden Harmonien. Die Tonika legt den Grundton fest. Die vorletzte Harmonie soll zu diesem Grundton zurückführen, ohne dass derselbe Schluss schon vorher zu deutlich zu hören ist.',
+  58: 'Zähle die verschiedenen Akkordtöne, unabhängig von ihrer Oktavlage. C–E–C enthält nur zwei verschiedene Töne. Bei C–E–G sind Grundton, Terz und Quinte vertreten.',
+  59: 'Der harmonische Rhythmus beschreibt, wann der Akkord wechselt. Vier Viertel in einer Stimme können über demselben Akkord stehen. Beim ganztaktigen Cantus ist ein Akkord pro Takt üblich. Im vorletzten Takt sind zwei möglich. Bei Liedern kann ein angebundener Melodieton den Akkord über die Taktgrenze tragen.',
+  61: 'Ein Vorhalt beginnt als Akkordton. Die Stimme hält ihn über den Harmoniewechsel und löst die entstehende Spannung in einem Schritt auf. Abwärts ist das von jeder Stufe möglich. Aufwärts ist es beim Leitton zur Tonika in Dur oder melodisch Moll sowie bei einem weiterhin akkordeigenen Ton möglich.',
+  63: 'Vergleiche die Dauer desselben Tons vor und nach dem Akkordwechsel. Im 4/4-Takt kannst du eine Halbe in die nächste Eins binden und den gehaltenen Ton auf Schlag zwei oder drei auflösen. Bei einem Wechsel innerhalb des Takts darf der Vorhalt höchstens ein Viertel dauern.',
+  64: 'In C-Dur kann ein gehaltenes F nach E fallen. Der Weg zum E darf verziert sein, etwa durch eine zusätzliche Viertelnote mit Terzsprung und Gegenschritt. Bleibt das fremde F bis zum nächsten Takt ohne Auflösung liegen, reicht die Bindung allein für einen Vorhalt nicht aus.',
+  65: 'Vergleiche den Vorhalt mit jeder anderen Stimme, solange er klingt. Entscheidend ist die tatsächliche Überschneidung, auch wenn der andere Ton erst nach dem Akkordwechsel hinzukommt.',
+  66: 'In C–D–E über C-Dur führt das D als Durchgang weiter. In C–D–C ist es eine Wechselnote, weil die Melodie zum C zurückkehrt. Mehrere Durchgangstöne dürfen in derselben Richtung aufeinanderfolgen, wenn am Anfang und Ende Akkordtöne stehen.',
+  67: 'Wenn zwei Stimmen gleichzeitig fremde Töne singen, höre jede Figur einzeln und dann beide zusammen. Prüfe ihre Bewegungsrichtung, Dauer und den Bezug zu einer gehaltenen dritten Stimme. Gegenbewegung lässt die beiden Linien oft klarer hervortreten.',
+  68: 'Bei der Doppelwechselnote verlässt du einen Akkordton um einen Schritt, springst eine Terz in Gegenrichtung und kehrst schrittweise zum Ausgangston zurück. In C–H–D–C umspielen H und D das C von unten und oben.',
+  69: 'Die Cambiata beginnt mit einem Schritt und einer Terz in derselben Richtung. Dann führt ein Gegenschritt zum Ziel. Über a-Moll ergeben sich abwärts C–H–G–A und aufwärts C–D–F–E. In der fünften Spezies und bei einer Liedmelodie darf der dritte Ton auch ein Akkordton sein.',
+  70: 'Ein betonter Durchgang steht genau dort, wo die neue Harmonie beginnt. Die Stimme geht von einem Akkordton in Schritten zu einem anderen. Diese Figur ist in der ersten, dritten und fünften Spezies möglich und in der zweiten und vierten nur für schwierige Stellen gedacht.',
+};
+const RULE_HELP_DE = {
+  'R11_RANGE': {
+    title: 'Ton außerhalb des Stimmumfangs',
+    text: 'Vergleiche den höchsten und den tiefsten Ton der Stimme mit dem eingestellten Umfang. Reicht der Sopran von C4 bis A5, liegt schon das H5 darüber. Ändere die Linie möglichst so, dass auch der Weg zum neuen Ton bequem zu singen ist.',
+  },
+  'G11_EXTREME': {
+    title: 'Ein Ton an der Grenze des Stimmumfangs',
+    text: 'Ein Sopran mit dem Umfang C4 bis A5 darf beide Grenztöne singen. Wenn die Melodie dort lange verweilt oder oft dorthin zurückkehrt, wird sie anstrengend. Hebe solche Töne für besondere Stellen auf.',
+  },
+  'G11_DISBAL': {
+    title: 'Kurzer Unterschied der Stimmlagen',
+    text: 'Eine Stimme singt im unteren Drittel ihres eigenen Umfangs, eine andere gleichzeitig im oberen Drittel ihres Umfangs. Die hohe Lage kann die tiefe überdecken. Für weniger als eine ganze Note ist dieser Gegensatz gut vertretbar.',
+  },
+  'Y11_DISBAL': {
+    title: 'Längerer Unterschied der Stimmlagen',
+    text: 'Eine Stimme bleibt sehr tief in ihrer Lage, während eine andere sehr hoch singt. Hält das mindestens eine ganze Note und höchstens drei Halbe lang an, prüfe, ob beide Linien noch gleich gut zu hören sind. Oft hilft es, eine früher zur Mittellage zurückzuführen.',
+  },
+  'R11_DISBAL_RED': {
+    title: 'Anhaltendes Ungleichgewicht der Stimmen',
+    text: 'Mehr als drei halbe Noten lang singt eine Stimme im höchsten und eine andere im tiefsten Drittel ihres jeweiligen Umfangs. Auch über einen Taktstrich hinweg zählt die gesamte Dauer. Führe mindestens eine der beiden Stimmen früher aus ihrer extremen Lage.',
+  },
+  'R17_RHYTHM': {
+    title: 'Notenwerte, Anfangspause und Schlusston',
+    text: 'Im 4/4-Takt hat die erste Spezies eine Ganze, die zweite zwei Halbe und die dritte vier Viertel. In der vierten bindest du die zweite Halbe in den nächsten Takt. Bei einem Cantus beginnen die bewegten Stimmen nach einer Pause. Danach laufen sie bis zum Schluss durch. Der letzte Ton füllt im Regelfall den ganzen Takt.',
+  },
+  'Y17_SYNC_BREAK': {
+    title: 'Eine unterbrochene Synkope',
+    text: 'In der vierten Spezies beginnt ein Ton in der zweiten Takthälfte und klingt über den nächsten ersten Schlag hinweg. Setzt du dort neu an, reißt die Synkopenkette ab. In einer schwierigen Passage darfst du sie einmal in zehn Takten unterbrechen.',
+  },
+  'Y17_SYNC_SERIES': {
+    title: 'Mehrere unterbrochene Synkopen',
+    text: 'Prüfe jeweils zehn aufeinanderfolgende Takte der vierten Spezies. Fehlt die Bindung über den Taktstrich mehr als einmal, versuche eine der Stellen so umzuschreiben, dass der frühere Ton bis in den nächsten Takt liegen bleiben kann.',
+  },
+  'Y18_SIM_START': {
+    title: 'Gleichzeitiger Einsatz bewegter Stimmen',
+    text: 'Lass die bewegten Stimmen möglichst kurz nacheinander einsetzen, damit man jede Linie einzeln wahrnimmt. Zwei Stimmen der zweiten oder vierten Spezies dürfen gemeinsam beginnen. Stimmen mit ausschließlich ganztaktigen Tönen zählen hier nicht mit.',
+  },
+  'Y18_SP5_ENTRY': {
+    title: 'Beginn der fünften Spezies',
+    text: 'Im 4/4-Takt kannst du nach einer Viertelpause drei Viertel schreiben oder nach einer halben Pause mit einer Halben einsetzen. Auch eine Bindung in den zweiten Takt ist möglich. Ohne Cantus und ohne Stimme der ersten Spezies darf eine floride Stimme gleich auf dem ersten Schlag beginnen.',
+  },
+  'Y19_SP5_END': {
+    title: 'Dauer des Schlusstons',
+    text: 'Lass den letzten Ton möglichst vom ersten Schlag bis zum Ende des Schlusstakts klingen. Im 4/4-Takt ist das eine Ganze. In der vierten und fünften Spezies kommt ein späterer Beginn des Schlusstons infrage, wenn die vorherige Figur noch aufgelöst werden muss.',
+  },
+  'G20_SP5_MIX': {
+    title: 'Freier Rhythmus neben einer festen Spezies',
+    text: 'Eine Stimme der fünften Spezies darf neben Halben, Vierteln oder Synkopen stehen. Diese Mischung ist ungewohnt, weil sich eine Stimme rhythmisch frei bewegt und die andere einem festen Muster folgt. Prüfe, ob beide Verläufe gut zu hören sind.',
+  },
+  'Y21_SP5_RHYTHM': {
+    title: 'Rhythmus eines floriden Takts',
+    text: 'Die fünfte Spezies verbindet feste rhythmische Muster. Im 4/4-Takt passen etwa eine Halbe und zwei Viertel oder eine punktierte Halbe und ein Viertel. Meist sind höchstens vier Töne vorgesehen. Fünf sind möglich, wenn der erste aus dem vorigen Takt herübergebunden ist.',
+  },
+  'Y21_SP5_WHOLE': {
+    title: 'Ein ganzer Takt auf einem Ton',
+    text: 'In der fünften Spezies soll die Bewegung auch zwischen Anfang und Schluss hörbar bleiben. Eine Ganze im 4/4-Takt ist ausnahmsweise möglich, wenn wenigstens eine andere Stimme in diesem Takt weitergeht. Ruhen alle Stimmen, wirkt die Stelle schnell wie ein Schluss.',
+  },
+  'Y21_SP5_QUAVERS': {
+    title: 'Achtel als Schrittpaar',
+    text: 'Schreibe höchstens zwei Achtel pro Takt und setze sie als Paar auf eine leichte Zeit. Gehe in Schritten zum ersten Achtel, zum zweiten und von dort weiter. Ein Beispiel ist C–D–E–F mit D und E als Achteln.',
+  },
+  'Y23_SP5_REPEAT': {
+    title: 'Derselbe Rhythmus in zwei Takten',
+    text: 'Vergleiche die Notenwerte zweier benachbarter Takte derselben floriden Stimme. Auch mit anderen Tonhöhen klingt zweimal hintereinander „Halbe, Viertel, Viertel“ gleich gegliedert. Variiere im zweiten Takt die Länge oder die Lage der längeren Note.',
+  },
+  'Y24_STEPS': {
+    title: 'Lange Schrittfolgen',
+    text: 'Zähle die Schritte zwischen den Tönen. In einer Richtung sind bis zu sieben üblich, in der dritten Spezies bis zu neun. Auch mit Richtungswechseln sollte nach zehn Schritten in der ersten oder vierten und nach vierzehn in der zweiten Spezies ein Sprung die Linie gliedern.',
+  },
+  'Y25_LEAPS.density': {
+    title: 'Sprünge auf engem Raum',
+    text: 'Zähle die Sprünge in zehn aufeinanderfolgenden Tönen. In der zweiten und dritten Spezies sollten es höchstens sechs sein, sonst höchstens acht. Bei fünfzehn Tönen steigen diese Grenzen auf acht und zehn. Im choralmäßigen Liedsatz zählen Grundtonwechsel im Bass dabei nicht mit.',
+  },
+  'Y25_LEAPS.series': {
+    title: 'Mehrere Sprünge hintereinander',
+    text: 'Wechsle nach einem Sprung möglichst die Richtung. In den ersten vier Spezies sind normalerweise bis zu zwei Sprünge in Folge möglich, in der fünften bis zu drei. Eine zusätzliche Terz ist möglich, in der ersten und vierten Spezies auch eine zweite. Zwei gleichgerichtete Terzen sind ein eigener Sonderfall.',
+  },
+  'Y25_LEAPS.large': {
+    title: 'Häufige weite Sprünge',
+    text: 'Je weiter die Melodie springt, desto mehr Platz braucht sie zwischen den Sprüngen. Achte besonders auf mehrere Oktaven in raschen Notenwerten. Prüfe, ob sich einer der Zieltöne in derselben Lage schrittweise erreichen lässt.',
+  },
+  'Y25_LEAPS.sixths': {
+    title: 'Sexten und Oktaven direkt hintereinander',
+    text: 'Nach einer Sexte oder Oktave fällt ein weiterer so großer Sprung besonders auf. Diese Folge kommt nur in schwierigen Fällen infrage. Versuche zuerst, vom erreichten Ton schrittweise zurückzugehen.',
+  },
+  'R25_LEAP_RED.span': {
+    title: 'Der Abstand über zwei Sprünge',
+    text: 'Vergleiche bei drei Tönen auch den ersten mit dem dritten. In C–E–H sind die einzelnen Sprünge eine Terz und eine Quinte, zusammen umspannen sie aber eine große Septime. Mit C–E–G entsteht ein übersichtlicherer Rahmen von einer Quinte.',
+  },
+  'R25_LEAP_RED.preparation': {
+    title: 'Vorbereitung einer Sexte oder Oktave',
+    text: 'Vor einem großen Sprung nach oben sollte die Oberstimme abwärts gehen, vor einem Sprung nach unten aufwärts. In D–C–A bereitet der Schritt von D nach C die aufsteigende Sexte vor. Für Synkopen der vierten Spezies gilt eine Ausnahme.',
+  },
+  'R25_LEAP_RED.resolution': {
+    title: 'Richtungswechsel nach einer Sexte oder Oktave',
+    text: 'Führe die Oberstimme unmittelbar nach dem Sprung zurück. Nach C–A aufwärts kann sie etwa nach G fallen. Eine kurze Wechselnote bis zur Länge eines Viertels darf die Bewegung umspielen. In der vierten Spezies ist der sofortige Wechsel nicht zwingend.',
+  },
+  'R25_LEAP_RED.compensation': {
+    title: 'Ausgleich einer Sexte oder Oktave',
+    text: 'Fülle den übersprungenen Tonraum anschließend in Gegenrichtung mit Schritten aus. Für eine Sexte hast du zehn weitere Töne und darfst bis zu zwei Stufen auslassen. Für eine Oktave sind es vierzehn Töne und bis zu drei ausgelassene Stufen. Auch im Bass braucht der große Sprung einen Ausgleich.',
+  },
+  'Y25_LEAPS.fifth': {
+    title: 'Ausgleich einer Quinte',
+    text: 'Nach C–G aufwärts zeigt ein F sofort die Gegenrichtung. Fehlt vor der Quinte die Gegenbewegung, ist diese direkte Umkehr besonders wichtig. Kehre innerhalb der nächsten acht Töne schrittweise zum C zurück. Dabei dürfen bis zu zwei Stufen ausfallen. Auch C–E–G braucht diesen Ausgleich.',
+  },
+  'G25_SP5_THIRDS': {
+    title: 'Zwei Terzen in der fünften Spezies',
+    text: 'C–E–G steigt in zwei Terzen auf. In der fünften Spezies ist das möglich, wenn die Linie den Raum der Quinte anschließend wieder ausfüllt. Von G aus kannst du über F und E abwärts weitergehen.',
+  },
+  'G25_TWO_THIRDS': {
+    title: 'Zwei Terzen in der ersten oder vierten Spezies',
+    text: 'Zwei Terzen dürfen hier ausnahmsweise dieselbe Richtung haben. Bei G–E–C fällt die Melodie insgesamt um eine Quinte. Führe sie anschließend in Schritten wieder hinauf.',
+  },
+  'Y26_BAR_LEAP.large': {
+    title: 'Großer Sprung zum ersten Schlag',
+    text: 'Bei einer Quinte oder einem größeren Sprung über den Taktstrich sollte die Melodie vorher in die Gegenrichtung gehen. Soll sie von C zum höheren G springen, bereitet ein D vor dem C den Sprung vor. Achte dabei auch auf die Harmonie beider Takte.',
+  },
+  'Y26_BAR_LEAP.small': {
+    title: 'Kleiner Sprung über den Taktstrich',
+    text: 'Auch eine Terz oder Quarte fällt am Taktanfang auf. Bereite einen aufsteigenden Sprung möglichst durch Abwärtsbewegung vor. In schwierigen Fällen darf die Vorbereitung bei diesen kleineren Sprüngen gleichgerichtet sein. Der Bass eines choralmäßigen Liedsatzes darf frei über den Taktstrich springen.',
+  },
+  'G26_OPEN_LEAP': {
+    title: 'Sprung gleich zu Beginn',
+    text: 'Springt die Stimme von ihrem ersten Ton über den Taktstrich, fehlt ihr ein vorheriger Ton für die Vorbereitung. Höre die ersten beiden Töne für sich und prüfe, ob ein näherer Akkordton den Einsatz leichter singbar macht.',
+  },
+  'R27_MEL_INT': {
+    title: 'Der Abstand zwischen zwei Melodietönen',
+    text: 'Verwende kleine, große oder reine Intervalle bis zur großen Sexte sowie die reine Oktave. Vermeide Septimen, größere Sprünge als eine Oktave, übermäßige und verminderte Intervalle sowie den direkten Wechsel zweier Formen derselben Stufe wie F–Fis. Auch eine Oktave zum oder vom Leitton ist ungünstig.',
+  },
+  'R28_TRITONE.outer': {
+    title: 'Ein Tritonus im Verlauf der Außenstimme',
+    text: 'Vergleiche den ersten und letzten von drei oder vier Tönen. Liegen sie drei Ganztöne auseinander, kann ein Schritt in derselben Richtung vor oder nach der Gruppe den Tritonus abschwächen. In F–G–A–H–C führt das H nach C weiter. Im zweistimmigen Satz betrifft das beide Stimmen.',
+  },
+  'R28_TRITONE.inner': {
+    title: 'Ein Tritonus in einer Innenstimme',
+    text: 'Auch wenn der Alt oder Tenor die Strecke F–H mit Zwischentönen füllt, bleibt der Tritonus hörbar. Setze den Weg vor oder nach der Gruppe um einen Schritt fort. Kehrt die Linie auf beiden Seiten um, müssen beide Randtöne ihrer Stufe entsprechend vorbereitet oder aufgelöst sein.',
+  },
+  'Y28_TRITONE_LEN': {
+    title: 'Ein betonter Endton des Tritonus',
+    text: 'Wird der letzte Ton eines Tritonusrahmens verlängert oder im Takt wiederholt, tritt das Intervall stärker hervor. Prüfe dann beide Randtöne. In C-Dur gehört zum F die Auflösung nach E und zum H die Auflösung nach C.',
+  },
+  'R31_REPEAT_RED.all': {
+    title: 'Wiederholung in allen Stimmen',
+    text: 'Setzen alle Stimmen auf ihren bisherigen Tönen neu ein, bleibt der ganze Satz stehen. Vermeide auch drei unmittelbar gleiche Töne in einer Linie. Im choralmäßigen Liedsatz dürfen alle gemeinsam wiederholen, wenn die Melodie ihren Ton über demselben Akkord wiederholt.',
+  },
+  'R31_REPEAT_RED.voice': {
+    title: 'Derselbe Ton zweimal hintereinander',
+    text: 'Ein neuer Anschlag auf derselben Höhe unterbricht den melodischen Fluss. Eine Bindung lässt dagegen einen Ton weiterklingen. Achte besonders auf den Cantus. In der ersten Spezies, bei einer Vorwegnahme des Schlusstons und im choralmäßigen Liedsatz gelten Ausnahmen.',
+  },
+  'Y31_SP1_REPEAT': {
+    title: 'Wiederholung und vorweggenommener Schlusston',
+    text: 'In der ersten Spezies darf ein ganztaktiger Ton einmal in zehn Tönen wiederholt oder gebunden werden. Ab drei Stimmen kann der Schlusston schon im vorletzten Takt als Viertel oder Halbe erscheinen und am Anfang des letzten Takts wiederkehren. Die Vorwegnahme darf höchstens so lang sein wie ihr Vorgänger.',
+  },
+  'R32_MOTIF_RED.repeat': {
+    title: 'Sofortige Wiederholung zweier Töne',
+    text: 'C–D–C–D wiederholt dieselbe Zweiergruppe. Entscheidend ist, ob das erste C ebenso lang dauert wie das zweite. Die Länge der beiden D darf verschieden sein. Im Cantus sowie in der ersten und vierten Spezies vermeidest du diese Folge, indem du den zweiten Anlauf anders fortsetzt.',
+  },
+  'G32_MOTIF_SP3': {
+    title: 'Zwei gleiche Tongruppen in der dritten Spezies',
+    text: 'In einer Viertelbewegung darf ein kurzes Motiv wie C–D unmittelbar wiederkehren. Höre die Linie über diese vier Töne hinaus. Ein anderes Ziel beim zweiten Anlauf kann die Fortsetzung deutlicher machen.',
+  },
+  'Y32_MELODY.repeat': {
+    title: 'Wiederkehr eines kurzen Motivs',
+    text: 'Achte auf zwei direkt wiederholte Töne oder eine Gruppe von drei oder vier Tönen, die dreimal vorkommt. Bei unmittelbar folgenden Gruppen zählen gleiche Notenwerte bis auf den letzten Ton. Bei getrennten Gruppen zählt, ob alle drei auf derselben Zählzeit beginnen.',
+  },
+  'Y32_MELODY.frequency': {
+    title: 'Ein Ton kehrt zu oft zurück',
+    text: 'Zähle in neun aufeinanderfolgenden Tönen, wie oft dieselbe Tonhöhe vorkommt. Ab fünf Treffern prägt sie die Linie sehr stark, auch wenn andere Töne dazwischenliegen. Versuche, eine der Rückkehrbewegungen anders zu führen.',
+  },
+  'Y32_MELODY.tonic': {
+    title: 'Viele Grundtöne in einer Außenstimme',
+    text: 'Lass den Schlusston beim Zählen weg. Auffällig sind drei Grundtöne unter sechs oder vier unter zwölf Tönen in der höchsten oder tiefsten Stimme. In der vierten Spezies liegt die zweite Grenze bei fünf unter zwölf.',
+  },
+  'R32_MOTIF_RED.stagnation': {
+    title: 'Fünf Töne im Raum einer Sekunde',
+    text: 'Suche in fünf aufeinanderfolgenden Tönen den höchsten und den tiefsten. Liegt dazwischen höchstens eine Sekunde, etwa bei C–D–C–D–C, kommt die Melodie kaum voran. Öffne den Tonraum früher, etwa durch eine Fortsetzung nach E.',
+  },
+  'Y32_MELODY.stagnation': {
+    title: 'Eine längere Passage bleibt im engen Tonraum',
+    text: 'Bleibt die Melodie innerhalb einer Terz, wird das in der ersten und vierten Spezies ab sieben Tönen auffällig, in der zweiten ab acht und in der dritten und fünften ab neun. Innerhalb einer Quarte liegt die Grenze bei elf Tönen, in der dritten Spezies bei zwölf und in der fünften bei vierzehn.',
+  },
+  'G32_CLIMAX.top': {
+    title: 'Der höchste Ton der Oberstimme kehrt wieder',
+    text: 'Ein einziger höchster Ton gibt dem Melodiebogen ein klares Ziel. Erreicht der Sopran denselben Gipfel zweimal, probiere beim ersten Mal eine tiefere Wendung. Für einen vorgegebenen Cantus gilt diese Empfehlung nicht.',
+  },
+  'G32_CLIMAX.other': {
+    title: 'Der höchste Ton einer weiteren Stimme kehrt wieder',
+    text: 'Betrachte den Verlauf dieser Stimme für sich. Erreicht sie ihren höchsten Ton mehrmals, kannst du einen der Bögen kleiner gestalten. Das hilft besonders bei frei bewegten Stimmen der fünften Spezies. Der Cantus ist ausgenommen.',
+  },
+  'Y35_MEL_MINOR': {
+    title: 'Die sechste und siebte Stufe in melodisch Moll',
+    text: 'In a-Moll führt die erhöhte sechste Stufe Fis als Akkordton aufwärts, etwa E–Fis–Gis–A. Das natürliche G führt abwärts, etwa A–G–F–E. Vermeide die direkte Folge Fis–G auch dann, wenn einer der Töne nur durchgeht.',
+  },
+  'R36_CHROM_RED': {
+    title: 'Zwei Formen derselben Tonstufe',
+    text: 'Klingt in a-Moll F gegen Fis oder G gegen Gis, widersprechen sich zwei Fassungen derselben Stufe. Gleichzeitig kommen sie nur infrage, wenn mindestens ein Ton harmoniefremd ist. Innerhalb einer Stimme trennst du beide Formen möglichst durch zwei andere Töne oder einen Akkordwechsel.',
+  },
+  'G37_SIMILAR': {
+    title: 'Richtung der Außenstimmen',
+    text: 'Vergleiche Sopran und Bass beim Übergang zum ersten Schlag. Steigen beide oder fallen beide, können die Linien ihre Eigenständigkeit verlieren. Probiere, eine Stimme in die Gegenrichtung zu führen oder einen gemeinsamen Akkordton in einer Stimme liegen zu lassen.',
+  },
+  'Y39_ALL_SIM': {
+    title: 'Alle Stimmen gehen in dieselbe Richtung',
+    text: 'Ab drei Stimmen sollte beim Akkordwechsel wenigstens eine Stimme den übrigen entgegengehen. Wenn zum Beispiel Sopran und Alt steigen, kann der Bass zum nächsttieferen Akkordton fallen. Ein Sextakkord als Ziel und die letzte Verbindung zum Schlussakkord sind Ausnahmen.',
+  },
+  'Y40_PAR_3_6': {
+    title: 'Lange Ketten gleicher Intervalle',
+    text: 'Vermeide im zweistimmigen Satz mehr als drei gleich lange Terzen, Quarten oder Sexten hintereinander. Große und kleine Terzen zählen zusammen, ebenso Terzen und Dezimen. Bei ganztaktigen Tönen in allen Stimmen hilft Gegenbewegung gegen Ketten gleich verschobener Akkorde.',
+  },
+  'R42_PAR_5_8.fifths': {
+    title: 'Zwei reine Quinten hintereinander',
+    text: 'Vergleiche dieselben beiden Stimmen bei zwei aufeinanderfolgenden Klängen. C mit G und danach D mit A ergeben zweimal eine reine Quinte. Auch Gegenbewegung hebt das Problem im zwei- bis fünfstimmigen Satz nicht auf. Ändere einen Zielton, etwa von A zu F, wenn es zum Akkord passt.',
+  },
+  'R42_PAR_5_8.octaves': {
+    title: 'Oktaven und Einklänge in Folge',
+    text: 'Führen zwei Stimmen von einer Oktave in die nächste, verdoppeln sie dieselbe melodische Bewegung. Auch zwei Einklänge oder der Wechsel zwischen Einklang und Oktave sind zu vermeiden. Prüfe, ob eine Stimme beim zweiten Klang eine Terz oder Sexte übernehmen kann.',
+  },
+  'R42_PAR_5_8.unequal': {
+    title: 'Reine und verminderte Quinte',
+    text: 'Achte auf die Reihenfolge. Ab drei Stimmen darf auf eine reine Quinte eine verminderte folgen, wenn dieser Tritonus an der Stelle zulässig ist. Muss sich die verminderte Quinte auflösen, darf sie nicht unmittelbar in eine reine Quinte übergehen. Die übermäßige Quarte fällt nicht unter diese Sonderregel.',
+  },
+  'R43_BATTUTA.outer': {
+    title: 'Zwei nahe Quinten oder Oktaven der Außenstimmen',
+    text: 'Vergleiche Sopran und Bass auch über Zwischentöne hinweg. Kehrt die Quinte oder Oktave schon nach höchstens zwei Vierteln zurück, ist sie besonders deutlich zu hören. Kritisch ist vor allem das zweite Intervall auf dem ersten Schlag. Am Schluss ist Gegenbewegung in den letzten Takt möglich.',
+  },
+  'R43_BATTUTA.inner': {
+    title: 'Wiederkehr trotz Zwischenbewegung',
+    text: 'Auch eine Innenstimme oder ein Richtungswechsel kann zwei dicht aufeinanderfolgende Quinten oder Oktaven hörbar lassen. Liegt das zweite Intervall auf leichter Zeit, kann Gegenbewegung helfen, wenn seine beiden Töne nacheinander einsetzen. Prüfe dazu die tatsächlichen Einsatzzeiten beider Stimmen.',
+  },
+  'Y43_UPBEAT_5_8': {
+    title: 'Nahe Quinten oder Oktaven auf leichter Zeit',
+    text: 'Erreichen dieselben Stimmen das Intervall gleichgerichtet ein zweites Mal, vergleiche die Zählzeiten. Auf leichter Zeit ist die Wiederkehr eher möglich, wenn die beiden Intervalle an verschiedenen Taktpositionen beginnen oder ein beteiligter Ton schrittweise durchgeht. Ab fünf Stimmen genügt die leichte Zielzeit.',
+  },
+  'R44_HIDDEN_OUT.leap': {
+    title: 'Verdeckte Quinte oder Oktave mit Sprung oben',
+    text: 'Beim Akkordwechsel gehen Bass und Oberstimme in dieselbe Richtung und erreichen auf dem ersten Schlag eine reine Quinte oder Oktave. Ein Sprung oben macht das Ziel besonders auffällig. Versuche den Bass in Gegenrichtung zu führen oder wähle für die Oberstimme einen anderen Akkordton.',
+  },
+  'R44_HIDDEN_OUT.step': {
+    title: 'Verdeckte Quinte oder Oktave mit Schritt oben',
+    text: 'Auch ein kleiner Schritt der Oberstimme kann eine verdeckte Quinte ergeben. Steigt der Bass von C nach F und die Oberstimme von H nach C, treffen sie sich auf einer Quinte. Eine gleichgerichtet erreichte Oktave ist auf dem ersten Schlag des Schlusstakts erlaubt.',
+  },
+  'Y44_UPBEAT_OUT': {
+    title: 'Verdeckte Intervalle auf leichter Zeit oder mit Innenstimme',
+    text: 'Erreichen die Außenstimmen beim Akkordwechsel gleichgerichtet eine Quinte oder Oktave, prüfe auch die leichten Zählzeiten. Mit einer Innenstimme ist diese Bewegung eher möglich. Springen beide Stimmen, sollte wenigstens einer der Zieltöne schon zum vorigen Akkord gehören.',
+  },
+  'Y46_DISS_MOTION': {
+    title: 'Sekunden, Septimen oder Nonen hintereinander',
+    text: 'Vermeide zwei Sekunden in Folge. Wenn es sich kaum anders lösen lässt, darf die zweite eine große Sekunde sein. Bei aufeinanderfolgenden Septimen oder Nonen sollte eine Innenstimme beteiligt sein. Zwischen den Außenstimmen ist auch die gleichgerichtete Annäherung an eine Septime oder None ungünstig.',
+  },
+  'R47_SIM_2ND': {
+    title: 'Beide Stimmen gehen in eine Sekunde',
+    text: 'Wenn beide Stimmen steigen oder beide fallen, sollten sie dabei keine kleine Sekunde erreichen. Eine große Sekunde ist in schwierigen Fällen möglich, wenn einer ihrer beiden Töne schon unmittelbar zuvor zu hören war. Prüfe zuerst, ob eine der Stimmen liegen bleiben kann.',
+  },
+  'R48_START_NOTE': {
+    title: 'Der erste Ton einer Stimme',
+    text: 'Prüfe den ersten klingenden Ton auch nach einer Anfangspause gegen den aktuellen Akkord und die übrigen Stimmen. Wähle einen Akkordton und vermeide eine kleine Sekunde, große Septime oder kleine None. Eine große Sekunde, kleine Septime oder große None kann beim Einsatz zulässig sein.',
+  },
+  'R50_CROSS_RED': {
+    title: 'Grenzen der Stimmkreuzung',
+    text: 'Im zweistimmigen Satz sollen die Stimmen ihre Höhenordnung behalten. Bei drei oder vier Stimmen dürfen sich nur Nachbarn kreuzen, höchstens anderthalb Takte und außerhalb des ersten und letzten Takts. Ab fünf Stimmen sind bei Nachbarn bis zu zweieinhalb Takte möglich, auch am Anfang und Ende.',
+  },
+  'G50_CROSSING': {
+    title: 'Kurze Kreuzung benachbarter Stimmen',
+    text: 'Steigt der Tenor kurz über den Alt, tauschen beide Stimmen ihre Lage. Bei mindestens drei Stimmen kann das eine flüssige Melodie ermöglichen. Verfolge beide Linien einzeln und höre, ob nach der Kreuzung noch klar ist, welche Stimme weiterführt.',
+  },
+  'Y50_OVERLAP': {
+    title: 'Überlappung und Eintritt in eine Kreuzung',
+    text: 'Steigen zwei Stimmen von G und H nach C und E, liegt das neue C über dem früheren H der oberen Stimme. So kann das Ohr die Linien verwechseln. Bei einer tatsächlichen Kreuzung hilft Gegen- oder Seitenbewegung. Gehen beide gleichgerichtet, sollte wenigstens eine Stimme einen Schritt machen.',
+  },
+  'R52_DOUBLING.leading': {
+    title: 'Derselbe Leitton in zwei Stimmen',
+    text: 'In C-Dur drängt das H zum C. Verdoppelst du es, drohen bei der Auflösung parallele Oktaven. Vermeide die Verdopplung am Akkordbeginn, außer in der ersten Spezies. Bleiben beide Leittöne bis zum Wechsel, führe einen aufwärts und einen schrittweise abwärts. Ab fünf Stimmen ist die Verdopplung ohne Bass eher möglich.',
+  },
+  'R52_DOUBLING.suspension': {
+    title: 'Ein Vorhalt in zwei Stimmen',
+    text: 'Der Vorhalt hält einen Ton des alten Akkords fest, bis er sich in den neuen Akkord auflöst. Singt eine zweite Stimme gleichzeitig denselben Ton, auch eine Oktave höher oder tiefer, verdoppelt sie diese Spannung. Gib ihr stattdessen einen anderen Ton des neuen Akkords.',
+  },
+  'R52_DOUBLING.nct': {
+    title: 'Ein harmoniefremder Ton in zwei Stimmen',
+    text: 'Vergleiche die Tonhöhen während der gesamten Dauer des harmoniefremden Tons. Auch bei versetzten Einsätzen kann eine zweite Stimme denselben Ton in einer anderen Oktave singen. Ändere eine der Figuren so, dass die zweite Stimme an dieser Stelle einen Akkordton trägt.',
+  },
+  'Y52_TRITONE_DBL': {
+    title: 'Ein Ton des Tritonus ist doppelt besetzt',
+    text: 'Klingen in C-Dur H und F als Akkordtöne zusammen, vermeide ein weiteres H oder F. Bei einer unvermeidlichen Verdopplung sollen die beiden gleichen Töne schrittweise auseinandergehen. Bereite die abwärts gehende Stimme ebenfalls mit einem Schritt vor.',
+  },
+  'R53_UNISON_RED.downbeat': {
+    title: 'Einklang am Taktanfang',
+    text: 'Zwei Stimmen auf genau derselben Tonhöhe verschmelzen für diesen Moment. Verwende den Einklang auf dem ersten Schlag vor allem im ersten und letzten Takt. Vierstimmig können sich aus melodischen Gründen auch die beiden tiefsten Stimmen treffen. Ab fünf Stimmen ist der Einklang im Inneren allgemein möglich.',
+  },
+  'R53_UNISON_RED.approach': {
+    title: 'Der Weg zum Einklang',
+    text: 'Lass die Stimmen möglichst von oben und unten auf denselben Ton zugehen. Bleibt eine Stimme liegen, darf die andere zum Einklang springen. Gehen beide in dieselbe Richtung, ist der erste Schlag des letzten Takts eine Ausnahme, wenn die höhere Stimme den Zielton schrittweise erreicht.',
+  },
+  'Y53_UNISON_4V': {
+    title: 'Einklang in tieferen Stimmen oder bei gehaltenem Ton',
+    text: 'Ein Einklang der beiden tiefsten Stimmen im vierstimmigen Satz kann auf dem ersten Schlag sinnvoll sein, wenn er die Linien flüssig hält. Hält eine Stimme ihren Ton, darf die andere ausnahmsweise aus einer großen Sekunde hinzutreten. Aus einer kleinen Sekunde ist dieser Schritt zu eng.',
+  },
+  'R54_FOURTH': {
+    title: 'Die Quarte über dem Bass',
+    text: 'Über einem tiefen G bildet das C eine Quarte. Das klingt nach einem Quartsextakkord, besonders wenn G auf dem ersten Schlag steht, lange dauert oder den tiefsten Ton des Takts bildet. Ein schrittweise erreichter und wieder verlassener Basston kann die Quarte als Durchgang erklären. Zwischen zwei Oberstimmen ist die Lage anders.',
+  },
+  'R55_TRITONE': {
+    title: 'Ein Tritonus zwischen Akkordtönen',
+    text: 'Ein Tritonus umfasst drei Ganztöne, etwa F und H. Vermeide ihn mit dem Bass und in den Kirchentonarten zwischen allen Stimmen. Ab drei Stimmen ist vor dem Schluss eine verminderte Quinte mit dem Bass möglich, wenn sich dort ein Vorhalt zum Leitton löst und dieser zur Tonika in Grundstellung weitergeht.',
+  },
+  'Y55_TRITONE': {
+    title: 'Auflösung eines Tritonus in den Oberstimmen',
+    text: 'Klingen in C-Dur F und H über dem Bass als Akkordtöne, führe das F nach E und das H nach C, jeweils in derselben Stimme. Die Pflicht entfällt für einen Ton, der vor dem Akkordwechsel endet, in den nächsten Akkord hinüberklingt oder dort keinen passenden Auflösungston findet.',
+  },
+  'R06_NCT.unresolved': {
+    title: 'Ein Ton außerhalb des Akkords',
+    text: 'Über C-Dur gehört ein D nicht zum Dreiklang C–E–G. In C–D–E verbindet es zwei Akkordtöne, in C–D–C kehrt es zum Ausgangston zurück. Prüfe bei jedem fremden Ton, wie er erreicht wird und wohin er führt. Auch Vorhalte und bestimmte Sprungfiguren können die Dissonanz erklären.',
+  },
+  'R06_NCT.pdd': {
+    title: 'Ein betonter Durchgang steigt um einen Ganzton',
+    text: 'Geht die Melodie auf dem ersten Schlag einer neuen Harmonie durch einen fremden Ton aufwärts, darf sie dabei nur um einen Halbton steigen. Ein aufsteigender Ganzton kommt bei gleichbleibender Harmonie infrage. Prüfe, ob du den Durchgang auf eine leichtere Zählzeit verschieben kannst.',
+  },
+  'R08_CHORD': {
+    title: 'Dreiklänge und ihre Basslage',
+    text: 'Verwende Dur- und Molldreiklänge mit dem Grundton oder der Terz im Bass. Ein verminderter Dreiklang steht gewöhnlich auf seiner Terz. Liegt die Quinte im Bass, entsteht ein Quartsextakkord. Er ist auf leichter Zeit vorübergehend möglich, wenn der Bass die Quinte nicht wiederholt und sofort zum Grundton zurückkehrt.',
+  },
+  'R57_CADENCE.first': {
+    title: 'Die Anfangsharmonie',
+    text: 'Beginne bei einem Cantus mit der Tonika in Grundstellung. In C-Dur liegt also C im Bass. Die anderen Stimmen können etwa C oder G singen. Ohne Cantus darf die erste Harmonie auch ein anderer Akkord sein.',
+  },
+  'R57_CADENCE.last': {
+    title: 'Die Schlussharmonie',
+    text: 'Schließe mit dem Dreiklang der ersten Stufe in Grundstellung. In a-Moll liegt dafür A im Bass. Die übrigen Stimmen können A, C oder E übernehmen. Am Schluss müssen nicht alle drei Akkordtöne vertreten sein.',
+  },
+  'R57_CADENCE.penult': {
+    title: 'Die Harmonie unmittelbar vor dem Schluss',
+    text: 'Vor der Tonika steht gewöhnlich die fünfte Stufe in Grundstellung oder erster Umkehrung oder die siebte Stufe in erster Umkehrung. In C-Dur gehört das H als Leitton dazu. Bei der fünften Stufe darf es fehlen, wenn der Bass von G nach C geht. Ab vier Stimmen darf die siebte Stufe in Grundstellung stehen, wenn ein Bassvorhalt zum Leitton führt.',
+  },
+  'R57_CADENCE.split': {
+    title: 'Zeitpunkt des letzten Akkordwechsels vor dem Schluss',
+    text: 'Im vorletzten Takt dürfen zwei Akkorde aufeinanderfolgen. Im 4/4-Takt beginnt der zweite auf dem dritten oder vierten Viertel, im 2/2-Takt auf der zweiten Halben. Im 3/4-Takt kommen das zweite und dritte Viertel infrage, im 5/4-Takt das dritte und vierte, im 6/4-Takt das vierte und im 3/2-Takt die zweite oder dritte Halbe.',
+  },
+  'G57_ENTRY': {
+    title: 'Die Terz als erster Ton',
+    text: 'Beginne über der Tonika möglichst mit Grundton oder Quinte, in C-Dur also mit C oder G. Bei einem synkopierten Einsatz darf auch E beginnen. Ohne Synkope bleibt die Terz eine Möglichkeit, etwa in einer Begleitstimme des choralmäßigen Liedsatzes.',
+  },
+  'G57_END': {
+    title: 'Der letzte Ton der Außenstimmen',
+    text: 'Lass die höchste und die tiefste Stimme möglichst auf dem Grundton enden. In C-Dur können sie beide ein C in verschiedenen Oktaven singen. Terz und Quinte passen gut in die Innenstimmen. In einer schwierigen Schlusswendung kann auch eine Außenstimme darauf enden.',
+  },
+  'Y57_MOD_CAD.mod': {
+    title: 'Eine Wendung von Moll nach Dur',
+    text: 'In a-Moll kann D-Dur mit D–Fis–A vor G-Dur mit G–H–D wie eine Dominante mit anschließender Tonika in G-Dur klingen. Vermeide diese Folge zweier Dreiklänge in Grundstellung, wenn a-Moll als Tonart deutlich bleiben soll.',
+  },
+  'Y57_MOD_CAD.cadence': {
+    title: 'Ein Schluss mitten im Stück',
+    text: 'Geht der Bass von der fünften zur ersten Stufe und erreicht die Oberstimme gleichzeitig auf dem ersten Schlag den Grundton, klingt die Wendung wie ein Schluss. Hebe sie für das Ende auf. Bei einer Liedmelodie kann sie auch einen deutlichen Phrasenschluss markieren, etwa einen langen Ton vor einer Pause.',
+  },
+  'G57_MOD_SEQ': {
+    title: 'Akkordfolgen mit einem neuen tonalen Schwerpunkt',
+    text: 'In melodisch a-Moll kann G-Dur vor C-Dur den Eindruck wecken, die Musik stehe nun in C-Dur. Ähnlich wirkt H–D–F vor einem C-Dur-Dreiklang in Grundstellung, auch in Äolisch. Prüfe, ob der folgende Verlauf den ursprünglichen Grundton deutlich genug bestätigt.',
+  },
+  'R58_AMBIGUOUS': {
+    title: 'Die neue Harmonie ist beim Einsatz unklar',
+    text: 'Beim Akkordwechsel muss wenigstens eine Stimme einen Ton des neuen Akkords frisch ansetzen. Werden alle Töne aus der alten Harmonie gehalten oder setzen nur Durchgänge ein, bleibt der Wechsel unklar. Gib zum Beispiel dem Bass gleich auf dem ersten Schlag den neuen Grundton.',
+  },
+  'Y58_INCOMPLETE.inner': {
+    title: 'Die Terz oder ein zweiter Akkordton fehlt',
+    text: 'Ab drei Stimmen sollten beim Wechsel die Terz und mindestens ein weiterer Akkordton zu hören sein. In C-Dur brauchst du dafür E und dazu C oder G. Die Auflösung eines Vorhalts oder betonten Durchgangs darf den fehlenden Ton nachliefern. Anfang und Schluss dürfen offener klingen.',
+  },
+  'Y58_INCOMPLETE.penult': {
+    title: 'Vollständigkeit vor dem Schluss',
+    text: 'Prüfe bei mindestens drei Stimmen jeden Akkord im vorletzten Takt, auch wenn dort zwei Harmonien stehen. Grundton, Terz und Quinte sollen jeweils vertreten sein. Bei G-Dur vor C-Dur sind das G, H und D. Ein Vorhalt darf den fehlenden Akkordton durch seine Auflösung ergänzen.',
+  },
+  'G58_FULL_TRIAD.root': {
+    title: 'Der Grundton fehlt',
+    text: 'Erklingen von C-Dur nur E und G, bleiben mehrere harmonische Deutungen möglich. Ein C in einer freien Stimme macht den Dreiklang eindeutiger. Der Grundton kann dabei auch in einer Oberstimme stehen.',
+  },
+  'G58_FULL_TRIAD.fifth': {
+    title: 'Die Quinte fehlt',
+    text: 'C und E lassen C-Dur bereits gut erkennen. Ein zusätzliches G vervollständigt den Klang. Wenn die Stimmführung nur zwei verschiedene Akkordtöne zulässt, kannst du am ehesten auf die Quinte verzichten.',
+  },
+  'G58_FULL_TRIAD.duet': {
+    title: 'Zwei Stimmen vor dem Schluss',
+    text: 'Versuche im vorletzten Takt, zu Beginn jeder Harmonie zwei verschiedene Akkordtöne hörbar zu machen. Zwei G im Oktavabstand vertreten beide denselben Akkordton. G und H zeigen die Dominante von C-Dur deutlicher. Auch eine unmittelbar folgende Auflösung darf den zweiten Ton ergänzen.',
+  },
+  'Y59_HARM_RHYTHM.repeat': {
+    title: 'Dieselbe Harmonie im nächsten Takt',
+    text: 'Über einem Cantus sollte mit dem nächsten Takt gewöhnlich auch der Akkord wechseln. Wenn die Stimmen nur ihre Töne innerhalb desselben Dreiklangs tauschen, bleibt die Harmonie gleich. Ein einmaliger Wechsel der Umkehrung kann den Übergang ausreichend beleben.',
+  },
+  'Y59_HARM_RHYTHM.soft': {
+    title: 'Ein Akkord trägt mehrere Takte',
+    text: 'Bei einer Liedmelodie darf dieselbe Harmonie über den Taktstrich bis in den nächsten Takt reichen. Erst beim dritten Takt wird die Dauer auffällig. Ein Auftakt zählt dabei nicht mit. Beim ganztaktigen Cantus ist eine einmalige Wiederholung mit anderer Basslage möglich.',
+  },
+  'Y06_LT_RES': {
+    title: 'Der Leitton vor der Tonika',
+    text: 'Erklingt beim Wechsel zur Tonika noch der Leitton, führe ihn in derselben Stimme einen Halbton aufwärts. In C-Dur geht H nach C, in a-Moll Gis nach A. Endet der Leitton schon vor dem Akkordwechsel, entfällt diese Pflicht. In den Kirchentonarten ist die siebte Stufe frei.',
+  },
+  'Y61_DISSONANCE.parallel': {
+    title: 'Zwei Dissonanzen in derselben Richtung',
+    text: 'Vergleiche das Stimmenpaar vor und nach dem Wechsel. Steigen beide Stimmen etwa von C und D nach D und E, entsteht zweimal eine Sekunde. Versuche, eine Stimme liegen zu lassen oder den zweiten Klang durch Gegenbewegung zu entspannen.',
+  },
+  'Y61_DISSONANCE.leap': {
+    title: 'Ein Sprung landet auf einer Dissonanz',
+    text: 'Höre, welcher Ton nach dem Sprung mit einer anderen Stimme reibt. Eine Dissonanz ist leichter nachzuvollziehen, wenn die Melodie sie schrittweise erreicht und wieder verlässt. Sprünge innerhalb besonderer Figuren wie der Cambiata haben eigene Bedingungen.',
+  },
+  'Y61_DISSONANCE.attack': {
+    title: 'Beide Stimmen setzen die Dissonanz neu an',
+    text: 'Wenn beide Töne zugleich beginnen, tritt die Reibung deutlich hervor. Prüfe, ob eine Stimme ihren Ton schon vorher als Akkordton singen und über den Wechsel halten kann. Eine dritte Stimme kann die Stelle stützen, wenn sie einen der beiden Töne bereits hält.',
+  },
+  'Y61_DISSONANCE.loose': {
+    title: 'Woher kommt die Dissonanz und wohin führt sie?',
+    text: 'Verfolge zuerst die Stimme mit dem fremden Ton. Ein Durchgang verbindet zwei Akkordtöne in Schritten. Bei einem Vorhalt klingt ein früherer Akkordton in die neue Harmonie hinein und geht dort in einen passenden Ton über. Prüfe, welche Bewegung die Reibung verständlich macht.',
+  },
+  'Y61_DISSONANCE.harsh': {
+    title: 'Enge Reibung beim Vorhalt',
+    text: 'Trifft der gehaltene Ton auf eine kleine Sekunde oder eine None, höre Vorbereitung und Auflösung zusammen. Besonders scharf klingen etwa H und das unmittelbar darüberliegende C. Prüfe, ob die andere Stimme einen anderen Akkordton übernehmen kann.',
+  },
+  'Y63_SUS_PREP': {
+    title: 'Der Klang vor dem Vorhalt',
+    text: 'Bereite den Vorhalt als Akkordton vor und halte ihn vor dem Wechsel mindestens so lange wie danach bis zur Auflösung. Löst er sich in eine Quinte oder Oktave auf, vermeide dasselbe Intervall als Vorbereitung, außer die Gegenstimme bewegt sich bei der Auflösung. Zweistimmig ist eine Quarte über dem Bass als Vorbereitung zu schwach.',
+  },
+  'Y63_SP5_RES': {
+    title: 'Dauer und Verzierung der Auflösung',
+    text: 'Gib dem Auflösungston mindestens ein Viertel Zeit, im 3/2-Takt eine Halbe. In der fünften Spezies können zwei schrittweise geführte Achtel das Ziel umspielen. Bei einer Auflösung nach unten berührst du dazu den Zielton, gehst einen Schritt tiefer und kehrst zum Ziel zurück.',
+  },
+  'R64_SUS_RES.similar': {
+    title: 'Verdopplung bei der Auflösung',
+    text: 'Geht der Vorhalt von F nach E und fällt zugleich eine andere Stimme auf E, treffen sich beide gleichgerichtet im Einklang oder in der Oktave. Lass die zweite Stimme stattdessen liegen oder führe sie zu einem anderen Akkordton.',
+  },
+  'R64_SUS_RES.disturbed': {
+    title: 'Die Auflösung bleibt unklar',
+    text: 'Der gehaltene Ton muss sich noch in der betreffenden Harmonie schrittweise in einen Akkordton auflösen. Löst sich etwa F über C-Dur nach E, prüfe, ob eine andere Stimme genau auf dem E eine neue Reibung einführt. Verschiebe diese Bewegung versuchsweise um eine Zählzeit.',
+  },
+  'R65_SUS_CLASH': {
+    title: 'Der Zielton erklingt schon während des Vorhalts',
+    text: 'Ein Vorhalt F verliert seine Wirkung, wenn eine andere Stimme das erwartete E schon darüber singt. Unter dem Vorhalt ist der Zielton im Bass bei mehr als einer Sekunde Abstand möglich. Ab vier Stimmen darf er auch in einer tieferen Innenstimme liegen, wenn noch ein Akkordton dazwischen erklingt.',
+  },
+  'Y66_HALF_NEIGHBOR': {
+    title: 'Dauer einer Wechselnote',
+    text: 'Bei C–D–C über C-Dur verlässt die Melodie das C für einen Schritt und kehrt sofort zurück. Halte dieses D kurz. Eine Halbe eignet sich eher als Durchgang, wenn die Melodie über D in derselben Richtung nach E weitergeht.',
+  },
+  'Y66_SP5_DOWNBEAT': {
+    title: 'Eine Verzierung auf dem ersten Schlag',
+    text: 'Durchgänge und Wechselnoten stehen gewöhnlich auf leichter Zeit. Bleibt der Akkord über den Taktstrich gleich, kann die Figur auch den ersten Schlag des zweiten Takts erreichen. Bei einem Harmoniewechsel braucht ein betonter Durchgang eine unmittelbare Auflösung.',
+  },
+  'R67_VERT_DISS.chord': {
+    title: 'Welcher Ton verursacht die Reibung?',
+    text: 'Prüfe beide Töne am gleichzeitig klingenden Akkord. Gehören beide dazu, muss auch ihr Abstand zulässig sein. Bei einem Durchgang oder einer Wechselnote hilft Gegenbewegung. Verfolge beide Linien bis zum nächsten Akkordton, bevor du den Zusammenklang veränderst.',
+  },
+  'R67_VERT_DISS.harsh_m2': {
+    title: 'Eine unvorbereitete kleine Sekunde oder None',
+    text: 'Klingen E und F unmittelbar nebeneinander, entsteht eine kleine Sekunde. Sie fällt besonders auf, wenn ein Ton hineinspringt oder eine Halbe lang liegen bleibt. Prüfe bei einer None über dem Bass ebenfalls, ob sich die Reibung durch eine andere Lage oder einen früheren Einsatz vermeiden lässt.',
+  },
+  'R67_VERT_DISS.bass_nct': {
+    title: 'Ein langer harmoniefremder Basston',
+    text: 'Bleibt ein fremder Basston eine Halbe lang liegen, prägt er den ganzen Klang. Prüfe besonders kleine Sekunden, große Septimen und kleine Nonen gegen die Oberstimmen. Lass eine Stimme einen passenden Akkordton halten oder führe den Bass früher schrittweise zum nächsten Akkordton.',
+  },
+  'R67_VERT_DISS.cluster': {
+    title: 'Mehrere fremde Töne reiben sich zugleich',
+    text: 'Prüfe die gleichzeitig klingenden Durchgänge und Wechselnoten paarweise. Kleine Sekunden, große Septimen, kleine Nonen und ein Tritonus mit dem Bass treten besonders deutlich hervor. Versetze eine der Figuren, damit die andere währenddessen einen ruhenden Akkordton als Bezug hat.',
+  },
+  'Y67_NCT_CLASH.cluster': {
+    title: 'Mehrere Verzierungen zur selben Zeit',
+    text: 'Achte besonders auf den dritten Schlag. Ab drei Stimmen dürfen zwei Durchgänge oder Wechselnoten gemeinsam beginnen, wenn sie höchstens eine Halbe dauern und Terz, Sexte oder Dezime bilden. Höre bei anderen Abständen, ob die beiden Bewegungen auch einzeln gut verständlich bleiben.',
+  },
+  'Y67_NCT_CLASH.bass': {
+    title: 'Ein bewegter Basston ohne klaren Bezug',
+    text: 'Verlässt der Bass den Akkord, prüfe die gleichzeitig klingenden Oberstimmen. Ein gehaltener Akkordton kann den Durchgang verdeutlichen. Bewegen sich alle Stimmen zugleich, probiere zuerst, eine der Oberstimmen auf ihrem bisherigen Ton zu lassen.',
+  },
+  'Y67_NCT_CLASH.harsh': {
+    title: 'Kleine Sekunde oder kleine None mit einem fremden Ton',
+    text: 'Ein Durchgang kann auf eine andere Stimme im Halbtonabstand treffen, auch um eine Oktave erweitert. Auf einem leichten Viertel können zwei kurze Töne vertretbar sein, wenn sich beide auf denselben gehaltenen Ton einer dritten Stimme als Konsonanz, Durchgang oder Wechselnote beziehen lassen.',
+  },
+  'R68_DNT_UNISON.duet': {
+    title: 'Doppelwechselnote im zweistimmigen Satz',
+    text: 'Bei C–H–D–C umspielst du C von beiden Seiten. Prüfe beim letzten C die zweite Stimme. Singt sie dasselbe C in derselben Lage, fallen die beiden Linien genau bei der Rückkehr zusammen. Wähle für die Gegenstimme dort einen anderen passenden Ton.',
+  },
+  'R68_DNT_UNISON.multi': {
+    title: 'Doppelwechselnote bei mehreren Stimmen',
+    text: 'Nach einer Doppelwechselnote darf der zurückkehrende Akkordton mit keiner anderen Stimme einen Einklang bilden. Vergleiche ihn deshalb mit jeder gleichzeitig klingenden Stimme. Eine Oktave ist hier möglich, wenn die übrige Stimmführung sie erlaubt.',
+  },
+  'Y68_SP5_LENGTH': {
+    title: 'Länge der vier Töne einer Figur',
+    text: 'Bei der Doppelwechselnote C–H–D–C und der Cambiata C–H–G–A über a-Moll tragen der erste und letzte Ton die Figur. Beide sollen mindestens ein Viertel dauern. Die harmoniefremden Mitteltöne dürfen höchstens ein Viertel lang sein und keinen der beiden Randtöne an Dauer übertreffen.',
+  },
+  'Y70_PDD': {
+    title: 'Ein Durchgang auf dem ersten Schlag',
+    text: 'Beginnt über C-Dur ein D auf dem ersten Schlag, kann es von E herkommen und sofort nach C weitergehen. Der Durchgang muss sich im selben Takt in einen Akkordton auflösen, darf höchstens eine Halbe dauern und höchstens so lang sein wie der Zielton. In der zweiten und vierten Spezies ist das eine Ausnahme.',
+  },
+};
+
+__exports.TOPICS_DE = TOPICS_DE;
+__exports.RULE_HELP_DE = RULE_HELP_DE;
+},
 "src/ui/ruleMenu.js": function(__exports, __require) {
 const { getLang, translateRuleTitle } = __require("src/ui/i18n.js");
+const { RULE_HELP_DE, TOPICS_DE } = __require("src/ui/ruleHelpDe.js");
 const { action, choice, element, uiText } = __require("src/ui/scoreControls.js");
 const { PROFILE_RULES, normalizeProfile, profileRule } = __require("src/validator/ruleProfile.js");
 const tr = uiText;
@@ -29239,72 +30053,72 @@ const summaries = `Kontrapunkt · Wie sich eigenständige Linien zueinander bewe
 Strenger Satz · Kurze Vokallinien und Grenzen der Modulation
 Cantus firmus · Ein vorgegebener Ton pro ganzem Takt
 Tonarten · Dur, melodisch Moll und die fünf Kirchentonarten
-Stimmen verbinden · Akkordtöne bei Einsatz und Harmoniewechsel
-Akkordtöne · Im C-Dur-Dreiklang gehören C, E und G zum Akkord
+Stimmen verbinden · Welche Töne passen beim Akkordwechsel?
+Akkordtöne · Woran erkenne ich einen harmoniefremden Ton?
 Intervalle · Die Funktion einer Quarte hängt vom Bass ab
-Akkorde · Dreiklänge, Umkehrungen und der besondere Fall V7
+Akkorde · Welche Dreiklänge und Umkehrungen darf ich verwenden?
 Harmoniefremde Töne · Einordnung nach Bewegung und Auflösung
 Stimmenzahl · Umfang der Satzaufgabe
-Stimmumfang · Grenztöne und gleichzeitig hohe und tiefe Register
+Stimmumfang · Wann überdeckt eine Stimme die andere?
 Spezies · Verhältnis der Notenwerte zum Cantus
 Gemischter Satz · Verschiedene Spezies in einer Aufgabe
 Stimmfolge · Lage des Cantus und Transposition
 Satzaufgaben · Selbstständige Linien und Imitation
 Taktart · Ein Cantuston füllt jeweils einen ganzen Takt
-Notenwerte · In 4/4 etwa zwei Halbe in Spezies 2
-Einsatz · Anfangspause und gleichzeitiger Beginn mehrerer Stimmen
-Schluss · Der letzte Ton soll den Takt ausfüllen
-Mischung · Welche Spezies zusammenpassen
-Floride Rhythmen · Zulässige Notenfolgen je Takt
-Florider Einsatz · Mögliche Pausen und Bindungen im ersten Takt
-Rhythmuswechsel · Gleichförmige Taktfolgen vermeiden
-Schrittbewegung · Länge und Richtung zusammenhängender Schritte
-Sprünge · Häufigkeit, Vorbereitung und Ausgleich
-Taktstrich · Wie ein Sprung über die Taktgrenze vorbereitet wird
-Melodische Intervalle · Größe und Qualität zweier aufeinanderfolgender Töne
-Intervallrahmen · Tritonus über mehrere Töne und große Sprünge
+Notenwerte · Wie hängen Spezies und Taktart zusammen?
+Einsatz · Wann beginnt jede Stimme zu singen?
+Schlusstakt · Wie lange soll der letzte Ton klingen?
+Gemischte Spezies · Welche Rhythmen kann ich kombinieren?
+Fünfte Spezies · Welche Rhythmen passen in einen Takt?
+Fünfte Spezies · Wie kann die Stimme im ersten Takt einsetzen?
+Rhythmuswechsel · Wann klingen zwei Takte zu ähnlich?
+Schrittbewegung · Wie lange darf eine Melodie in Schritten weitergehen?
+Sprünge · Wie bereite ich sie vor und gleiche sie aus?
+Taktstrich · Wann darf ich zum ersten Schlag springen?
+Melodische Intervalle · Welche Abstände sind zwischen zwei Tönen möglich?
+Intervallrahmen · Was höre ich über mehrere Melodietöne hinweg?
 Vorbereitung · Anschluss an Vorhalte und Verzierungen
-Auflösung · Wohin Leittöne und Dissonanzen führen
-Tonwiederholung · Unterschied zwischen neuem Einsatz und Bindung
-Melodieverlauf · Motiv, Tonhäufung, Stagnation und Hochpunkt
+Auflösung · Wann muss der Leitton zum Grundton gehen?
+Tonwiederholung · Wann darf ich denselben Ton erneut anschlagen?
+Melodiebogen · Wie vermeide ich Wiederholungen und Stillstand?
 Melodisch Moll · In a-Moll aufwärts Fis–Gis–A, abwärts A–G–F
-Harmoniefremde Stufen · Erhöhte VI und natürliche VII
-Akkorde in Moll · Führung der veränderlichen Stufen
-Querstand · Verschiedene Formen derselben Stufe in enger Folge
-Gegenbewegung · Eine Stimme steigt, die andere fällt
-Seitenbewegung · Eine Stimme hält ihren Ton, während die andere steigt oder fällt
-Gleichgerichtete Bewegung · Beide Stimmen steigen oder beide fallen
-Intervallketten · Terzen, Quarten und Sexten in Folge
+Melodisch Moll · Welche Stufen passen als Durchgang oder Wechselnote?
+Melodisch Moll · Wie führe ich die sechste und siebte Stufe als Akkordtöne?
+Querstand · Wie weit müssen zwei Formen derselben Tonstufe auseinanderliegen?
+Gegenbewegung · Was bewirkt es, wenn eine Stimme steigt und die andere fällt?
+Seitenbewegung · Wann kann eine Stimme ihren Ton halten?
+Gleichgerichtete Bewegung · Dürfen alle Stimmen gemeinsam steigen oder fallen?
+Intervallketten · Wie viele Terzen, Quarten oder Sexten dürfen aufeinanderfolgen?
 Zielintervalle · Terz, Quarte oder Sexte bei gleichgerichteter Bewegung
-Quint- und Oktavfolgen · C–G nach D–A ergibt zwei reine Quinten
-Nachschlagende Quinten und Oktaven · Abstand und Taktposition
-Verdeckte Quinten und Oktaven · Beide Außenstimmen steigen oder fallen zum Zielintervall
-Verdeckte Quinten und Oktaven · Beteiligung einer Innenstimme
-Dissonanzfolgen · Sekunden, Septimen oder Nonen nacheinander
-Gleichgerichtete Bewegung · Ziel ist eine Sekunde, Septime oder None
-Einsatzdissonanz · Abstand zu bereits klingenden Stimmen
+Quinten und Oktaven · Welche direkten Folgen muss ich vermeiden?
+Nachschlagende Quinten und Oktaven · Wann reicht der Abstand trotz Zwischentönen nicht aus?
+Verdeckte Quinten und Oktaven · Wie erreichen die Außenstimmen das Zielintervall?
+Verdeckte Quinten und Oktaven · Was ändert sich bei einer Innenstimme?
+Dissonanzfolgen · Wann dürfen Sekunden, Septimen oder Nonen aufeinanderfolgen?
+Annäherung an eine Dissonanz · Dürfen beide Stimmen in dieselbe Richtung gehen?
+Einsatzdissonanz · Welche Abstände zu den klingenden Stimmen sind möglich?
 Abstand · Entfernung der Stimmen voneinander
-Kreuzung und Überlappung · Stimmen vertauschen ihre Lage
-Stimmkreuzung · Vorbereitung und Fortsetzung
-Verdopplung · Leitton, Vorhalt und Tritonustöne
-Einklang · Taktposition und Art der Annäherung
-Quarte · Unterschied zwischen Oberstimmen und Bass
-Harmonischer Tritonus · Vorbereitung und Auflösung der beteiligten Töne
-Quartsextakkord · Die Quinte des Dreiklangs liegt im Bass
-Pflichtharmonien · Anfang, vorletzter Akkord und Schluss
-Vollständigkeit · Welche Akkordtöne beim Wechsel erklingen
-Harmonischer Rhythmus · Wiederholung und Wechsel innerhalb eines Takts
+Stimmenlage · Was unterscheidet eine Kreuzung von einer Überlappung?
+Stimmkreuzung · Wie können die Stimmen ihre Lage tauschen?
+Verdopplung · Welche Töne sollte nur eine Stimme singen?
+Einklang · Wann dürfen zwei Stimmen dieselbe Tonhöhe erreichen?
+Quarte · Warum spielt die Lage des Basses eine Rolle?
+Harmonischer Tritonus · Wann darf er erklingen und wie löst er sich auf?
+Quartsextakkord · Wann darf die Quinte im Bass liegen?
+Kadenz · Welche Akkorde geben Anfang und Schluss Halt?
+Vollständigkeit · Welche Töne brauche ich am Akkordbeginn?
+Harmonischer Rhythmus · Wie oft sollte der Akkord wechseln?
 Modulation · Vorübergehender Wechsel in eine verwandte Tonart
-Vorhalt abwärts · Ein gebundener Ton löst sich nach unten auf
+Vorhalt · Wie entsteht die Spannung und wohin führt sie?
 Vorhalt aufwärts · Bedingungen für den aufsteigenden Schritt
-Vorhaltsvorbereitung · Klang und Dauer vor der Bindung
-Vorhaltsauflösung · Zeitpunkt, Verzierung und Verdopplung
-Vorhalt und Zielton · Wann beide gleichzeitig erklingen dürfen
-Durchgang und Wechselnote · C–D–E oder C–D–C über C-Dur
-Zusammenklang · Harmoniefremde Töne in mehreren Stimmen
-Doppelwechselnote · C–H–D–C um den Akkordton C
-Cambiata · C–H–G–A über a-Moll
-Betonter Durchgang · Sofortige Auflösung im selben Takt
+Vorbereitung · Wie lange muss der Ton vor dem Vorhalt klingen?
+Auflösung · Wie gelangt der Vorhalt zum Zielton?
+Vorhalt und Zielton · Wann dürfen beide gleichzeitig erklingen?
+Durchgang und Wechselnote · Woran erkenne ich den Unterschied?
+Zusammenklang · Was geschieht, wenn mehrere Stimmen gleichzeitig fremde Töne singen?
+Doppelwechselnote · Wie umspiele ich einen Ton von beiden Seiten?
+Cambiata · Wo liegt der Terzsprung in dieser Figur?
+Betonter Durchgang · Wann ist eine Dissonanz auf dem ersten Schlag möglich?
 Mehrere Figuren · Die Harmonie entscheidet über die Deutung`.split('\n');
 
 function sections(sec) {
@@ -29329,32 +30143,19 @@ const catalog = chapters.flatMap(chapter=>chapter[2].map(number=>({
 }))).filter(entry=>entry.rules.length>0);
 // Explanations for the distinctions that are easy to miss in a single warning.
 const examples = {
-  25: ['C–G–F. Das F führt nach der Quinte sofort zurück. Der weitere schrittweise Ausgleich wird getrennt beurteilt.',
-    'C–G–F reverses immediately after the fifth. Longer-term stepwise recovery is assessed separately.'],
-  26: ['C | G im Bass. Ohne Vorgängerton fehlt die Vorbereitung. D–C | G hat die Gegenbewegung. Gleicher Akkordgrundton befreit vom Hinweis, außer bei I oder I⁶ nach I⁶₄. Zwischen I⁶₄ und V ist der Sprung erlaubt.',
-    'C | G in the bass has no preceding preparation. D–C | G reverses direction. The same chord root exempts the leap except I or I⁶ to I⁶₄. A leap between I⁶₄ and V is allowed.'],
-  32: ['C–E–D–E–C erreicht denselben Hochpunkt zweimal. Das zählt auch in der Oberstimme als grüner Hinweis. Ein Cantus ist davon ausgenommen.',
-    'C–E–D–E–C reaches the same peak twice. This is green even in the top voice. A cantus is exempt.'],
-  37: ['Geht der Bass von E nach F und der Sopran von G nach A, steigen beide Stimmen. Das Ziel ist eine Terz über F. Bei Gegenbewegung würde eine Stimme steigen und die andere fallen.',
-    'If the bass moves from E to F and the soprano from G to A, both rise to a third above F. In contrary motion one voice rises while the other falls.'],
-  38: ['Bleibt der Bass auf C, während die Oberstimme von E nach F geht, bewegt sich nur eine Stimme. Das nennt man Seitenbewegung.',
-    'When the bass holds C while the upper voice moves from E to F, only one voice moves. This is oblique motion.'],
-  42: ['C–G und danach D–A ergeben zwei reine Quinten. Beide Stimmen steigen um einen Ganzton und behalten dabei ihren Abstand.',
-    'C–G followed by D–A gives two perfect fifths. Both voices rise by a whole step and keep the same spacing.'],
-  43: ['Auch mit Zwischentönen können zwei Quinten oder Oktaven zu dicht aufeinanderfolgen. Entscheidend sind der zeitliche Abstand und die Zählzeiten der beiden Intervalle.',
-    'Two fifths or octaves can be too close even with intervening notes. Check how far apart the intervals fall and which beats they occupy.'],
-  44: ['Steigt der Bass von C nach D und der Sopran von E nach A, wird aus einer Terz eine reine Quinte. Diese Quinte heißt verdeckt, weil beide Stimmen sie aus derselben Richtung erreichen. Beim Akkordwechsel wiegt sie auf dem ersten Schlag besonders schwer.',
-    'When the bass rises from C to D and the soprano from E to A, a third opens into a perfect fifth. This is a hidden fifth because both voices approach it in the same direction. It is especially exposed on the downbeat at a chord change.'],
-  45: ['Ist eine Innenstimme beteiligt, darf eine Stimme die Quinte oder Oktave schrittweise erreichen. Springen beide, ist es günstig, wenn einer der Zieltöne schon zum vorigen Akkord gehört.',
-    'When an inner voice is involved, one voice may approach the fifth or octave by step. If both leap, it helps if one target note belongs to the preceding chord.'],
-  50: ['Bei einer Kreuzung klingt der Alt über dem Sopran. Bei einer Überlappung kann der Alt unter dem Sopran bleiben und dennoch dessen vorigen Ton erreichen oder überschreiten.',
-    'In a crossing the alto sounds above the soprano. In an overlap the alto can stay below the soprano while reaching or passing the soprano’s previous pitch.'],
-  53: ['Beim Einklang treffen sich zwei Stimmen auf genau derselben Tonhöhe. Für die Beurteilung zählt auch, ob beide Stimmen dorthin gehen oder eine ihren Ton hält.',
-    'Two voices in unison sound the very same pitch. The approach matters too. Both voices may move, or one may hold its note.'],
-  57: ['In C-Dur ist ein erstes E über der Tonika bei synkopiertem Einsatz möglich. Ohne Synkope ist es eine Ausnahme. Eine vorzeitige V–I-Kadenz wird unabhängig davon bewertet.',
-    'In C major, an opening E over the tonic is allowed with syncopation. Without it this is an exception. Premature V–I cadences are assessed separately.'],
-  67: ['Eine Halbe D ab Schlag 3 kann auf Schlag 4 mit einem neuen C eine Sekunde bilden. Entscheidend sind beide Stimmen, ihre Bewegung und die Art der Töne. Zwei gleichzeitig harmoniefremde Töne sind für sich kein pauschales Verbot.',
-    'A half-note D from beat 3 can form a second with a new C on beat 4. Both voices, their motion and note types matter. Concurrent non-chord notes alone do not imply a violation.'],
+  25: 'C–G–F reverses immediately after the fifth. Longer-term stepwise recovery is assessed separately.',
+  26: 'C | G in the bass has no preceding preparation. D–C | G reverses direction. The same chord root exempts the leap except I or I⁶ to I⁶₄. A leap between I⁶₄ and V is allowed.',
+  32: 'C–E–D–E–C reaches the same peak twice. This is green even in the top voice. A cantus is exempt.',
+  37: 'If the bass moves from E to F and the soprano from G to A, both rise to a third above F. In contrary motion one voice rises while the other falls.',
+  38: 'When the bass holds C while the upper voice moves from E to F, only one voice moves. This is oblique motion.',
+  42: 'C–G followed by D–A gives two perfect fifths. Both voices rise by a whole step and keep the same spacing.',
+  43: 'Two fifths or octaves can be too close even with intervening notes. Check how far apart the intervals fall and which beats they occupy.',
+  44: 'When the bass rises from C to D and the soprano from E to A, a third opens into a perfect fifth. This is a hidden fifth because both voices approach it in the same direction. It is especially exposed on the downbeat at a chord change.',
+  45: 'When an inner voice is involved, one voice may approach the fifth or octave by step. If both leap, it helps if one target note belongs to the preceding chord.',
+  50: 'In a crossing the alto sounds above the soprano. In an overlap the alto can stay below the soprano while reaching or passing the soprano’s previous pitch.',
+  53: 'Two voices in unison sound the very same pitch. The approach matters too. Both voices may move, or one may hold its note.',
+  57: 'In C major, an opening E over the tonic is allowed with syncopation. Without it this is an exception. Premature V–I cadences are assessed separately.',
+  67: 'A half-note D from beat 3 can form a second with a new C on beat 4. Both voices, their motion and note types matter. Concurrent non-chord notes alone do not imply a violation.',
 };
 function initRuleMenu(onChange, saveFile, getReference = () => null) {
   const dialog=document.getElementById('ruleDialog');
@@ -29423,21 +30224,12 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
     controls.append(reset,action(tr('Sichern','Save file'),()=>saveFile(JSON.stringify({version:1,rules:custom},null,2),'counterpoint-rules.json','application/json')),
       action(tr('Laden','Load file'),()=>input.click()),input);
     top.append(title,action(tr('Schließen','Close'),()=>dialog.close()));
-    const info=element('footer',tr('Als fachliche Grundlage dienen unter anderem die Artinfuser Counterpoint Rules.',
-      'References include Artinfuser Counterpoint Rules.'),'muted');
-    dialog.replaceChildren(top,controls,filters,message,list,info);
-    function control(rule) {
+    dialog.replaceChildren(top,controls,filters,message,list);
+    function control(rule, sectionNumber) {
       const row=element('div',null,'score-fields weight-control');
       row.dataset.rule=rule.id;
-      const germanTitle = {
-        G37_SIMILAR:'Beide Außenstimmen steigen oder fallen gemeinsam zum ersten Schlag',
-        Y44_UPBEAT_OUT:'Verdeckte Quinte oder Oktave auf leichter Zählzeit oder durch Sprünge mit Beteiligung einer Innenstimme',
-        Y46_DISS_MOTION:'Sekunden, Septimen oder Nonen in Folge oder als Ziel gleichgerichteter Bewegung',
-        R64_SUS_RES:'Beide Stimmen erreichen bei der Vorhaltsauflösung gleichgerichtet eine Oktave oder einen Einklang',
-      }[rule.code] ?? rule.title;
-      const name=lang==='de'?germanTitle.replace(/Gerade Bewegung/g,'Gleichgerichtete Bewegung')
-        .replace(/gerade Bewegung/g,'gleichgerichtete Bewegung').replace(/gerader Bewegung/g,'gleichgerichteter Bewegung')
-        .replace(/schiefe Annäherung/g,'Annäherung durch Seitenbewegung').replace(/auf Takt-Eins/g,'auf dem ersten Schlag'):rule.en || translateRuleTitle(rule.code,rule.title,lang);
+      const help = lang === 'de' ? RULE_HELP_DE[rule.id] : null;
+      const name = lang === 'de' ? help?.title ?? rule.title : rule.en || translateRuleTitle(rule.code,rule.title,lang);
       const cleanName=name.replace(/\s*\(§[^)]*\)/g,'');
       const toggleLabel=element('label',null,'rule-enable-toggle');
       const toggle=element('input');
@@ -29498,6 +30290,12 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
       number.onchange=()=>{if(number.value && number.validity.valid) set(level.value, +number.value); else sync();};
       row.append(action('↺',()=>{level.value=rule.severity;set(rule.severity,rule.cost);}));
       row.lastChild.title=tr('Regel zurücksetzen','Reset rule');
+      if (help) {
+        const explanation = element('p', help.text, 'rule-explanation');
+        explanation.id = 'rule-help-' + rule.id + '-' + sectionNumber;
+        toggle.setAttribute('aria-describedby', explanation.id);
+        row.append(explanation);
+      }
       row.sync=sync;
       sync();
       return row;
@@ -29517,12 +30315,17 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
       const query=search.value.toLowerCase().trim();
       for (const section of catalog) {
         const {number,title,de,rules}=section;
-        const text=[...section.chapter.slice(0,2),title,de,...(examples[number]??[]),...rules.flatMap(r=>[r.title,r.en??''])].join(' ').toLowerCase();
-        if (!text.includes(query)) continue;
+        const intro = lang === 'de' ? TOPICS_DE[number] : examples[number];
+        const text=[...section.chapter.slice(0,2),title,de,intro,...rules.flatMap(r=>[r.title,r.en??''])].join(' ').toLowerCase();
+        const matches = text.includes(query) ? rules : rules.filter(r => {
+          const help = RULE_HELP_DE[r.id];
+          return lang === 'de' && help && (help.title+' '+help.text).toLowerCase().includes(query);
+        });
+        if (!matches.length) continue;
         if (species.value && !speciesTopics[species.value].includes(number) && !new RegExp('(?:species |sp|spezies )'+species.value+'\\b').test(text)) continue;
         const n=Number(voices.value);
         if (n && !voiceTopics[n].includes(number) && !new RegExp('(?:'+n+'|'+['','','two','three','four','five'][n]+')[- ](?:voices?|parts?|stimm)').test(text)) continue;
-        const relevant = showHits.checked ? rules.filter(r=>counts.has(r.id)) : rules;
+        const relevant = showHits.checked ? matches.filter(r=>counts.has(r.id)) : matches;
         const shown=relevant.filter(r=>!color.value || (color.value==='changed' ? custom[r.id] : (current()[r.id]||r).severity===color.value));
         if ((color.value || showHits.checked) && !shown.length) continue;
         if (chapter!==section.chapter) {
@@ -29535,8 +30338,8 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
         summaryEl.append(offBadge);
         sectionBadges.push({ badge: offBadge, rules });
         item.append(summaryEl);
-        if (examples[number]) item.append(element('p',examples[number][lang==='de'?0:1],'muted'));
-        for (const r of shown) item.append(control(r));
+        if (intro) item.append(element('p',intro,'rule-intro'));
+        for (const r of shown) item.append(control(r,number));
         item.open=showHits.checked || !!query || !!color.value || !!target && shown.some(r=>r.id===target.id);
         list.append(item);
       }
@@ -30867,6 +31670,8 @@ function initApp() {
     document.getElementById('melodyRedo').setAttribute('title', t('redoLabel'));
     document.getElementById('melodyRemove').setAttribute('aria-label', t('deleteLabel'));
     document.getElementById('melodyRemove').setAttribute('title', t('deleteLabel'));
+    document.getElementById('melodyRemoveBar').setAttribute('aria-label', t('deleteBarLabel'));
+    document.getElementById('melodyRemoveBar').setAttribute('title', t('deleteBarLabel'));
 
     melodyPlay.textContent = t(melodyPlayingState ? 'melodyStop' : 'melodyPlay');
     document.getElementById('melodyImport').textContent = t('melodyImport');
@@ -31038,6 +31843,10 @@ function initApp() {
   applyI18n();
   applyPreset(PRESET_MELODIES[0].id);
   const scoreContainer = document.getElementById('scoreContainer');
+  // Toolbars wrap and the editor opens above the independently scrolling music.
+  new ResizeObserver(([entry]) => {
+    scoreContainer.style.setProperty('--tools-height', Math.ceil(entry.contentRect.height) + 'px');
+  }).observe(document.getElementById('scoreTools'));
   new ResizeObserver(() => {
     if (!lastResult || !scoreContainer.clientWidth || scoreWidth === scoreContainer.clientWidth) return;
     updateScore();

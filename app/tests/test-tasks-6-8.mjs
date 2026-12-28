@@ -18,13 +18,16 @@ import {
   clearDraftRange,
   draftFromPitches,
   EDITOR_BAR,
+  extractDraftBars,
+  insertDraftBar,
+  planBarPaste,
   extractDraftRange,
   pasteDraftRange,
   removeDraftBars,
   shiftDraftRangeDiatonic,
   transposeDraftRange,
 } from '../src/ui/melodyDraft.js';
-import { selectStepRangeFromMarquee } from '../src/ui/staffInteraction.js';
+import { extendByBeat, keyboardBarRange, selectsWholeBars, selectStepRangeFromMarquee } from '../src/ui/staffInteraction.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '..');
@@ -107,6 +110,17 @@ assert.equal(pasted.notes[4].pitch, 62);
 assert.equal(pasted.notes[4].startStep, 4 * EDITOR_BAR);
 
 const cleared = clearDraftRange(d, EDITOR_BAR, 3 * EDITOR_BAR); // bars 2 & 3 -> rests
+const twoBars = extractDraftBars(d, EDITOR_BAR, 3 * EDITOR_BAR);
+assert.equal(twoBars.barCount, 2);
+const plan = planBarPaste([d], EDITOR_BAR + 1, twoBars);
+const inserted = pasteDraftRange(insertDraftBar(d, plan.at, plan.insert), plan.target, twoBars);
+assert.equal(inserted.measures, 6);
+assert.deepEqual(inserted.notes.map(n => n.pitch), [60, 62, 64, 62, 64, 65]);
+assert.equal(planBarPaste([cleared], EDITOR_BAR, twoBars).insert, 0);
+assert.equal(planBarPaste([cleared], EDITOR_BAR, twoBars, true).insert, 2);
+assert.equal(planBarPaste([cleared, d], EDITOR_BAR, twoBars).insert, 2);
+assert.equal(planBarPaste([cleared], 2 * EDITOR_BAR, twoBars).insert, 1);
+assert.equal(planBarPaste([d], 4 * EDITOR_BAR, twoBars).insert, 2);
 assert.equal(cleared.measures, 4);
 assert.deepEqual(cleared.notes.map(n => n.pitch), [60, 65]);
 
@@ -125,6 +139,15 @@ assert.equal(diatonicUp.notes[2].spelling.step, 'B');
 assert.equal(diatonicUp.notes[2].spelling.alter, -1);
 
 // 3. staffInteraction marquee geometry
+assert.equal(selectsWholeBars(d, null, null, []), false);
+assert.equal(selectsWholeBars(d, 0, EDITOR_BAR, []), true);
+assert.equal(selectsWholeBars(d, EDITOR_BAR, 3 * EDITOR_BAR, []), true);
+assert.equal(selectsWholeBars(d, 0, EDITOR_BAR, [d.notes[0]]), false);
+assert.equal(selectsWholeBars(d, 1, EDITOR_BAR, []), false);
+assert.equal(selectsWholeBars(d, 0, EDITOR_BAR - 1, []), false);
+const shortened = { ...d, pickupSteps: 2, finalSteps: 3 };
+assert.equal(selectsWholeBars(shortened, EDITOR_BAR - 2, EDITOR_BAR, []), true);
+assert.equal(selectsWholeBars(shortened, 3 * EDITOR_BAR, 3 * EDITOR_BAR + 3, []), true);
 const mockCells = [
   {
     measure: 0, left: 60, right: 180, rowTop: 0, rowHeight: 110,
@@ -142,11 +165,34 @@ assert.deepEqual(multiBar, { startStep: 0, endStep: 16, isWholeBars: true });
 const singleNoteMarquee = selectStepRangeFromMarquee(mockCells, { x1: 72, y1: 10, x2: 85, y2: 80 }, 8, 2);
 assert.deepEqual(singleNoteMarquee, { startStep: 0, endStep: 4, isWholeBars: false });
 
+const wrapped = [0,1,2].flatMap(row => mockCells.map(cell => ({
+  ...cell, measure: row * 2 + cell.measure, rowTop: row * 110,
+})));
+assert.deepEqual(selectStepRangeFromMarquee(wrapped, {x1:260,y1:40,x2:80,y2:250}, 8, 4),
+  {startStep:8, endStep:32, isWholeBars:true});
+for (const rect of [
+  { x1: 260, y1: 40, x2: 80, y2: 250 },
+  { x1: 80, y1: 250, x2: 260, y2: 40 },
+]) {
+  assert.deepEqual(selectStepRangeFromMarquee(wrapped, rect, 8, 6),
+    {startStep:8, endStep:40, isWholeBars:true});
+}
+const extend = (key, from, to) => keyboardBarRange({ctrlKey:true,shiftKey:true,key}, d, 8, 8, from, to);
+assert.deepEqual(extend('ArrowRight',8,16), {from:8,to:24,anchor:8,step:16});
+assert.deepEqual(extend('ArrowLeft',8,24), {from:8,to:16,anchor:8,step:8});
+assert.deepEqual(extend('ArrowLeft',8,16), {from:0,to:16,anchor:8,step:0});
+assert.deepEqual(extend('End',0,16), {from:8,to:32,anchor:8,step:24});
+assert.deepEqual(extend('Home',8,32), {from:0,to:16,anchor:8,step:0});
+assert.equal(keyboardBarRange({key:'ArrowRight',shiftKey:true},d,0,null,null,null), null);
+assert.equal(extendByBeat(d,8,8,14,-1),12);
+assert.equal(extendByBeat(d,8,2,8,1),4);
+
 // 4. HTML & editor static checklist audit (Tasks 6, 7, 8)
 const html = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
 assert.match(html, /<html lang="en">/);
 assert.match(html, /id="langToggleBtn"/);
 assert.match(html, /id="melodyModeToggle"/);
+assert.match(html, /class="editor-tool" id="melodyRemoveBar"/);
 assert.match(html, /<textarea[^>]+id="melodyTextInput"/);
 for (const file of ['main.js','melodyEditor.js','resultEditor.js']) {
   const source = fs.readFileSync(path.join(appRoot,'src/ui',file),'utf8');
@@ -163,7 +209,6 @@ for (const forbidden of [
   'id="melodyHelp"',
   'keyboard-help',
   'id="melodyInsertBar"',
-  'id="melodyRemoveBar"',
   'for="ensemblePresetSelect"',
   'id="resultJump"',
 ]) {

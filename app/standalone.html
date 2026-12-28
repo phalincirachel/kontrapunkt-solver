@@ -423,6 +423,11 @@
       scrollbar-color: var(--muted) var(--subtle);
       scroll-padding-block: 10px;
     }
+    #resultSection:not([data-blank])[data-paper-sized] #scoreContainer {
+      height: var(--paper-height);
+      max-height: none;
+    }
+    #splitScoreRules { height: 20px; }
     @media (min-width: 926px) {
       #resultSection[data-sized="true"] #scoreContainer { --score-height: min(100dvh, var(--pane-h)); }
     }
@@ -503,9 +508,9 @@
     #searchPreview { overflow-anchor: none; margin-block: 10px; }
     /* While the solver searches, its intermediate states take the place of the score. */
     #resultSection[data-search] :is(.toolbar, .score-editor-drawer, #scoreAssignments, #scoreLocks, #textureReview, #scoreComparison,
-      #selectionLock, #scoreContainer, .rule-heading, .rule-pills, .rule-list, #referenceBtn) { display: none; }
+      #selectionLock, #scoreContainer, #splitScoreRules, .rule-heading, .rule-pills, .rule-list, #referenceBtn) { display: none; }
     #resultSection[data-search="solve"] #scoreRepair { display: none; }
-    #resultSection[data-blank] :is(#scoreAssignments, .rule-heading, .rule-pills, .rule-list) { display: none; }
+    #resultSection[data-blank] :is(#scoreAssignments, #splitScoreRules, .rule-heading, .rule-pills, .rule-list) { display: none; }
     #cameraBtn { position: fixed; right: 16px; bottom: 16px; z-index: 90; border-radius: 999px; padding-inline: 16px; box-shadow: 0 4px 16px #172a2440; }
     #cameraBtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: white; }
     #searchPreviewScore { max-height: 76vh; scrollbar-gutter: stable; }
@@ -576,7 +581,7 @@
     .score-search-focus { fill: #e8eef5; stroke: none; }
     .score-search-focus.discarded { fill: var(--red-bg); }
     .score-search-focus.accepted { fill: var(--green-bg); }
-    .rule-heading { margin-top: 19px; margin-bottom: 10px; }
+    .rule-heading { margin-top: 0; margin-bottom: 10px; }
     .rule-pills { margin-bottom: 10px; }
     .severity-red { --severity-ink: var(--red); --severity-bg: var(--red-bg); }
     .severity-yellow { --severity-ink: var(--yellow); --severity-bg: var(--yellow-bg); }
@@ -633,7 +638,8 @@
       .pane-scroll { overflow: visible !important; margin-right: 0 !important; padding-right: 0 !important; }
       .settings, .settings[data-collapsed="true"] { padding: 14px 15px; container-type: normal; }
       .settings[data-collapsed="true"] > .pane-scroll { display: block; }
-      .pane-splitter, .pane-edge-bottom, .ensemble-rail-tab { display: none !important; }
+      .pane-splitter:not(#splitScoreRules), .pane-edge-bottom, .ensemble-rail-tab { display: none !important; }
+      #splitScoreRules { height: 28px; }
       .voice-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: 24px; }
       #resultSection { margin-top: 0; }
     }
@@ -1105,6 +1111,9 @@
         <div class="notation-paper" id="searchPreviewScore" tabindex="0" role="group" aria-labelledby="searchPreviewTitle" hidden></div>
       </div>
       <div class="notation-paper" id="scoreContainer" tabindex="0" role="group" aria-labelledby="resultTitle" aria-keyshortcuts="Space"></div>
+      <div class="pane-splitter pane-splitter-h" id="splitScoreRules" role="separator" aria-controls="scoreContainer" aria-orientation="horizontal" tabindex="0" aria-label="Resize music above rule check">
+        <span class="splitter-grip" aria-hidden="true"></span>
+      </div>
       <h3 class="rule-heading" id="ruleHeading">Rule check</h3>
       <div class="rule-pills" id="rulePillsGroup" role="group" aria-label="Filter rule diagnostics">
         <button type="button" class="rule-pill rule-pill-btn severity-red" id="badgeRed" data-sev="red" aria-pressed="true"></button>
@@ -23765,6 +23774,7 @@ const DICT = Object.freeze({
     paneResizeCantusH: 'Resize Cantus and Score height',
     paneResizeEnsembleH: 'Resize Ensemble height',
     paneResizeScoreH: 'Resize Score height',
+    paneResizePaperH: 'Resize music above rule check',
     paneCollapseEnsemble: 'Collapse Ensemble panel',
     paneExpandEnsemble: 'Expand Ensemble panel',
     tempoAria: 'Tempo',
@@ -23914,6 +23924,7 @@ const DICT = Object.freeze({
     paneResizeCantusH: 'Höhe von Cantus und Partitur anpassen',
     paneResizeEnsembleH: 'Höhe der Besetzung anpassen',
     paneResizeScoreH: 'Höhe der Partitur anpassen',
+    paneResizePaperH: 'Höhe der Notenfläche über der Regelprüfung anpassen',
     paneCollapseEnsemble: 'Besetzung einklappen',
     paneExpandEnsemble: 'Besetzung ausklappen',
     tempoAria: 'Tempo',
@@ -29084,6 +29095,7 @@ const MIN_ENSEMBLE_H = 176;
 const MAX_ENSEMBLE_H = 980;
 const MIN_SCORE_H = 240;
 const MAX_SCORE_H = 1800;
+const MIN_PAPER_H = 132;
 
 function readSaved() {
   try {
@@ -29104,6 +29116,7 @@ function writeSaved(state) {
     if (typeof state.cantusH === 'number') clean.cantusH = Math.round(state.cantusH);
     if (typeof state.ensembleH === 'number') clean.ensembleH = Math.round(state.ensembleH);
     if (typeof state.scoreH === 'number') clean.scoreH = Math.round(state.scoreH);
+    if (typeof state.paperH === 'number') clean.paperH = Math.round(state.paperH);
     if (Object.keys(clean).length) localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
     else localStorage.removeItem(STORAGE_KEY);
   } catch { /* ignore storage restrictions */ }
@@ -29117,6 +29130,8 @@ function initPaneLayout({ onResize } = {}) {
   const splitH = document.getElementById('splitCantusScore');
   const resizeEnsBottom = document.getElementById('resizeEnsembleBottom');
   const resizeScoreBottom = document.getElementById('resizeScoreBottom');
+  const paper = document.getElementById('scoreContainer');
+  const splitScoreRules = document.getElementById('splitScoreRules');
   const collapseBtn = document.getElementById('ensembleCollapseBtn');
   const railTab = document.getElementById('ensembleRailTab');
   if (!workspace || !cantusPane || !ensemblePane || !scorePane) {
@@ -29131,6 +29146,7 @@ function initPaneLayout({ onResize } = {}) {
     cantusH: typeof saved.cantusH === 'number' ? saved.cantusH : null,
     ensembleH: typeof saved.ensembleH === 'number' ? saved.ensembleH : null,
     scoreH: typeof saved.scoreH === 'number' ? saved.scoreH : null,
+    paperH: typeof saved.paperH === 'number' ? saved.paperH : null,
   };
 
   function maxEnsembleWidth() {
@@ -29190,6 +29206,13 @@ function initPaneLayout({ onResize } = {}) {
       delete scorePane.dataset.sized;
     }
 
+    scorePane.toggleAttribute('data-paper-sized', state.paperH != null);
+    if (state.paperH == null) {
+      scorePane.style.removeProperty('--paper-height');
+    } else {
+      state.paperH = Math.round(Math.max(MIN_PAPER_H, Math.min(MAX_SCORE_H, state.paperH)));
+      scorePane.style.setProperty('--paper-height', state.paperH + 'px');
+    }
     writeSaved(state);
     if (onResize) onResize();
   }
@@ -29330,32 +29353,37 @@ function initPaneLayout({ onResize } = {}) {
     }
   });
 
-  // 4. Bottom edge of Score pane
-  startDrag(
-    resizeScoreBottom,
-    'row',
-    (e) => ({ startY: e.clientY, startH: scorePane.getBoundingClientRect().height }),
-    (e, ctx) => {
-      state.scoreH = Math.max(MIN_SCORE_H, Math.min(MAX_SCORE_H, ctx.startH + (e.clientY - ctx.startY)));
-    },
-  );
-  resizeScoreBottom?.addEventListener('dblclick', () => {
-    state.scoreH = null;
-    apply();
-  });
-  resizeScoreBottom?.addEventListener('keydown', (e) => {
-    const step = e.shiftKey ? 56 : 24;
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      const base = state.scoreH ?? scorePane.getBoundingClientRect().height;
-      state.scoreH = Math.max(MIN_SCORE_H, Math.min(MAX_SCORE_H, base + (e.key === 'ArrowDown' ? step : -step)));
+  // The music and the whole score pane have independent lower edges.
+  function bindScoreHeight(handle, target, key) {
+    if (!handle || !target) return;
+    const height = () => target.getBoundingClientRect().height;
+    startDrag(handle, 'row',
+      e => ({ startY: e.clientY, startH: height() }),
+      (e, ctx) => { state[key] = ctx.startH + e.clientY - ctx.startY; });
+    handle.addEventListener('dblclick', () => {
+      state[key] = null;
       apply();
-    } else if (e.key === 'Enter' || e.key === '0') {
+    });
+    handle.addEventListener('keydown', e => {
+      const step = e.shiftKey ? 56 : 24;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        state[key] = height() + (e.key === 'ArrowDown' ? step : -step);
+      } else if (e.key === 'Enter' || e.key === '0') {
+        state[key] = null;
+      } else return;
       e.preventDefault();
-      state.scoreH = null;
       apply();
-    }
-  });
+    });
+  }
+  bindScoreHeight(resizeScoreBottom, scorePane, 'scoreH');
+  bindScoreHeight(splitScoreRules, paper, 'paperH');
+  if (splitScoreRules && paper) {
+    splitScoreRules.setAttribute('aria-valuemin', MIN_PAPER_H);
+    splitScoreRules.setAttribute('aria-valuemax', MAX_SCORE_H);
+    new ResizeObserver(() => {
+      splitScoreRules.setAttribute('aria-valuenow', paper.offsetHeight);
+    }).observe(paper);
+  }
 
   // A taller panel must scroll with the page so its last controls stay reachable.
   function updateEnsembleStickiness() {
@@ -29396,6 +29424,10 @@ function initPaneLayout({ onResize } = {}) {
       if (resizeScoreBottom) {
         resizeScoreBottom.setAttribute('aria-label', tFn('paneResizeScoreH'));
         resizeScoreBottom.setAttribute('title', hint);
+      }
+      if (splitScoreRules) {
+        splitScoreRules.setAttribute('aria-label', tFn('paneResizePaperH'));
+        splitScoreRules.setAttribute('title', hint);
       }
       if (collapseBtn) {
         const lbl = tFn(state.ensembleCollapsed ? 'paneExpandEnsemble' : 'paneCollapseEnsemble');

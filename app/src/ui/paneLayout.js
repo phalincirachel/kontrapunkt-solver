@@ -15,6 +15,7 @@ const MIN_ENSEMBLE_H = 176;
 const MAX_ENSEMBLE_H = 980;
 const MIN_SCORE_H = 240;
 const MAX_SCORE_H = 1800;
+const MIN_PAPER_H = 132;
 
 function readSaved() {
   try {
@@ -35,6 +36,7 @@ function writeSaved(state) {
     if (typeof state.cantusH === 'number') clean.cantusH = Math.round(state.cantusH);
     if (typeof state.ensembleH === 'number') clean.ensembleH = Math.round(state.ensembleH);
     if (typeof state.scoreH === 'number') clean.scoreH = Math.round(state.scoreH);
+    if (typeof state.paperH === 'number') clean.paperH = Math.round(state.paperH);
     if (Object.keys(clean).length) localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
     else localStorage.removeItem(STORAGE_KEY);
   } catch { /* ignore storage restrictions */ }
@@ -49,6 +51,8 @@ export function initPaneLayout({ onResize } = {}) {
   const splitH = document.getElementById('splitCantusScore');
   const resizeEnsBottom = document.getElementById('resizeEnsembleBottom');
   const resizeScoreBottom = document.getElementById('resizeScoreBottom');
+  const paper = document.getElementById('scoreContainer');
+  const splitScoreRules = document.getElementById('splitScoreRules');
   const collapseBtn = document.getElementById('ensembleCollapseBtn');
   const railTab = document.getElementById('ensembleRailTab');
   if (!workspace || !cantusPane || !ensemblePane || !scorePane) {
@@ -63,6 +67,7 @@ export function initPaneLayout({ onResize } = {}) {
     cantusH: typeof saved.cantusH === 'number' ? saved.cantusH : null,
     ensembleH: typeof saved.ensembleH === 'number' ? saved.ensembleH : null,
     scoreH: typeof saved.scoreH === 'number' ? saved.scoreH : null,
+    paperH: typeof saved.paperH === 'number' ? saved.paperH : null,
   };
 
   function maxEnsembleWidth() {
@@ -122,6 +127,13 @@ export function initPaneLayout({ onResize } = {}) {
       delete scorePane.dataset.sized;
     }
 
+    scorePane.toggleAttribute('data-paper-sized', state.paperH != null);
+    if (state.paperH == null) {
+      scorePane.style.removeProperty('--paper-height');
+    } else {
+      state.paperH = Math.round(Math.max(MIN_PAPER_H, Math.min(MAX_SCORE_H, state.paperH)));
+      scorePane.style.setProperty('--paper-height', state.paperH + 'px');
+    }
     writeSaved(state);
     if (onResize) onResize();
   }
@@ -262,32 +274,37 @@ export function initPaneLayout({ onResize } = {}) {
     }
   });
 
-  // 4. Bottom edge of Score pane
-  startDrag(
-    resizeScoreBottom,
-    'row',
-    (e) => ({ startY: e.clientY, startH: scorePane.getBoundingClientRect().height }),
-    (e, ctx) => {
-      state.scoreH = Math.max(MIN_SCORE_H, Math.min(MAX_SCORE_H, ctx.startH + (e.clientY - ctx.startY)));
-    },
-  );
-  resizeScoreBottom?.addEventListener('dblclick', () => {
-    state.scoreH = null;
-    apply();
-  });
-  resizeScoreBottom?.addEventListener('keydown', (e) => {
-    const step = e.shiftKey ? 56 : 24;
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      const base = state.scoreH ?? scorePane.getBoundingClientRect().height;
-      state.scoreH = Math.max(MIN_SCORE_H, Math.min(MAX_SCORE_H, base + (e.key === 'ArrowDown' ? step : -step)));
+  // The music and the whole score pane have independent lower edges.
+  function bindScoreHeight(handle, target, key) {
+    if (!handle || !target) return;
+    const height = () => target.getBoundingClientRect().height;
+    startDrag(handle, 'row',
+      e => ({ startY: e.clientY, startH: height() }),
+      (e, ctx) => { state[key] = ctx.startH + e.clientY - ctx.startY; });
+    handle.addEventListener('dblclick', () => {
+      state[key] = null;
       apply();
-    } else if (e.key === 'Enter' || e.key === '0') {
+    });
+    handle.addEventListener('keydown', e => {
+      const step = e.shiftKey ? 56 : 24;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        state[key] = height() + (e.key === 'ArrowDown' ? step : -step);
+      } else if (e.key === 'Enter' || e.key === '0') {
+        state[key] = null;
+      } else return;
       e.preventDefault();
-      state.scoreH = null;
       apply();
-    }
-  });
+    });
+  }
+  bindScoreHeight(resizeScoreBottom, scorePane, 'scoreH');
+  bindScoreHeight(splitScoreRules, paper, 'paperH');
+  if (splitScoreRules && paper) {
+    splitScoreRules.setAttribute('aria-valuemin', MIN_PAPER_H);
+    splitScoreRules.setAttribute('aria-valuemax', MAX_SCORE_H);
+    new ResizeObserver(() => {
+      splitScoreRules.setAttribute('aria-valuenow', paper.offsetHeight);
+    }).observe(paper);
+  }
 
   // A taller panel must scroll with the page so its last controls stay reachable.
   function updateEnsembleStickiness() {
@@ -328,6 +345,10 @@ export function initPaneLayout({ onResize } = {}) {
       if (resizeScoreBottom) {
         resizeScoreBottom.setAttribute('aria-label', tFn('paneResizeScoreH'));
         resizeScoreBottom.setAttribute('title', hint);
+      }
+      if (splitScoreRules) {
+        splitScoreRules.setAttribute('aria-label', tFn('paneResizePaperH'));
+        splitScoreRules.setAttribute('title', hint);
       }
       if (collapseBtn) {
         const lbl = tFn(state.ensembleCollapsed ? 'paneExpandEnsemble' : 'paneCollapseEnsemble');

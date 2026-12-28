@@ -423,6 +423,11 @@
       scrollbar-color: var(--muted) var(--subtle);
       scroll-padding-block: 10px;
     }
+    #resultSection:not([data-blank])[data-paper-sized] #scoreContainer {
+      height: var(--paper-height);
+      max-height: none;
+    }
+    #splitScoreRules { height: 20px; }
     @media (min-width: 926px) {
       #resultSection[data-sized="true"] #scoreContainer { --score-height: min(100dvh, var(--pane-h)); }
     }
@@ -503,9 +508,9 @@
     #searchPreview { overflow-anchor: none; margin-block: 10px; }
     /* While the solver searches, its intermediate states take the place of the score. */
     #resultSection[data-search] :is(.toolbar, .score-editor-drawer, #scoreAssignments, #scoreLocks, #textureReview, #scoreComparison,
-      #selectionLock, #scoreContainer, .rule-heading, .rule-pills, .rule-list, #referenceBtn) { display: none; }
+      #selectionLock, #scoreContainer, #splitScoreRules, .rule-heading, .rule-pills, .rule-list, #referenceBtn) { display: none; }
     #resultSection[data-search="solve"] #scoreRepair { display: none; }
-    #resultSection[data-blank] :is(#scoreAssignments, .rule-heading, .rule-pills, .rule-list) { display: none; }
+    #resultSection[data-blank] :is(#scoreAssignments, #splitScoreRules, .rule-heading, .rule-pills, .rule-list) { display: none; }
     #cameraBtn { position: fixed; right: 16px; bottom: 16px; z-index: 90; border-radius: 999px; padding-inline: 16px; box-shadow: 0 4px 16px #172a2440; }
     #cameraBtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: white; }
     #searchPreviewScore { max-height: 76vh; scrollbar-gutter: stable; }
@@ -576,7 +581,7 @@
     .score-search-focus { fill: #e8eef5; stroke: none; }
     .score-search-focus.discarded { fill: var(--red-bg); }
     .score-search-focus.accepted { fill: var(--green-bg); }
-    .rule-heading { margin-top: 19px; margin-bottom: 10px; }
+    .rule-heading { margin-top: 0; margin-bottom: 10px; }
     .rule-pills { margin-bottom: 10px; }
     .severity-red { --severity-ink: var(--red); --severity-bg: var(--red-bg); }
     .severity-yellow { --severity-ink: var(--yellow); --severity-bg: var(--yellow-bg); }
@@ -633,7 +638,8 @@
       .pane-scroll { overflow: visible !important; margin-right: 0 !important; padding-right: 0 !important; }
       .settings, .settings[data-collapsed="true"] { padding: 14px 15px; container-type: normal; }
       .settings[data-collapsed="true"] > .pane-scroll { display: block; }
-      .pane-splitter, .pane-edge-bottom, .ensemble-rail-tab { display: none !important; }
+      .pane-splitter:not(#splitScoreRules), .pane-edge-bottom, .ensemble-rail-tab { display: none !important; }
+      #splitScoreRules { height: 28px; }
       .voice-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: 24px; }
       #resultSection { margin-top: 0; }
     }
@@ -1105,6 +1111,9 @@
         <div class="notation-paper" id="searchPreviewScore" tabindex="0" role="group" aria-labelledby="searchPreviewTitle" hidden></div>
       </div>
       <div class="notation-paper" id="scoreContainer" tabindex="0" role="group" aria-labelledby="resultTitle" aria-keyshortcuts="Space"></div>
+      <div class="pane-splitter pane-splitter-h" id="splitScoreRules" role="separator" aria-controls="scoreContainer" aria-orientation="horizontal" tabindex="0" aria-label="Resize music above rule check">
+        <span class="splitter-grip" aria-hidden="true"></span>
+      </div>
       <h3 class="rule-heading" id="ruleHeading">Rule check</h3>
       <div class="rule-pills" id="rulePillsGroup" role="group" aria-label="Filter rule diagnostics">
         <button type="button" class="rule-pill rule-pill-btn severity-red" id="badgeRed" data-sev="red" aria-pressed="true"></button>

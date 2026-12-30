@@ -1,9 +1,10 @@
 /**
  * Resizable 3-pane desktop layout controller (Cantus top-left, Score bottom-left, Ensemble right).
- * Preserves natural mobile stacking (<= 925px) while letting desktop users drag any pane edge.
+ * Keeps mobile (<= 925px) and touch-only devices in a fixed, non-resizable layout.
  */
 
 const STORAGE_KEY = 'counterpoint_pane_layout_v1';
+const MOBILE_LAYOUT_QUERY = '(max-width: 925px), (hover: none) and (pointer: coarse)';
 const DEFAULT_ENSEMBLE_W = 326;
 const MIN_ENSEMBLE_W = 204;
 const COLLAPSE_THRESHOLD_W = 152;
@@ -70,9 +71,13 @@ export function initPaneLayout({ onResize } = {}) {
     paperH: typeof saved.paperH === 'number' ? saved.paperH : null,
   };
 
+  function isMobileLayout() {
+    return window.matchMedia ? window.matchMedia(MOBILE_LAYOUT_QUERY).matches : window.innerWidth <= 925;
+  }
+
   function maxEnsembleWidth() {
-    // In the stacked layout the workspace width says nothing about the saved desktop split.
-    if (window.innerWidth <= 925) return 540;
+    // In mobile/touch layout the workspace width says nothing about the saved desktop split.
+    if (isMobileLayout()) return 540;
     const wsW = workspace.clientWidth || 1200;
     return Math.max(MIN_ENSEMBLE_W, Math.min(540, wsW - MIN_MAIN_W - (splitV?.offsetWidth ?? 0)));
   }
@@ -141,7 +146,7 @@ export function initPaneLayout({ onResize } = {}) {
   function startDrag(handle, mode, onStart, onMove) {
     if (!handle) return;
     handle.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || event.target.closest('button')) return;
+      if (isMobileLayout() || event.button !== 0 || event.target.closest('button')) return;
       event.preventDefault();
       try { handle.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
       handle.dataset.dragging = 'true';
@@ -308,14 +313,14 @@ export function initPaneLayout({ onResize } = {}) {
 
   // A taller panel must scroll with the page so its last controls stay reachable.
   function updateEnsembleStickiness() {
-    const fits = ensemblePane.offsetHeight + 24 <= window.innerHeight;
+    const fits = !isMobileLayout() && ensemblePane.offsetHeight + 24 <= window.innerHeight;
     ensemblePane.toggleAttribute('data-fits-viewport', fits);
   }
   new ResizeObserver(updateEnsembleStickiness).observe(ensemblePane, { box: 'border-box' });
 
   window.addEventListener('resize', () => {
     updateEnsembleStickiness();
-    if (window.innerWidth > 925 && !state.ensembleCollapsed) {
+    if (!isMobileLayout() && !state.ensembleCollapsed) {
       const clamped = clampEnsembleWidth(state.ensembleW);
       if (clamped !== state.ensembleW) {
         state.ensembleW = clamped;

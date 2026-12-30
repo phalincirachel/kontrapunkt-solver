@@ -4,8 +4,9 @@
  * and helper-worker mode for parallel Stage 2 / Fixed-Melody group evaluation.
  */
 import { recompose } from '../solver/recompose.js';
-import { solveCounterpoint, runElaborateSkeletonTask } from '../solver/solver.js';
+import { solveCounterpoint, runElaborateSkeletonTask, runFloridTask, runPolishTask, runSkeletonTask } from '../solver/solver.js';
 import { createFixedMeasureWorkerContext, runFixedMeasureGroupTask } from '../solver/fixedMelody.js';
+import { runRefineTask } from '../solver/refine.js';
 import { WorkerPool, attachHelperPort } from './solverPool.js';
 
 let cancelCurrent = false;
@@ -13,7 +14,11 @@ let workerPool = null;
 const fixedWorkerContexts = new Map();
 
 const HELPER_HANDLERS = {
+  searchSkeletons: (task) => runSkeletonTask(task),
   elaborateSkeleton: (task) => runElaborateSkeletonTask(task),
+  polishScore: (task) => runPolishTask(task),
+  refineScore: (task) => runRefineTask(task),
+  searchFlorid: (task, shouldCancel) => runFloridTask(task, shouldCancel),
   initFixedContext: (init) => {
     fixedWorkerContexts.set(init.ctxId, createFixedMeasureWorkerContext(init));
     return true;

@@ -10,20 +10,10 @@ import {
   PRESET_CANTUS_FIRMI,
   PRESET_MELODIES,
 } from '../io/parsers.js';
-import { importMidi, importAbc } from '../io/timedImport.js';
-import { importMusicXML } from '../io/musicxmlImport.js';
-import { initRuleMenu } from './ruleMenu.js';
 import { initPaneLayout } from './paneLayout.js';
-import { evaluateProfile } from '../validator/ruleProfile.js';
-import { checkedResult, sketchScore } from '../theory/checkedScore.js';
-import { recompose } from '../solver/recompose.js';
-import { assertLocks } from '../theory/locks.js';
-import { repairScore } from '../solver/repair.js';
-import { renderReview, renderAssignments, openChordDialog, uiText, comparisonWindow, scoreStep,
-  renderComparison, issueWindow, action } from './scoreControls.js';
+import { action, uiText } from './dom.js';
 import { CLEFS } from './notation.js';
 import { exportMidiBytes, exportMusicXML } from '../io/musicxml.js';
-import { solveCounterpoint } from '../solver/solver.js';
 import { CounterpointAudioPlayer } from './audioPlayer.js';
 import {
   EFFORT_LABELS,
@@ -44,9 +34,27 @@ import {
 } from './i18n.js';
 import { initMelodyEditor } from './melodyEditor.js';
 import { detectAutoPickup, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, melodyPlaybackPiece, parseMelodyDraft } from './melodyDraft.js';
-import { initResultEditor } from './resultEditor.js';
-import { issueText, issuePosition, closeIssuePopup } from './diagnostics.js';
-import { renderScore } from './scoreRenderer.js';
+
+// The score side (validator, rule menu, engraving, score editor) is larger than everything the two
+// input panels need. It is fetched once cantus and ensemble are on screen.
+let evaluateProfile, checkedResult, sketchScore, assertLocks, initRuleMenu, initResultEditor, renderScore,
+  renderReview, renderAssignments, openChordDialog, comparisonWindow, scoreStep, renderComparison, issueWindow,
+  issueText, issuePosition, closeIssuePopup;
+async function loadScoreSide() {
+  const [profile, checked, locks, rules, controls, resultEdit, diagnostics, renderer] = await Promise.all([
+    import('../validator/ruleProfile.js'), import('../theory/checkedScore.js'), import('../theory/locks.js'),
+    import('./ruleMenu.js'), import('./scoreControls.js'), import('./resultEditor.js'),
+    import('./diagnostics.js'), import('./scoreRenderer.js'),
+  ]);
+  ({ evaluateProfile } = profile);
+  ({ checkedResult, sketchScore } = checked);
+  ({ assertLocks } = locks);
+  ({ initRuleMenu } = rules);
+  ({ renderReview, renderAssignments, openChordDialog, comparisonWindow, scoreStep, renderComparison, issueWindow } = controls);
+  ({ initResultEditor } = resultEdit);
+  ({ issueText, issuePosition, closeIssuePopup } = diagnostics);
+  ({ renderScore } = renderer);
+}
 
 export const ENSEMBLE_PRESETS = [
   { id: '4v_s_cf_melange',  label: '4 Stimmen · Cantus im Sopran', roles: { 0: 'cantus', 4: 'off', 1: 'sp2', 2: 'sp3', 3: 'sp1' } },
@@ -65,10 +73,12 @@ export const ENSEMBLE_PRESETS = [
   { id: '5v_florid',        label: '5 Stimmen · Florid (SSATB)', roles: { 0: 'cantus', 4: 'sp2', 1: 'sp5', 2: 'sp3', 3: 'sp1' } },
 ];
 
+const OFFERED_MELODIES = PRESET_MELODIES.filter(preset => !preset.disabled);
 const VOICE_ROLE_KEYS = ['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'iso', 'off'];
 
 const player = new CounterpointAudioPlayer();
 let worker = null;
+let workerFailed = false;
 let currentRunId = 0;
 let isSolving = false;
 let cancelMainThread = false;
@@ -89,6 +99,7 @@ let lastPreviewFrame = null;
 let scoreWidth;
 // Rebuilds the untouched score below the input; assigned once the app is running.
 let refreshSketch = () => {};
+let scoreReady = Promise.resolve();
 let focusedIssue = null;
 let ruleMenu, showReference = false;
 let pendingPreview = null;
@@ -102,9 +113,14 @@ const visibleSeverities = new Set(['red', 'yellow', 'green', 'strict']);
 
 let poolWorkers = [];
 
+function canUseWorker() {
+  return !workerFailed && typeof Worker !== 'undefined' &&
+    (typeof window.__getSolverWorkerUrl === 'function' || location.protocol !== 'file:');
+}
+
 function spawnSolverWorker() {
-  if (window.__INLINE_SOLVER_WORKER_BLOB_URL__) {
-    return new Worker(window.__INLINE_SOLVER_WORKER_BLOB_URL__);
+  if (window.__getSolverWorkerUrl) {
+    return new Worker(window.__getSolverWorkerUrl());
   }
   if (location.protocol !== 'file:') {
     return new Worker(new URL('../worker/solver.worker.js', import.meta.url), { type: 'module' });
@@ -122,12 +138,13 @@ function terminateWorkers() {
 }
 
 function initWorker() {
+  if (worker || !canUseWorker()) return;
   try {
-    terminateWorkers();
     worker = spawnSolverWorker();
     if (worker) {
       worker.onmessage = handleWorkerMessage;
-      worker.onerror = () => {
+      worker.onerror = () => { // before any search; startSolve() has its own answer
+        workerFailed = true;
         terminateWorkers();
         updatePreviewControl();
       };
@@ -157,12 +174,18 @@ function initWorker() {
       }
     }
   } catch {
+    workerFailed = true;
     terminateWorkers();
   }
 }
 
+/** Starts the search workers while nobody needs them, so that no search has to wait for that. */
+function prepareWorkers() {
+  const whenIdle = window.requestIdleCallback ?? (run => setTimeout(run, 200));
+  whenIdle(initWorker, { timeout: 1500 });
+}
+
 export function initApp() {
-  initWorker();
   const refreshProfile = () => {
     focusedIssue = null;
     if (lastResult) refreshLocalizedResult(lastResult);
@@ -173,12 +196,15 @@ export function initApp() {
       if (pop && !pop.hidden) positionMixerPopover(pop);
     },
   });
-  ruleMenu = initRuleMenu(()=>{
-    if (isSolving) cancelSolve();
-    clearComparison();
-    showReference=false;
-    refreshProfile();
-  },triggerDownload,()=>lastResult?.reference);
+  const startRuleMenu = () => {
+    ruleMenu = initRuleMenu(()=>{
+      if (isSolving) cancelSolve();
+      clearComparison();
+      showReference=false;
+      refreshProfile();
+    },triggerDownload,()=>lastResult?.reference);
+    ruleMenu.localize();
+  };
   document.getElementById('referenceBtn').onclick = () => {
     if (Object.keys(ruleMenu.current()).length) { showReference=!showReference; refreshProfile(); }
     else ruleMenu.open();
@@ -218,7 +244,7 @@ export function initApp() {
 
   const floridPresets = document.createElement('optgroup');
   floridPresets.label = t('presetGroupMelodies');
-  for (const preset of PRESET_MELODIES) {
+  for (const preset of OFFERED_MELODIES) {
     floridPresets.append(new Option(PRESET_LABELS[preset.id]?.[getLang()] || preset.name, preset.id));
   }
   const cantusPresets = document.createElement('optgroup');
@@ -282,8 +308,7 @@ export function initApp() {
     const keyCtx = resolvePreviewKeyCtx(draft);
     const adaptedRanges = computeAdaptedVocalRanges(draft, lastCantusVoice);
     lastAdaptedRanges = adaptedRanges || VOCAL_RANGES;
-    editor.setKey(keyCtx);
-    editor.setVocalRanges(lastAdaptedRanges);
+    editor.setContext(keyCtx, lastAdaptedRanges);
     tonicTransposeBtn.disabled = tonicSelect.value === 'auto' || !draft.notes.length;
     melodyTransposeDown.disabled = !draft.notes.length;
     melodyTransposeUp.disabled = !draft.notes.length;
@@ -310,7 +335,7 @@ export function initApp() {
   });
 
   function applyPreset(id) {
-    const preset = PRESET_MELODIES.find(item => item.id === id) ?? PRESET_CANTUS_FIRMI.find(item => item.id === id);
+    const preset = OFFERED_MELODIES.find(item => item.id === id) ?? PRESET_CANTUS_FIRMI.find(item => item.id === id);
     if (!preset) return;
     textDirty = false;
     importedPolyphonyTracks = null;
@@ -608,7 +633,7 @@ export function initApp() {
     if (isSolving) cancelSolve();
     clearComparison();
     player.stop();
-    closeIssuePopup();
+    closeIssuePopup?.();
     resultEditor?.close();
     resultEditor?.clearHistory();
     lastResult = scoreView = focusedIssue = null;
@@ -624,6 +649,9 @@ export function initApp() {
       const isMusicXml = /\.(?:xml|musicxml|mxl)$/i.test(file.name);
       if (isMusicXml || isMidi || isAbc) {
         const buffer = isAbc ? await file.text() : await file.arrayBuffer();
+        const { importMidi, importAbc } = await import('../io/timedImport.js');
+        const { importMusicXML } = await import('../io/musicxmlImport.js');
+        await scoreReady;
         const loadFile = opts => isMidi ? importMidi(buffer,opts) : isAbc ? importAbc(buffer,opts) : importMusicXML(buffer,file.name,opts);
         if (melodyFile.files?.[0] !== file) return;
         let imported;
@@ -855,7 +883,7 @@ export function initApp() {
     }
   });
 
-  resultEditor = initResultEditor({
+  const startResultEditor = () => { resultEditor = initResultEditor({
     container: document.getElementById('scoreContainer'),
     drawer: document.getElementById('scoreEditorDrawer'),
     toolbar: document.getElementById('scoreEditorToolbar'),
@@ -881,7 +909,7 @@ export function initApp() {
       if (player.isPlaying) pauseAudioBtn.click();
       else playBtn.click();
     },
-  });
+  }); };
 
   const repairBtn=document.getElementById('lockedRepairBtn');
   const repairStatus=document.getElementById('repairStatus');
@@ -922,20 +950,27 @@ export function initApp() {
           if (stale()) rejectJob?.(new Error('Cancelled'));
           else repairStatus.textContent=uiText('Komponiere … ','Composing … ')+n+' %';
         };
-        if (worker) job=window.__INLINE_SOLVER_WORKER_BLOB_URL__
-          ? new Worker(window.__INLINE_SOLVER_WORKER_BLOB_URL__)
-          : new Worker(new URL('../worker/solver.worker.js',import.meta.url),{type:'module'});
-        const result=job ? await new Promise((resolve,reject)=>{
-          rejectJob=reject;
-          job.onerror=()=>reject(new Error('Worker error'));
-          job.onmessage=({data})=>{
-            if (data.type==='progress') progress(data.percent);
-            else if (data.type==='preview') { if (!stopped && !stale()) watch?.(data.frame); }
-            else if (data.type==='result') resolve(data.data);
-            else reject(new Error(data.error));
-          };
-          job.postMessage({type:'recompose',payload});
-        }) : await recompose({...payload,onProgress:progress,onPreview:watch,shouldCancel:()=>stopped || stale()});
+        if (canUseWorker()) {
+          try { job = spawnSolverWorker(); } catch { /* Use the main thread below. */ }
+        }
+        let result;
+        if (job) {
+          result = await new Promise((resolve,reject)=>{
+            rejectJob=reject;
+            job.onerror=()=>reject(new Error('Worker error'));
+            job.onmessage=({data})=>{
+              if (data.type==='progress') progress(data.percent);
+              else if (data.type==='preview') { if (!stopped && !stale()) watch?.(data.frame); }
+              else if (data.type==='result') resolve(data.data);
+              else reject(new Error(data.error));
+            };
+            job.postMessage({type:'recompose',payload});
+          });
+        } else {
+          const { recompose } = await import('../solver/recompose.js');
+          if (stopped || stale()) return;
+          result = await recompose({...payload,onProgress:progress,onPreview:watch,shouldCancel:()=>stopped || stale()});
+        }
         if (stopped || stale()) return;
         // Bring the score back before it is engraved again.
         clearSearchPreview();
@@ -956,6 +991,8 @@ export function initApp() {
         }
         return;
       }
+      const { repairScore } = await import('../solver/repair.js');
+      if (stopped || stale()) return;
       const r=await repairScore(cur.piece,{
         dissonance:true,reference:cur.reference,locks:cur.locks,profile,
         budget:({fast:500,standard:1500,thorough:3500,deep:6500})[effortSelect.value]??1500,
@@ -1012,6 +1049,10 @@ export function initApp() {
     if (isSolving) {
       cancelSolve();
       return;
+    }
+    if (!ruleMenu) {
+      await scoreReady;
+      if (isSolving || !ruleMenu) return;
     }
 
     let input;
@@ -1075,7 +1116,7 @@ export function initApp() {
   function applyI18n() {
     const lang = getLang();
     document.documentElement.lang = lang;
-    ruleMenu.localize();
+    ruleMenu?.localize();
     document.title = t('pageTitle');
     document.getElementById('appTitle').textContent = t('appHeading');
     document.getElementById('coffeeMessage').textContent = uiText(
@@ -1228,8 +1269,7 @@ export function initApp() {
 
   musicaFictaCheck?.addEventListener('change', () => syncEditorContext(editor.draft));
 
-  // The score below the input is there from the start. Until something is written
-  // in it, it mirrors the melody and ensemble above.
+  // Until something is written in the score, it mirrors the melody and ensemble.
   function buildSketch() {
     const draft = detectAutoPickup(editor.draft);
     const roles = {};
@@ -1268,7 +1308,7 @@ export function initApp() {
   }
 
   let sketchSignature = '';
-  refreshSketch = () => {
+  function refreshInputScore() {
     if (isSolving && solvingInput !== inputSignature()) { cancelSolve(); return; }
     if (isSolving || activeSearch || (lastResult && !lastResult.sketch)) return;
     let next;
@@ -1291,7 +1331,7 @@ export function initApp() {
     focusedIssue = null;
     resetTransport();
     refreshLocalizedResult(next);
-  };
+  }
   halfBarHarmony.addEventListener('change', () => refreshSketch());
 
   // Initial setup
@@ -1307,7 +1347,7 @@ export function initApp() {
     });
   }
   applyI18n();
-  applyPreset(PRESET_MELODIES[0].id);
+  applyPreset(OFFERED_MELODIES[0].id);
   const scoreContainer = document.getElementById('scoreContainer');
   // Toolbars wrap and the editor opens above the independently scrolling music.
   new ResizeObserver(([entry]) => {
@@ -1317,8 +1357,24 @@ export function initApp() {
     if (!lastResult || !scoreContainer.clientWidth || scoreWidth === scoreContainer.clientWidth) return;
     updateScore();
   }).observe(scoreContainer);
-  document.querySelector('main').removeAttribute('aria-busy');
-  document.getElementById('startupStatus').remove();
+  const main = document.querySelector('main');
+  main.removeAttribute('aria-busy');
+  delete main.dataset.starting;
+  // Let the two input panels paint first. An early edit or solve may already have supplied a score.
+  scoreReady = new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
+    .then(loadScoreSide)
+    .then(() => {
+      startRuleMenu();
+      startResultEditor();
+      refreshSketch = refreshInputScore;
+      if (!lastResult) refreshSketch();
+    })
+    .catch(error => {
+      console.error(error);
+      setStatus(uiText('Die Partitur konnte nicht geladen werden. Bitte lade die Seite neu.',
+        'The score could not be loaded. Please reload the page.'), 'error');
+    });
+  scoreReady.then(prepareWorkers);
 }
 
 function resetTransport() {
@@ -1555,6 +1611,7 @@ function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
 
 function startSolve(payload) {
   clearComparison();
+  initWorker();
   isSolving = true;
   cancelMainThread = false;
   currentRunId++;
@@ -1573,6 +1630,7 @@ function startSolve(payload) {
     const activeWorker = worker;
     activeWorker.onerror = () => {
       if (worker !== activeWorker) return;
+      workerFailed = true;
       terminateWorkers();
       clearSearchPreview();
       updatePreviewControl();
@@ -1588,17 +1646,17 @@ function startSolve(payload) {
 function cancelSolve() {
   cancelMainThread = true;
   currentRunId++;
-  if (worker) {
-    terminateWorkers();
-    initWorker();
-  }
+  terminateWorkers();
   finishSolvingUI();
   refreshSketch();
   setStatus(t('statusCanceled'), 'warn');
+  prepareWorkers();
 }
 
 async function runOnMainThread(runId, payload) {
   try {
+    const { solveCounterpoint } = await import('../solver/solver.js');
+    if (runId !== currentRunId) return;
     const result = await solveCounterpoint({
       ...payload,
       shouldCancel: () => cancelMainThread || runId !== currentRunId,
@@ -1646,12 +1704,14 @@ function finishSolvingUI() {
 }
 
 function updatePreviewControl() {
-  document.getElementById('livePreviewCheck').disabled = !worker || isSolving;
-  document.getElementById('livePreviewOption').title = worker ? '' : t('livePreviewNoWorker');
+  const available = canUseWorker();
+  document.getElementById('livePreviewCheck').disabled = !available || isSolving;
+  document.getElementById('livePreviewOption').title = available ? '' : t('livePreviewNoWorker');
 }
 
 // The search is shown inside the score window, in place of the score.
 function showSearchPreview(kind) {
+  document.getElementById('resultSection').removeAttribute('aria-busy');
   setMixerOpen(false);
   lastPreviewFrame = null;
   previewSystems = [];
@@ -1780,6 +1840,7 @@ function updateRecomposeControl(data) {
 }
 
 function refreshLocalizedResult(data) {
+  document.getElementById('resultSection').removeAttribute('aria-busy');
   document.getElementById('repairStatus').textContent='';
   const custom = Object.keys(ruleMenu.current()).length>0;
   data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());

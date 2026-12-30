@@ -10,6 +10,7 @@ export class WorkerPool {
     this.size = ports.length;
     this.nextJobId = 1;
     this.pending = new Map();
+    this.errands = new Map(); // helpers on an errand of their own, see run()
     for (const port of ports) {
       port.onmessage = (event) => this._onMessage(event.data);
       if (typeof port.start === 'function') port.start();
@@ -40,6 +41,22 @@ export class WorkerPool {
   }
 
   /**
+   * Sends one helper on an errand while everything else goes on: map() leaves this helper alone
+   * until it is back. Returns null when no helper is idle. `recall()` on the returned promise tells
+   * the helper that the result is no longer wanted.
+   */
+  run(type, payload) {
+    const port = this.ports.findLast(p => !this.errands.has(p));
+    if (!port) return null;
+    const jobId = this.nextJobId;
+    const job = this._dispatch(port, type, payload);
+    const back = () => this.errands.delete(port);
+    this.errands.set(port, { jobId, back: job.then(back, back) });
+    job.recall = () => port.postMessage({ recall: jobId });
+    return job;
+  }
+
+  /**
    * Maps `items` across helper workers with dynamic work-stealing,
    * preserving exact deterministic input order in the returned array.
    */
@@ -50,8 +67,11 @@ export class WorkerPool {
     let nextIndex = 0;
     let doneCount = 0;
     let aborted = false;
+    let allDone;
+    const finished = new Promise(resolve => { allDone = resolve; });
 
     const runWorker = async (port) => {
+      await this.errands.get(port)?.back;
       while (!aborted) {
         if (shouldCancel?.()) {
           aborted = true;
@@ -68,15 +88,18 @@ export class WorkerPool {
         results[idx] = res;
         doneCount++;
         onItemDone?.(res, idx, doneCount, total);
+        if (doneCount === total) allDone();
       }
     };
 
     const concurrency = Math.min(this.size, total);
-    await Promise.all(this.ports.slice(0, concurrency).map(runWorker));
+    const ports = [...this.ports].sort((a, b) => this.errands.has(a) - this.errands.has(b));
+    await Promise.race([finished, Promise.all(ports.slice(0, concurrency).map(runWorker))]);
     return results;
   }
 
   clearPending() {
+    for (const [port, { jobId }] of this.errands) port.postMessage({ recall: jobId });
     for (const { reject } of this.pending.values()) {
       reject(new Error('Abgebrochen.'));
     }
@@ -88,19 +111,27 @@ export class WorkerPool {
  * Attaches a helper worker to a MessagePort, routing incoming jobs to `handlers`.
  */
 export function attachHelperPort(port, handlers) {
+  const running = new Map(); // jobId -> whether it has been recalled
   port.onmessage = async (event) => {
     const msg = event.data || {};
+    if (msg.recall) {
+      if (running.has(msg.recall)) running.set(msg.recall, true);
+      return;
+    }
     const { jobId, type, payload } = msg;
     const handler = handlers[type];
     if (!handler) {
       port.postMessage({ jobId, error: `Unknown helper task: ${type}` });
       return;
     }
+    running.set(jobId, false);
     try {
-      const result = await handler(payload);
+      const result = await handler(payload, () => running.get(jobId));
       port.postMessage({ jobId, result });
     } catch (err) {
       port.postMessage({ jobId, error: err?.message || String(err) });
+    } finally {
+      running.delete(jobId);
     }
   };
   if (typeof port.start === 'function') port.start();

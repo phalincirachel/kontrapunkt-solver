@@ -15,7 +15,7 @@ import { VOCAL_RANGES, getVoiceRegister, VOICE_NAMES_DE } from '../theory/consta
 import { resolveMeter } from '../theory/meter.js';
 import { floridEntriesForMeter, floridWholeForMeter, floridRhythmsForMeasure, measureRhythm, rhythmKey } from '../theory/floridRhythm.js';
 import { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expectedTritoneResolutionPcs, modulatingProgression, isPitchAllowedForChord } from '../theory/key.js';
-import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole } from './nct.js';
+import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole, knownVoice } from './nct.js';
 import { heldPastBar, isChoraleSong, isSongLine, notesHeldOverBars, phraseEndNotes } from '../theory/phrase.js';
 import { createDissonanceJudge, movesAsOne } from '../theory/dissonance.js';
 
@@ -159,10 +159,14 @@ export function validatePiece(piece, {
   collectViolations = true,
   frontierStep = null,
   maxRedCount = Infinity,
+  // Only for the search: called with the running tally after every finding; `true` ends the check there.
+  stopWhen = null,
   // Y61 is judged for the analyzer, the editor and recomposition. Fresh generation
   // searches without it: there it traded dissonances for other findings. The ear (ear.js)
   // weighs them there, below every red and yellow finding.
   dissonance = false,
+  // Only for the search: how much more than others a green finding counts (rule id -> factor).
+  emphasis = null,
 } = {}) {
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
@@ -175,12 +179,14 @@ export function validatePiece(piece, {
   const styleExceptions = [];
   const tally = {
     redCount: 0, yellowCount: 0, greenCount: 0, redCost: 0, yellowCost: 0, greenCost: 0,
-    frontierPendingReds: 0, beforeSplitRuleCost: 0, aborted: false,
+    frontierPendingReds: 0, beforeSplitRuleCost: 0, aborted: false, emphasisCost: 0,
   };
   const clashSteps = new Set();
+  let record = null;
   const addV = (code, step, detail, voiceIds = [], subrule = null, fromStepArg = null) => {
-    if (tally.aborted) return;
     if (scoreFromStep > 0 && step != null && step < scoreFromStep) return;
+    record?.push([code, step, detail, voiceIds, subrule, fromStepArg]);
+    if (tally.aborted) return;
     const def = ARTINFUSER_RULES[code];
     if (!def) throw new Error(`Unknown rule code: ${code}`);
     if (VERTICAL_CLASH_RULES.has(code)) clashSteps.add(step);
@@ -208,9 +214,14 @@ export function validatePiece(piece, {
     } else {
       tally.greenCount++;
       tally.greenCost += costVal;
+      if (emphasis) tally.emphasisCost += costVal * (emphasis[subrule ? code + '.' + subrule : code] ?? 0);
       if (splitStep != null && step != null && step < splitStep) {
         tally.beforeSplitRuleCost += costVal * 0.25;
       }
+    }
+    if (stopWhen?.(tally)) {
+      tally.aborted = true;
+      return;
     }
     if (!collectViolations) return;
     if (skipDetails) {
@@ -274,10 +285,31 @@ export function validatePiece(piece, {
     isThreeFour, vocalRanges, styleExceptions, clashSteps, addV, tally, measures, totalSteps, keyCtx, voices, activeVoiceIds,
     numVoices, ivLookup, hasSpeciesFive, melodyId, fixedMelody, hasCantus, actualStart, actualEnd, hasFloridVoice, songLine,
     phraseEndSteps, choraleSong, heldBars, tieSteps, singsSeventh, complete, harmonyAtStep, harmonies, nctMap,
+    lookedAround: false,
   };
+  // A voice, or a pair of voices, that has not changed since the last score yields the same findings again.
+  // `partner` is the analysis of the second voice of a pair. A check that had to look at further voices
+  // sets `lookedAround`; then nothing is kept.
+  ctx.repeatOrCheck = (known, partner, run) => {
+    if (known && known.partner === partner && known.activeVoiceIds === activeVoiceIds && known.scoreFromStep === scoreFromStep
+      && known.throughStep === throughStep && known.choraleSong === choraleSong) {
+      for (const [code, step, detail, voiceIds, subrule, from] of known.findings) addV(code, step, detail, voiceIds, subrule, from);
+      return known;
+    }
+    const findings = record = [];
+    ctx.lookedAround = false;
+    run();
+    record = null;
+    return ctx.lookedAround ? null : { partner, activeVoiceIds, scoreFromStep, throughStep, choraleSong, findings };
+  };
+  if (stopWhen) {
+    // Cheap and often decisive, so they come first here. The vertical checks must not know of it.
+    checkVoicePairs(ctx);
+    clashSteps.clear();
+  }
   for (const check of CHECKS) {
-    check(ctx);
     if (tally.aborted) break;
+    if (!stopWhen || check !== checkVoicePairs) check(ctx);
   }
 
   // Non-blocking "strict style" annotations: musically valid turns that ultra-strict style would avoid.
@@ -296,6 +328,7 @@ export function validatePiece(piece, {
     greenCost,
     frontierPendingReds,
     beforeSplitRuleCost,
+    ...(emphasis ? { emphasisCost: tally.emphasisCost } : {}),
     totalCost: redCost + yellowCost + greenCost,
     violations,
     strictNotes,
@@ -923,7 +956,7 @@ function checkOuterTones(ctx) {
 
 /** §6, §24–§36, §61–§71: every voice by itself. */
 function checkMelodies(ctx) {
-  const { scoreFromStep, tally, keyCtx, voices, activeVoiceIds, melodyId, choraleSong, nctMap } = ctx;
+  const { piece, fromStep, scoreFromStep, tally, keyCtx, voices, activeVoiceIds, melodyId, choraleSong, harmonyAtStep, nctMap } = ctx;
 
   for (const vId of activeVoiceIds) {
     if (tally.aborted) return;
@@ -936,15 +969,27 @@ function checkMelodies(ctx) {
       firstScored: scoreFromStep > 0 ? firstNoteFrom(notes, scoreFromStep) : 0,
     };
     if (role === 'cantus') continue;
-    checkNonChordTones(ctx, voice);
-    if (role === 'melody') continue;
-    Object.assign(voice, measureLine(ctx, voice));
-    if (keyCtx.isMinor) checkMelodicMinor(ctx, voice);
-    checkMotionDensity(ctx, voice);
-    checkLeaps(ctx, voice);
-    checkMelodicTritones(ctx, voice);
-    checkMotifs(ctx, voice);
-    checkStagnation(ctx, voice);
+    if (role === 'melody') {
+      checkNonChordTones(ctx, voice);
+      continue;
+    }
+    const checkLine = () => {
+      checkNonChordTones(ctx, voice);
+      Object.assign(voice, measureLine(ctx, voice));
+      if (keyCtx.isMinor) checkMelodicMinor(ctx, voice);
+      for (const check of LINE_CHECKS) {
+        if (tally.aborted) {
+          ctx.lookedAround = true; // not all has been heard, so nothing of it may be kept
+          return;
+        }
+        check(ctx, voice);
+      }
+    };
+    if (isFloridRole(role)) checkLine();
+    else {
+      const known = knownVoice(piece, harmonyAtStep, vId, fromStep);
+      known.line = ctx.repeatOrCheck(known.line, null, checkLine);
+    }
   }
 }
 
@@ -1092,6 +1137,7 @@ function measureLine(ctx, voice) {
         const resolvesUpToTonic = (b.pitch - a.pitch === 1) && mod12(b.pitch) === keyCtx.root;
         // §6 Exc. 2 (p. 5): If chord ends with two leading tones and another voice resolves stepwise up to tonic, this one may go stepwise down to a chord tone
         const resolvesDownStepToCT = iv.genericInterval === 2 && iv.semiSigned < 0 && !iv.isAugOrDim && ncts[i + 1]?.type === 'chord';
+        if (resolvesDownStepToCT) ctx.lookedAround = true;
         const otherLtResolvesUp = resolvesDownStepToCT && activeVoiceIds.some(oId => {
           if (oId === vId) return false;
           const oSt = voices[oId].atStep[a.endStep - 1];
@@ -1897,6 +1943,31 @@ function checkVerticals(ctx) {
   }
 }
 
+const CHROMATIC_CLASHES = new WeakMap();
+
+/** For every pitch class the set (as bits) of those that form a false relation with it in this key (§36B). */
+function chromaticClashes(keyCtx) {
+  let table = CHROMATIC_CLASHES.get(keyCtx);
+  if (!table) {
+    table = new Array(12).fill(0);
+    const pair = (a, b) => {
+      if (a == null || b == null) return;
+      table[a] |= 1 << b;
+      table[b] |= 1 << a;
+    };
+    if (keyCtx.isMinor) {
+      pair(keyCtx.natural6Pc, keyCtx.raised6Pc);
+      pair(keyCtx.natural7Pc, keyCtx.raised7Pc);
+    }
+    if (keyCtx.musicaFicta) {
+      pair(keyCtx.natural7Pc, keyCtx.fictaRaised7Pc);
+      pair(keyCtx.baseScalePcs[2], keyCtx.fictaPicardyPc);
+    }
+    CHROMATIC_CLASHES.set(keyCtx, table);
+  }
+  return table;
+}
+
 /** §52, §65, §36B: doubled leading tones, tritone tones and suspensions; false relations. */
 function checkDoublings(ctx, at) {
   const { barSteps, addV, totalSteps, keyCtx, voices, activeVoiceIds, numVoices, harmonyAtStep, nctMap } = ctx;
@@ -1932,18 +2003,10 @@ function checkDoublings(ctx, at) {
 
   // §36B Simultaneous & close-proximity cross-voice false chromatic relation (Melodic Minor & Musica Ficta)
   if (keyCtx.isMinor || keyCtx.musicaFicta) {
-    const isChromaticClash = (pcA, pcB) => {
-      if (keyCtx.isMinor) {
-        if ((pcA === keyCtx.natural6Pc && pcB === keyCtx.raised6Pc) || (pcA === keyCtx.raised6Pc && pcB === keyCtx.natural6Pc)) return true;
-        if ((pcA === keyCtx.natural7Pc && pcB === keyCtx.raised7Pc) || (pcA === keyCtx.raised7Pc && pcB === keyCtx.natural7Pc)) return true;
-      }
-      if (keyCtx.musicaFicta) {
-        if (keyCtx.fictaRaised7Pc != null && ((pcA === keyCtx.natural7Pc && pcB === keyCtx.fictaRaised7Pc) || (pcA === keyCtx.fictaRaised7Pc && pcB === keyCtx.natural7Pc))) return true;
-        if (keyCtx.fictaPicardyPc != null && ((pcA === keyCtx.baseScalePcs[2] && pcB === keyCtx.fictaPicardyPc) || (pcA === keyCtx.fictaPicardyPc && pcB === keyCtx.baseScalePcs[2]))) return true;
-      }
-      return false;
-    };
+    const clashesWith = chromaticClashes(keyCtx);
+    const isChromaticClash = (pcA, pcB) => (clashesWith[pcA] & (1 << pcB)) !== 0;
     for (let i = 0; i < sounding.length; i++) {
+      if (clashesWith[mod12(sounding[i].pitch)] === 0) continue;
       for (let j = i + 1; j < sounding.length; j++) {
         const a = sounding[i];
         const b = sounding[j];
@@ -1956,6 +2019,7 @@ function checkDoublings(ctx, at) {
     for (const cur of sounding) {
       if (!cur.st.isOnset || !isChordToneAtStep(cur.nct, s)) continue;
       const pcCur = mod12(cur.pitch);
+      if (clashesWith[pcCur] === 0) continue;
       for (const oId of activeVoiceIds) {
         if (oId === cur.vId) continue;
         for (let back = 1; back < barSteps && s - back >= 0; back++) {
@@ -1985,7 +2049,16 @@ function checkDoublings(ctx, at) {
   }
 
   // §52 p. 42: Doubling of any note of a harmonic tritone is prohibited (Yellow) if both notes of tritone are chord tones
+  let heard = 0, doubled = 0;
   if (!keyCtx.isAncient && sounding.length >= 3 && (anySoundingOnset || isHarmonyStart)) {
+    for (const x of sounding) {
+      if (!isChordToneAtStep(x.nct, s)) continue;
+      const bit = 1 << mod12(x.pitch);
+      doubled |= heard & bit;
+      heard |= bit;
+    }
+  }
+  if (doubled & ((heard << 6) | (heard >> 6))) {
     const ctHolders = sounding.filter(x => isChordToneAtStep(x.nct, s));
     const byPc = new Map();
     for (const x of ctHolders) {
@@ -2058,9 +2131,8 @@ function checkDoublings(ctx, at) {
 
 /** §46–§55, §67, §68: two voices at one moment. */
 function checkPairAtStep(ctx, at, idxU, idxL) {
-  const { half, qPerBar, barSteps, addV, measures, keyCtx, voices, activeVoiceIds, numVoices, hasFloridVoice,
-    singsSeventh, nctMap } = ctx;
-  const { s, h, isBeat1, isHarmonyStart, measureIdx, sounding, actualBass, melodyRelease, crossingRuns } = at;
+  const { addV, keyCtx, voices, activeVoiceIds, nctMap } = ctx;
+  const { s, h, isHarmonyStart, actualBass, melodyRelease, crossingRuns } = at;
 
   const uId = activeVoiceIds[idxU];
   const lId = activeVoiceIds[idxL];
@@ -2074,6 +2146,49 @@ function checkPairAtStep(ctx, at, idxU, idxL) {
     return;
   }
 
+  checkCrossing(ctx, at, uId, lId, uSt, lSt, pairKey, isAdjacentPair);
+
+  checkOverlap(ctx, at, uId, lId, uSt, lSt, isAdjacentPair);
+
+  checkUnison(ctx, at, uId, lId, idxU, idxL, uSt, lSt, isAdjacentPair);
+
+  // Vertical interval check when at least one of the two voices has an onset (or harmony changes)
+  if (!uSt.isOnset && !lSt.isOnset && !isHarmonyStart && !melodyRelease) return;
+
+  const loPitch = Math.min(uSt.pitch, lSt.pitch);
+  const hiPitch = Math.max(uSt.pitch, lSt.pitch);
+  const semiMod = mod12(hiPitch - loPitch);
+  const uNct = nctMap.get(uId)[uSt.noteIndex];
+  const lNct = nctMap.get(lId)[lSt.noteIndex];
+  const uIsCT = isChordToneAtStep(uNct, s);
+  const lIsCT = isChordToneAtStep(lNct, s);
+  const bothChordTones = uIsCT && lIsCT;
+  const involvesActualBass = loPitch === actualBass.pitch;
+  const uActiveSus = uNct?.type === 'suspension' && uNct.isDissonantSuspension && s >= uNct.susStep;
+  const lActiveSus = lNct?.type === 'suspension' && lNct.isDissonantSuspension && s >= lNct.susStep;
+
+  checkForeignDoubling(ctx, at, uId, lId, uSt, lSt, semiMod, uNct, lNct, uIsCT, lIsCT, uActiveSus, lActiveSus);
+
+  checkFourth(ctx, at, uId, lId, semiMod, uNct, lNct, uActiveSus, lActiveSus, involvesActualBass);
+
+  // §55 Harmonic tritone (`semiMod === 6`) — prohibited in ancient modes (§55B, except Musica Ficta cadential #vii°6) and with bass (§55A)
+  if (semiMod === 6 && bothChordTones) {
+    if (involvesActualBass) {
+      addV('R55_TRITONE', s, `Harmonischer Tritonus zweier Akkordtöne mit dem Bass verboten (§55A).`, [uId, lId]);
+    } else if (keyCtx.isAncient && !h?.chord?.isMusicaFicta) {
+      addV('R55_TRITONE', s, `Harmonischer Tritonus zweier Akkordtöne in Kirchentonart verboten (§55B).`, [uId, lId]);
+    }
+  }
+
+  checkForeignPair(ctx, at, uId, lId, uSt, lSt, semiMod, uIsCT, lIsCT, uActiveSus, lActiveSus, involvesActualBass);
+
+  checkSecond(ctx, at, uId, lId, idxU, idxL, uSt, lSt, loPitch, hiPitch, semiMod, uNct, lNct, uIsCT, lIsCT, bothChordTones);
+}
+
+/** §50 Voice crossing */
+function checkCrossing(ctx, at, uId, lId, uSt, lSt, pairKey, isAdjacentPair) {
+  const { numVoices, measures, hasFloridVoice, addV, voices, barSteps, half } = ctx;
+  const { measureIdx, isBeat1, s, crossingRuns } = at;
   // §50 Voice crossing
   if (lSt.pitch > uSt.pitch) {
     if (!isAdjacentPair || numVoices === 2 || measureIdx === 0 || measureIdx === measures - 1) {
@@ -2106,7 +2221,12 @@ function checkPairAtStep(ctx, at, idxU, idxL) {
   } else {
     crossingRuns.delete(pairKey);
   }
+}
 
+/** §50 Voice overlapping */
+function checkOverlap(ctx, at, uId, lId, uSt, lSt, isAdjacentPair) {
+  const { voices, numVoices, addV } = ctx;
+  const { s } = at;
   // §50 Voice overlapping: when both voices move together in similar motion and pass/touch where the other voice was!
   // Includes leaving unison in similar motion (e.g. F4/F4 -> G4/C5 where G4 > F4)!
   // §50 Exc. 1: In 4+ voices between adjacent voices, gapless touching (`===`) is allowed; strict crossing past (`>`/`<`) is still overlapping!
@@ -2136,7 +2256,12 @@ function checkPairAtStep(ctx, at, idxU, idxL) {
       }
     }
   }
+}
 
+/** §53 Unisons on the downbeat and the way into them, §68 after a double neighbour */
+function checkUnison(ctx, at, uId, lId, idxU, idxL, uSt, lSt, isAdjacentPair) {
+  const { measures, activeVoiceIds, numVoices, addV, voices, nctMap } = ctx;
+  const { isBeat1, measureIdx, s } = at;
   // §53 Unison checks (downbeat unison: RED in 2v or outer voices; YELLOW in >=3v adjacent inner voices!)
   if (uSt.pitch === lSt.pitch && (uSt.isOnset || lSt.isOnset || isBeat1)) {
     const isFirstOrLastBar = measureIdx === 0 || measureIdx === measures - 1;
@@ -2178,22 +2303,12 @@ function checkPairAtStep(ctx, at, idxU, idxL) {
       addV('R68_DNT_UNISON', s, 'Doppelwechselnote (DNT) mündet direkt in einen Einklang (§68).', [uId, lId], numVoices === 2 ? 'duet' : 'multi');
     }
   }
+}
 
-  // Vertical interval check when at least one of the two voices has an onset (or harmony changes)
-  if (!uSt.isOnset && !lSt.isOnset && !isHarmonyStart && !melodyRelease) return;
-
-  const loPitch = Math.min(uSt.pitch, lSt.pitch);
-  const hiPitch = Math.max(uSt.pitch, lSt.pitch);
-  const semiMod = mod12(hiPitch - loPitch);
-  const uNct = nctMap.get(uId)[uSt.noteIndex];
-  const lNct = nctMap.get(lId)[lSt.noteIndex];
-  const uIsCT = isChordToneAtStep(uNct, s);
-  const lIsCT = isChordToneAtStep(lNct, s);
-  const bothChordTones = uIsCT && lIsCT;
-  const involvesActualBass = loPitch === actualBass.pitch;
-  const uActiveSus = uNct?.type === 'suspension' && uNct.isDissonantSuspension && s >= uNct.susStep;
-  const lActiveSus = lNct?.type === 'suspension' && lNct.isDissonantSuspension && s >= lNct.susStep;
-
+/** §52 [RED] Octave or unison doubling of a non-chord tone */
+function checkForeignDoubling(ctx, at, uId, lId, uSt, lSt, semiMod, uNct, lNct, uIsCT, lIsCT, uActiveSus, lActiveSus) {
+  const { qPerBar, barSteps, half, voices, addV, keyCtx } = ctx;
+  const { isHarmonyStart, s, actualBass } = at;
   // §52 [RED] Octave/unison doubling of a non-chord tone (except clean weak-beat contrary-motion upper-voice passing exchange)
   if (!uIsCT && !lIsCT && !uActiveSus && !lActiveSus && semiMod === 0 && (uSt.isOnset || lSt.isOnset || isHarmonyStart)) {
     const weakBeat = qPerBar === 4 ? ((s % barSteps) % half !== 0) : ((s % barSteps) !== 0);
@@ -2208,7 +2323,12 @@ function checkPairAtStep(ctx, at, idxU, idxL) {
       addV('R52_DOUBLING', s, `Verdopplung eines harmoniefremden Tons (${pitchName(uSt.pitch, keyCtx)}, §52).`, [uId, lId], 'nct');
     }
   }
+}
 
+/** §54 Harmonic fourth over the actual lowest voice */
+function checkFourth(ctx, at, uId, lId, semiMod, uNct, lNct, uActiveSus, lActiveSus, involvesActualBass) {
+  const { measures, numVoices, singsSeventh, nctMap, voices, keyCtx, addV } = ctx;
+  const { h, measureIdx, actualBass, isBeat1, melodyRelease, s } = at;
   // §54 Harmonic 4th with actual lowest sounding voice
   if (involvesActualBass && semiMod === 5) {
     const isAllowed43Sus = uActiveSus || lActiveSus;
@@ -2224,16 +2344,12 @@ function checkPairAtStep(ctx, at, idxU, idxL) {
       addV('R54_FOURTH', s, `Unzulässige harmonische Quarte über dem Bass (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §54).`, [uId, lId]);
     }
   }
+}
 
-  // §55 Harmonic tritone (`semiMod === 6`) — prohibited in ancient modes (§55B, except Musica Ficta cadential #vii°6) and with bass (§55A)
-  if (semiMod === 6 && bothChordTones) {
-    if (involvesActualBass) {
-      addV('R55_TRITONE', s, `Harmonischer Tritonus zweier Akkordtöne mit dem Bass verboten (§55A).`, [uId, lId]);
-    } else if (keyCtx.isAncient && !h?.chord?.isMusicaFicta) {
-      addV('R55_TRITONE', s, `Harmonischer Tritonus zweier Akkordtöne in Kirchentonart verboten (§55B).`, [uId, lId]);
-    }
-  }
-
+/** §67 [RED] Two simultaneous non-chord tones forming a tritone or bass fourth */
+function checkForeignPair(ctx, at, uId, lId, uSt, lSt, semiMod, uIsCT, lIsCT, uActiveSus, lActiveSus, involvesActualBass) {
+  const { voices, addV } = ctx;
+  const { s } = at;
   // §67 [RED] Two simultaneous non-chord tones forming a tritone or Bass-4th without contrary motion (or Bass tritone in any motion)
   if (!uIsCT && !lIsCT && !uActiveSus && !lActiveSus && (semiMod === 6 || (semiMod === 5 && involvesActualBass))) {
     const prevU = s > 0 ? voices[uId].atStep[s - 1] : null;
@@ -2245,7 +2361,12 @@ function checkPairAtStep(ctx, at, idxU, idxL) {
       addV('R67_VERT_DISS', s, `Zwei harmoniefremde Töne bilden ${semiMod === 6 ? 'einen Tritonus' : 'eine Quarte über dem Bass'} (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §67).`, [uId, lId], 'chord');
     }
   }
+}
 
+/** §46-48 & §67 Seconds, sevenths and ninths */
+function checkSecond(ctx, at, uId, lId, idxU, idxL, uSt, lSt, loPitch, hiPitch, semiMod, uNct, lNct, uIsCT, lIsCT, bothChordTones) {
+  const { measures, numVoices, singsSeventh, addV, voices, activeVoiceIds } = ctx;
+  const { h, measureIdx, s, sounding } = at;
   // §46-48 & §67 Other vertical dissonances (m2=1, M2=2, m7=10, M7=11)
   if (semiMod === 1 || semiMod === 2 || semiMod === 10 || semiMod === 11) {
     const isAllowedPenultV7 = h?.chord?.isSeventh && measureIdx === measures - 2 && (numVoices >= 4 || singsSeventh(h)) && (semiMod === 10 || semiMod === 2);
@@ -2507,255 +2628,287 @@ function checkTritoneResolution(ctx) {
 
 // Pairwise transition & sequence checks: Parallels (§42), Separated 5ths/8ves (§43), Hidden 5ths/8ves (§44-45), Consecutive 3/6 (§40), Consecutive 2/7/9 (§46), §63B Suspension 5ths
 function checkVoicePairs(ctx) {
-  const { fromStep, scoreFromStep, throughStep, quarter, half, barSteps, addV, tally, measures, totalSteps, keyCtx, voices,
-    activeVoiceIds, numVoices, ivLookup, melodyId, harmonyAtStep, nctMap } = ctx;
+  const { piece, fromStep, tally, voices, activeVoiceIds, harmonyAtStep, nctMap } = ctx;
 
   for (let idxU = 0; idxU < activeVoiceIds.length; idxU++) {
+    const uId = activeVoiceIds[idxU];
+    const known = isFloridRole(voices[uId].role) ? null : knownVoice(piece, harmonyAtStep, uId, fromStep);
     for (let idxL = idxU + 1; idxL < activeVoiceIds.length; idxL++) {
       if (tally.aborted) return;
-      const uId = activeVoiceIds[idxU];
       const lId = activeVoiceIds[idxL];
-      const uAt = voices[uId].atStep;
-      const lAt = voices[lId].atStep;
-      const isOuterPair = idxU === 0 && idxL === activeVoiceIds.length - 1;
-      const floridPair = isFloridRole(voices[uId].role) || isFloridRole(voices[lId].role);
-      const fixedPair = uId === melodyId || lId === melodyId;
+      if (!known || isFloridRole(voices[lId].role)) {
+        checkVoicePair(ctx, idxU, idxL);
+        continue;
+      }
+      known.pairs ??= [];
+      known.pairs[idxL] = ctx.repeatOrCheck(known.pairs[idxL], nctMap.get(lId), () => checkVoicePair(ctx, idxU, idxL));
+    }
+  }
+}
 
-      // Build distinct pitch-pair event stream across steps fromStep..throughStep-1
-      const events = [];
-      for (let s = fromStep; s < throughStep; s++) {
-        const uSt = uAt[s];
-        const lSt = lAt[s];
-        if (!uSt || !lSt) {
-          const held = fixedPair && events[events.length - 1];
-          if (held && held.endStep == null) held.endStep = s;
-          continue;
-        }
-        if (events.length === 0 || uSt.isOnset || lSt.isOnset) {
-          const prev = events[events.length - 1];
-          // Merge only if neither voice changed pitch (tie)
-          if (prev && prev.uPitch === uSt.pitch && prev.lPitch === lSt.pitch && prev.endStep == null) continue;
-          if (fixedPair && prev && prev.endStep == null) prev.endStep = s;
-          const iv = ivLookup(Math.min(uSt.pitch, lSt.pitch), Math.max(uSt.pitch, lSt.pitch));
-          events.push({
-            step: s,
-            uPitch: uSt.pitch,
-            lPitch: lSt.pitch,
-            uOnset: uSt.isOnset,
-            lOnset: lSt.isOnset,
-            uNoteIdx: uSt.noteIndex,
-            lNoteIdx: lSt.noteIndex,
-            semiAbs: Math.abs(uSt.pitch - lSt.pitch),
-            semiMod: mod12(Math.abs(uSt.pitch - lSt.pitch)),
-            iv,
-          });
+function checkVoicePair(ctx, idxU, idxL) {
+  const { fromStep, throughStep, barSteps, addV, totalSteps, voices, activeVoiceIds, numVoices, ivLookup, melodyId } = ctx;
+
+  const uId = activeVoiceIds[idxU];
+  const lId = activeVoiceIds[idxL];
+  const uAt = voices[uId].atStep;
+  const lAt = voices[lId].atStep;
+  const isOuterPair = idxU === 0 && idxL === activeVoiceIds.length - 1;
+  const floridPair = isFloridRole(voices[uId].role) || isFloridRole(voices[lId].role);
+  const fixedPair = uId === melodyId || lId === melodyId;
+
+  // Build distinct pitch-pair event stream across steps fromStep..throughStep-1
+  const events = [];
+  for (let s = fromStep; s < throughStep; s++) {
+    const uSt = uAt[s];
+    const lSt = lAt[s];
+    if (!uSt || !lSt) {
+      const held = fixedPair && events[events.length - 1];
+      if (held && held.endStep == null) held.endStep = s;
+      continue;
+    }
+    if (events.length === 0 || uSt.isOnset || lSt.isOnset) {
+      const prev = events[events.length - 1];
+      // Merge only if neither voice changed pitch (tie)
+      if (prev && prev.uPitch === uSt.pitch && prev.lPitch === lSt.pitch && prev.endStep == null) continue;
+      if (fixedPair && prev && prev.endStep == null) prev.endStep = s;
+      const iv = ivLookup(Math.min(uSt.pitch, lSt.pitch), Math.max(uSt.pitch, lSt.pitch));
+      events.push({
+        step: s,
+        uPitch: uSt.pitch,
+        lPitch: lSt.pitch,
+        uOnset: uSt.isOnset,
+        lOnset: lSt.isOnset,
+        uNoteIdx: uSt.noteIndex,
+        lNoteIdx: lSt.noteIndex,
+        semiAbs: Math.abs(uSt.pitch - lSt.pitch),
+        semiMod: mod12(Math.abs(uSt.pitch - lSt.pitch)),
+        iv,
+      });
+    }
+  }
+
+  let par3Count = 0;
+  let par4Count = 0;
+  let par6Count = 0;
+
+  for (let eIdx = 1; eIdx < events.length; eIdx++) {
+    const prev = events[eIdx - 1];
+    const curr = events[eIdx];
+    if (fixedPair && curr.step - prev.endStep >= barSteps) {
+      par3Count = par4Count = par6Count = 0;
+      continue;
+    }
+    const dU = curr.uPitch - prev.uPitch;
+    const dL = curr.lPitch - prev.lPitch;
+    const bothMoved = dU !== 0 && dL !== 0;
+    const similarMotion = bothMoved && Math.sign(dU) === Math.sign(dL);
+    const measureIdx = Math.floor(curr.step / barSteps);
+    const onBeat1 = (curr.step % barSteps) === 0;
+
+    const prevIsP8 = prev.semiMod === 0;
+    const currIsP8 = curr.semiMod === 0;
+    const prevIsP5 = prev.semiMod === 7 && prev.iv.simpleGeneric === 5;
+    const currIsP5 = curr.semiMod === 7 && curr.iv.simpleGeneric === 5;
+    const prevIsDim5 = prev.semiMod === 6 && prev.iv.simpleGeneric === 5;
+
+    // §42 Consecutive 5ths, 8ves, unisons (including contrary motion and unison<->octave!)
+    if ((prevIsP8 && currIsP8) || (prevIsP5 && currIsP5)) {
+      const kind = currIsP8 ? 'Oktav-/Prim-Parallelen' : 'Quintparallelen';
+      addV('R42_PAR_5_8', curr.step, `Verbotene ${kind} zwischen ${VOICE_NAMES_DE[uId]} und ${VOICE_NAMES_DE[lId]} (§42).`, [uId, lId], currIsP8 ? 'octaves' : 'fifths', prev.step);
+    }
+
+    // §42 Unequal fifths: d5 -> P5 prohibited! (P5 -> d5 allowed in >=3v)
+    if (prevIsDim5 && currIsP5) {
+      addV('R42_PAR_5_8', curr.step, `Verbotene Folge verminderte → reine Quinte (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §42).`, [uId, lId], 'unequal', prev.step);
+    } else if (numVoices === 2 && prevIsP5 && curr.semiMod === 6 && curr.iv.simpleGeneric === 5) {
+      addV('R42_PAR_5_8', curr.step, `Quinte → verminderte Quinte im 2-stimmigen Satz verboten (§42).`, [uId, lId], 'unequal', prev.step);
+    }
+
+    checkHiddenPerfects(ctx, prev, curr, dU, dL, similarMotion, currIsP5, currIsP8, onBeat1, measureIdx, uId, lId, isOuterPair);
+
+    // §37 Aesthetic preference for contrary/oblique motion in outer voices on harmony changes
+    if (isOuterPair && similarMotion && onBeat1) {
+      addV('G37_SIMILAR', curr.step, 'Gerade Bewegung der Außenstimmen auf Takt-Eins (Gegenbewegung bevorzugt, §37).', [uId, lId]);
+    }
+
+    // §40 Consecutive parallel 3rds, 4ths or 6ths (> 3 consecutive intervals in parallel motion)
+    const currIs3 = (curr.semiMod === 3 || curr.semiMod === 4) && curr.iv.simpleGeneric === 3;
+    const prevIs3 = (prev.semiMod === 3 || prev.semiMod === 4) && prev.iv.simpleGeneric === 3;
+    const currIs4 = curr.semiMod === 5 && curr.iv.simpleGeneric === 4;
+    const prevIs4 = prev.semiMod === 5 && prev.iv.simpleGeneric === 4;
+    const currIs6 = (curr.semiMod === 8 || curr.semiMod === 9) && curr.iv.simpleGeneric === 6;
+    const prevIs6 = (prev.semiMod === 8 || prev.semiMod === 9) && prev.iv.simpleGeneric === 6;
+
+    const equalDuration = !floridPair || (prev.endStep ?? curr.step) - prev.step
+      === (curr.endStep ?? events[eIdx + 1]?.step ?? totalSteps) - curr.step;
+    if (similarMotion && equalDuration && prevIs3 && currIs3) {
+      par3Count++;
+      if (par3Count === 3) { // 4th consecutive 3rd in parallel motion!
+        addV('Y40_PAR_3_6', curr.step, `Mehr als 3 parallele Terzen in Folge (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §40).`, [uId, lId]);
+      }
+    } else {
+      par3Count = 0;
+    }
+
+    if (similarMotion && equalDuration && prevIs4 && currIs4) {
+      par4Count++;
+      if (par4Count === 3) {
+        addV('Y40_PAR_3_6', curr.step, `Mehr als 3 parallele Quarten in Folge (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §40).`, [uId, lId]);
+      }
+    } else {
+      par4Count = 0;
+    }
+
+    if (similarMotion && equalDuration && prevIs6 && currIs6) {
+      par6Count++;
+      if (par6Count === 3) {
+        addV('Y40_PAR_3_6', curr.step, `Mehr als 3 parallele Sexten in Folge (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §40).`, [uId, lId]);
+      }
+    } else {
+      par6Count = 0;
+    }
+
+    checkConsecutiveDissonances(ctx, prev, curr, uId, lId, isOuterPair);
+
+    checkSeparatedPerfects(ctx, events, eIdx, curr, currIsP5, currIsP8, onBeat1, measureIdx, uId, lId, isOuterPair);
+  }
+}
+
+/** §44 & §45 Similar (hidden) motion into a fifth or octave */
+function checkHiddenPerfects(ctx, prev, curr, dU, dL, similarMotion, currIsP5, currIsP8, onBeat1, measureIdx, uId, lId, isOuterPair) {
+  const { harmonyAtStep, measures, addV } = ctx;
+  // §44 & §45 Similar (hidden) motion to 5th or 8ve
+  if (similarMotion && (currIsP5 || currIsP8) && curr.semiAbs > 0) {
+    const hPrev = harmonyAtStep[curr.step - 1];
+    const hCurr = harmonyAtStep[curr.step];
+    const diffChord = hPrev !== hCurr;
+
+    if (isOuterPair && diffChord) {
+      const allowedFinal8ve = currIsP8 && measureIdx === measures - 1 && onBeat1 && Math.abs(dU) <= 2;
+      if (!allowedFinal8ve) {
+        if (onBeat1) {
+          const upperStep = Math.abs(dU) <= 2;
+          addV('R44_HIDDEN_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf Takt-Eins${upperStep ? ' (mit Oberstimmenschritt)' : ''} (§44).`, [uId, lId], upperStep ? 'step' : 'leap', prev.step);
+        } else {
+          addV('Y44_UPBEAT_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf leichter Zählzeit (§44).`, [uId, lId], null, prev.step);
         }
       }
+    } else if (!isOuterPair && Math.abs(dU) > 2 && Math.abs(dL) > 2) {
+      // §45 Inner voices: allowed if one voice moves stepwise OR one note was in previous harmony
+      const commonPrevHarmonyTone = hPrev?.chord?.pcsSet.has(mod12(curr.uPitch)) || hPrev?.chord?.pcsSet.has(mod12(curr.lPitch));
+      if (!commonPrevHarmonyTone) {
+        addV('Y44_UPBEAT_OUT', curr.step, `Gerade Sprungbewegung in ${currIsP8 ? 'Oktave' : 'Quinte'} ohne gemeinsamen Ton (§45).`, [uId, lId], null, prev.step);
+      }
+    }
+  }
+}
 
-      let par3Count = 0;
-      let par4Count = 0;
-      let par6Count = 0;
+/** §46 & §51Ab Consecutive seconds, sevenths and ninths */
+function checkConsecutiveDissonances(ctx, prev, curr, uId, lId, isOuterPair) {
+  const { addV, activeVoiceIds, voices } = ctx;
+  // §46 & §51Ab Consecutive 2nds, 7ths, 9ths
+  const prevIs2 = prev.semiAbs === 1 || prev.semiAbs === 2;
+  const currIs2 = curr.semiAbs === 1 || curr.semiAbs === 2;
+  if (prevIs2 && currIs2) {
+    const involvesCrossing = (prev.lPitch > prev.uPitch) || (curr.lPitch > curr.uPitch);
+    if (curr.semiAbs === 1 || involvesCrossing) {
+      addV('R67_VERT_DISS', curr.step, `Zwei aufeinanderfolgende Sekunden (${involvesCrossing ? 'bei Stimmkreuzung §51Ab' : 'mit kleiner Sekunde §46A'}) verboten.`, [uId, lId], 'chord');
+    } else {
+      addV('Y46_DISS_MOTION', curr.step, `Zwei aufeinanderfolgende Sekunden (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §46A).`, [uId, lId]);
+    }
+  }
+  const prevIs79 = prev.semiMod === 10 || prev.semiMod === 11 || (prev.semiAbs >= 13 && (prev.semiMod === 1 || prev.semiMod === 2));
+  const currIs79 = curr.semiMod === 10 || curr.semiMod === 11 || (curr.semiAbs >= 13 && (curr.semiMod === 1 || curr.semiMod === 2));
+  if (prevIs79 && currIs79) {
+    if (isOuterPair) {
+      addV('Y46_DISS_MOTION', curr.step, 'Aufeinanderfolgende Septimen/Nonen zwischen den Außenstimmen (§46B).', [uId, lId]);
+    } else if (curr.semiMod === 11 || curr.semiAbs === 13) {
+      // §46B: Harsh M7 or m9 in non-outer voices requires a 3rd voice forming a consonance with one of the notes
+      ctx.lookedAround = true;
+      const hasConsonant3rd = activeVoiceIds.some(oId => {
+        if (oId === uId || oId === lId) return false;
+        const oSt = voices[oId].atStep[curr.step];
+        if (!oSt) return false;
+        const mU = mod12(Math.abs(oSt.pitch - curr.uPitch));
+        const mL = mod12(Math.abs(oSt.pitch - curr.lPitch));
+        const cons = (m) => m === 0 || m === 3 || m === 4 || m === 7 || m === 8 || m === 9;
+        return cons(mU) || cons(mL);
+      });
+      if (!hasConsonant3rd) {
+        addV('Y46_DISS_MOTION', curr.step, 'Aufeinanderfolgende scharfe Septime/None ohne konsonierende Drittstimme (§46B).', [uId, lId]);
+      }
+    }
+  }
+}
 
-      for (let eIdx = 1; eIdx < events.length; eIdx++) {
-        const prev = events[eIdx - 1];
-        const curr = events[eIdx];
-        if (fixedPair && curr.step - prev.endStep >= barSteps) {
-          par3Count = par4Count = par6Count = 0;
-          continue;
+/** §43 Fifths or octaves separated by one or more notes */
+function checkSeparatedPerfects(ctx, events, eIdx, curr, currIsP5, currIsP8, onBeat1, measureIdx, uId, lId, isOuterPair) {
+  const { scoreFromStep, barSteps, harmonyAtStep, measures, numVoices, half, addV, quarter, nctMap, voices, keyCtx } = ctx;
+  // §43 5ths or 8ves separated by 1+ notes: gap between END of first and START of second must be >= 1 measure (4 quarters)
+  // in adjacent harmonies (Artinfuser PDF p. 34: "two half notes or four quarter notes in 4/4")!
+  if ((currIsP5 || currIsP8) && curr.step >= scoreFromStep) {
+    for (let back = eIdx - 2; back >= 0; back--) {
+      const earlier = events[back];
+      const earlierEndStep = earlier.endStep ?? events[back + 1].step;
+      const gapSteps = curr.step - earlierEndStep;
+      if (gapSteps >= barSteps) break;
+
+      const samePerfKind = (currIsP8 && earlier.semiMod === 0)
+        || (currIsP5 && earlier.semiMod === 7 && earlier.iv.simpleGeneric === 5);
+      if (!samePerfKind) continue;
+      if (earlier.uPitch === curr.uPitch && earlier.lPitch === curr.lPitch) continue; // stationary ornamented 5th/8ve
+
+      const h1 = harmonyAtStep[earlier.step];
+      const h2 = harmonyAtStep[curr.step];
+      const nonAdjacentHarmonies = h1 && h2 && Math.abs(h2.index - h1.index) > 1;
+      if (nonAdjacentHarmonies) continue;
+
+      const netDU = curr.uPitch - earlier.uPitch;
+      const netDL = curr.lPitch - earlier.lPitch;
+      const netContrary = netDU !== 0 && netDL !== 0 && Math.sign(netDU) === -Math.sign(netDL);
+
+      if (onBeat1) {
+        // §43 Bottom of p. 34: allowed on beat 1 ONLY in final cadence with contrary motion;
+        // RED for outer voices in similar motion with gap <= 2 quarters (or 2v); YELLOW for inner / contrary / >= 3 quarters!
+        const allowedFinalCadence = measureIdx === measures - 1 && netContrary;
+        if (!allowedFinalCadence) {
+          const isHardBattuta = (isOuterPair || numVoices === 2) && !netContrary && gapSteps <= half;
+          addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} (Abstand ${gapSteps / quarter} Viertel < 1 Takt) auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId], isHardBattuta ? 'outer' : 'inner', earlier.step);
+          break;
         }
-        const dU = curr.uPitch - prev.uPitch;
-        const dL = curr.lPitch - prev.lPitch;
-        const bothMoved = dU !== 0 && dL !== 0;
-        const similarMotion = bothMoved && Math.sign(dU) === Math.sign(dL);
-        const measureIdx = Math.floor(curr.step / barSteps);
-        const onBeat1 = (curr.step % barSteps) === 0;
-
-        const prevIsP8 = prev.semiMod === 0;
-        const currIsP8 = curr.semiMod === 0;
-        const prevIsP5 = prev.semiMod === 7 && prev.iv.simpleGeneric === 5;
-        const currIsP5 = curr.semiMod === 7 && curr.iv.simpleGeneric === 5;
-        const prevIsDim5 = prev.semiMod === 6 && prev.iv.simpleGeneric === 5;
-
-        // §42 Consecutive 5ths, 8ves, unisons (including contrary motion and unison<->octave!)
-        if ((prevIsP8 && currIsP8) || (prevIsP5 && currIsP5)) {
-          const kind = currIsP8 ? 'Oktav-/Prim-Parallelen' : 'Quintparallelen';
-          addV('R42_PAR_5_8', curr.step, `Verbotene ${kind} zwischen ${VOICE_NAMES_DE[uId]} und ${VOICE_NAMES_DE[lId]} (§42).`, [uId, lId], currIsP8 ? 'octaves' : 'fifths', prev.step);
-        }
-
-        // §42 Unequal fifths: d5 -> P5 prohibited! (P5 -> d5 allowed in >=3v)
-        if (prevIsDim5 && currIsP5) {
-          addV('R42_PAR_5_8', curr.step, `Verbotene Folge verminderte → reine Quinte (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §42).`, [uId, lId], 'unequal', prev.step);
-        } else if (numVoices === 2 && prevIsP5 && curr.semiMod === 6 && curr.iv.simpleGeneric === 5) {
-          addV('R42_PAR_5_8', curr.step, `Quinte → verminderte Quinte im 2-stimmigen Satz verboten (§42).`, [uId, lId], 'unequal', prev.step);
-        }
-
-        // §44 & §45 Similar (hidden) motion to 5th or 8ve
-        if (similarMotion && (currIsP5 || currIsP8) && curr.semiAbs > 0) {
-          const hPrev = harmonyAtStep[curr.step - 1];
-          const hCurr = harmonyAtStep[curr.step];
-          const diffChord = hPrev !== hCurr;
-
-          if (isOuterPair && diffChord) {
-            const allowedFinal8ve = currIsP8 && measureIdx === measures - 1 && onBeat1 && Math.abs(dU) <= 2;
-            if (!allowedFinal8ve) {
-              if (onBeat1) {
-                const upperStep = Math.abs(dU) <= 2;
-                addV('R44_HIDDEN_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf Takt-Eins${upperStep ? ' (mit Oberstimmenschritt)' : ''} (§44).`, [uId, lId], upperStep ? 'step' : 'leap', prev.step);
-              } else {
-                addV('Y44_UPBEAT_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf leichter Zählzeit (§44).`, [uId, lId], null, prev.step);
-              }
-            }
-          } else if (!isOuterPair && Math.abs(dU) > 2 && Math.abs(dL) > 2) {
-            // §45 Inner voices: allowed if one voice moves stepwise OR one note was in previous harmony
-            const commonPrevHarmonyTone = hPrev?.chord?.pcsSet.has(mod12(curr.uPitch)) || hPrev?.chord?.pcsSet.has(mod12(curr.lPitch));
-            if (!commonPrevHarmonyTone) {
-              addV('Y44_UPBEAT_OUT', curr.step, `Gerade Sprungbewegung in ${currIsP8 ? 'Oktave' : 'Quinte'} ohne gemeinsamen Ton (§45).`, [uId, lId], null, prev.step);
-            }
-          }
-        }
-
-        // §37 Aesthetic preference for contrary/oblique motion in outer voices on harmony changes
-        if (isOuterPair && similarMotion && onBeat1) {
-          addV('G37_SIMILAR', curr.step, 'Gerade Bewegung der Außenstimmen auf Takt-Eins (Gegenbewegung bevorzugt, §37).', [uId, lId]);
-        }
-
-        // §40 Consecutive parallel 3rds, 4ths or 6ths (> 3 consecutive intervals in parallel motion)
-        const currIs3 = (curr.semiMod === 3 || curr.semiMod === 4) && curr.iv.simpleGeneric === 3;
-        const prevIs3 = (prev.semiMod === 3 || prev.semiMod === 4) && prev.iv.simpleGeneric === 3;
-        const currIs4 = curr.semiMod === 5 && curr.iv.simpleGeneric === 4;
-        const prevIs4 = prev.semiMod === 5 && prev.iv.simpleGeneric === 4;
-        const currIs6 = (curr.semiMod === 8 || curr.semiMod === 9) && curr.iv.simpleGeneric === 6;
-        const prevIs6 = (prev.semiMod === 8 || prev.semiMod === 9) && prev.iv.simpleGeneric === 6;
-
-        const equalDuration = !floridPair || (prev.endStep ?? curr.step) - prev.step
-          === (curr.endStep ?? events[eIdx + 1]?.step ?? totalSteps) - curr.step;
-        if (similarMotion && equalDuration && prevIs3 && currIs3) {
-          par3Count++;
-          if (par3Count === 3) { // 4th consecutive 3rd in parallel motion!
-            addV('Y40_PAR_3_6', curr.step, `Mehr als 3 parallele Terzen in Folge (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §40).`, [uId, lId]);
-          }
-        } else {
-          par3Count = 0;
-        }
-
-        if (similarMotion && equalDuration && prevIs4 && currIs4) {
-          par4Count++;
-          if (par4Count === 3) {
-            addV('Y40_PAR_3_6', curr.step, `Mehr als 3 parallele Quarten in Folge (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §40).`, [uId, lId]);
-          }
-        } else {
-          par4Count = 0;
-        }
-
-        if (similarMotion && equalDuration && prevIs6 && currIs6) {
-          par6Count++;
-          if (par6Count === 3) {
-            addV('Y40_PAR_3_6', curr.step, `Mehr als 3 parallele Sexten in Folge (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §40).`, [uId, lId]);
-          }
-        } else {
-          par6Count = 0;
-        }
-
-        // §46 & §51Ab Consecutive 2nds, 7ths, 9ths
-        const prevIs2 = prev.semiAbs === 1 || prev.semiAbs === 2;
-        const currIs2 = curr.semiAbs === 1 || curr.semiAbs === 2;
-        if (prevIs2 && currIs2) {
-          const involvesCrossing = (prev.lPitch > prev.uPitch) || (curr.lPitch > curr.uPitch);
-          if (curr.semiAbs === 1 || involvesCrossing) {
-            addV('R67_VERT_DISS', curr.step, `Zwei aufeinanderfolgende Sekunden (${involvesCrossing ? 'bei Stimmkreuzung §51Ab' : 'mit kleiner Sekunde §46A'}) verboten.`, [uId, lId], 'chord');
+      } else {
+        // On upbeat: check §43A-C & double-oblique exceptions (PDF pp. 34-35)
+        const bothStartTogether = curr.uOnset && curr.lOnset;
+        const excA = netContrary && !bothStartTogether;
+        const uNct1 = nctMap.get(uId)[earlier.uNoteIdx];
+        const lNct1 = nctMap.get(lId)[earlier.lNoteIdx];
+        const uNct2 = nctMap.get(uId)[curr.uNoteIdx];
+        const lNct2 = nctMap.get(lId)[curr.lNoteIdx];
+        const anyTrueNct = !isChordToneAtStep(uNct1, earlier.step)
+          || !isChordToneAtStep(lNct1, earlier.step)
+          || !isChordToneAtStep(uNct2, curr.step)
+          || !isChordToneAtStep(lNct2, curr.step);
+        const anyUpbeatPassingCT = isUpbeatPassingChordTone(voices[uId].notes, earlier.uNoteIdx, earlier.step, keyCtx, quarter, barSteps)
+          || isUpbeatPassingChordTone(voices[lId].notes, earlier.lNoteIdx, earlier.step, keyCtx, quarter, barSteps)
+          || isUpbeatPassingChordTone(voices[uId].notes, curr.uNoteIdx, curr.step, keyCtx, quarter, barSteps)
+          || isUpbeatPassingChordTone(voices[lId].notes, curr.lNoteIdx, curr.step, keyCtx, quarter, barSteps);
+        const excB = anyTrueNct || anyUpbeatPassingCT;
+        const excC = (earlier.step % barSteps) !== (curr.step % barSteps);
+        const excDoubleOblique = (earlier.step % barSteps !== 0)
+          && ((earlier.uOnset && !earlier.lOnset && !curr.uOnset && curr.lOnset)
+            || (!earlier.uOnset && earlier.lOnset && curr.uOnset && !curr.lOnset));
+        if (!excA && !excB && !excC && !excDoubleOblique) {
+          if (numVoices >= 5) {
+            // §43: Starting from 5 voices and above, upbeat separated 5ths/8ves are allowed without extra conditions
+          } else if (numVoices >= 4) {
+            // §43 Fn. 23 [YELLOW-BG]: In difficult cases allowed in 4 voices on upbeat
+            addV('Y43_UPBEAT_5_8', curr.step, `Nahe ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher leichter Zählzeit (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43 Fn. 23).`, [uId, lId], null, earlier.step);
           } else {
-            addV('Y46_DISS_MOTION', curr.step, `Zwei aufeinanderfolgende Sekunden (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §46A).`, [uId, lId]);
+            const isHardUpbeat = (isOuterPair || numVoices === 2) && !netContrary;
+            addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher Zählzeit (Abstand ${gapSteps / quarter} Viertel < 1 Takt, ${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId], isHardUpbeat ? 'outer' : 'inner', earlier.step);
           }
-        }
-        const prevIs79 = prev.semiMod === 10 || prev.semiMod === 11 || (prev.semiAbs >= 13 && (prev.semiMod === 1 || prev.semiMod === 2));
-        const currIs79 = curr.semiMod === 10 || curr.semiMod === 11 || (curr.semiAbs >= 13 && (curr.semiMod === 1 || curr.semiMod === 2));
-        if (prevIs79 && currIs79) {
-          if (isOuterPair) {
-            addV('Y46_DISS_MOTION', curr.step, 'Aufeinanderfolgende Septimen/Nonen zwischen den Außenstimmen (§46B).', [uId, lId]);
-          } else if (curr.semiMod === 11 || curr.semiAbs === 13) {
-            // §46B: Harsh M7 or m9 in non-outer voices requires a 3rd voice forming a consonance with one of the notes
-            const hasConsonant3rd = activeVoiceIds.some(oId => {
-              if (oId === uId || oId === lId) return false;
-              const oSt = voices[oId].atStep[curr.step];
-              if (!oSt) return false;
-              const mU = mod12(Math.abs(oSt.pitch - curr.uPitch));
-              const mL = mod12(Math.abs(oSt.pitch - curr.lPitch));
-              const cons = (m) => m === 0 || m === 3 || m === 4 || m === 7 || m === 8 || m === 9;
-              return cons(mU) || cons(mL);
-            });
-            if (!hasConsonant3rd) {
-              addV('Y46_DISS_MOTION', curr.step, 'Aufeinanderfolgende scharfe Septime/None ohne konsonierende Drittstimme (§46B).', [uId, lId]);
-            }
-          }
-        }
-
-        // §43 5ths or 8ves separated by 1+ notes: gap between END of first and START of second must be >= 1 measure (4 quarters)
-        // in adjacent harmonies (Artinfuser PDF p. 34: "two half notes or four quarter notes in 4/4")!
-        if ((currIsP5 || currIsP8) && curr.step >= scoreFromStep) {
-          for (let back = eIdx - 2; back >= 0; back--) {
-            const earlier = events[back];
-            const earlierEndStep = earlier.endStep ?? events[back + 1].step;
-            const gapSteps = curr.step - earlierEndStep;
-            if (gapSteps >= barSteps) break;
-
-            const samePerfKind = (currIsP8 && earlier.semiMod === 0)
-              || (currIsP5 && earlier.semiMod === 7 && earlier.iv.simpleGeneric === 5);
-            if (!samePerfKind) continue;
-            if (earlier.uPitch === curr.uPitch && earlier.lPitch === curr.lPitch) continue; // stationary ornamented 5th/8ve
-
-            const h1 = harmonyAtStep[earlier.step];
-            const h2 = harmonyAtStep[curr.step];
-            const nonAdjacentHarmonies = h1 && h2 && Math.abs(h2.index - h1.index) > 1;
-            if (nonAdjacentHarmonies) continue;
-
-            const netDU = curr.uPitch - earlier.uPitch;
-            const netDL = curr.lPitch - earlier.lPitch;
-            const netContrary = netDU !== 0 && netDL !== 0 && Math.sign(netDU) === -Math.sign(netDL);
-
-            if (onBeat1) {
-              // §43 Bottom of p. 34: allowed on beat 1 ONLY in final cadence with contrary motion;
-              // RED for outer voices in similar motion with gap <= 2 quarters (or 2v); YELLOW for inner / contrary / >= 3 quarters!
-              const allowedFinalCadence = measureIdx === measures - 1 && netContrary;
-              if (!allowedFinalCadence) {
-                const isHardBattuta = (isOuterPair || numVoices === 2) && !netContrary && gapSteps <= half;
-                addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} (Abstand ${gapSteps / quarter} Viertel < 1 Takt) auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId], isHardBattuta ? 'outer' : 'inner', earlier.step);
-                break;
-              }
-            } else {
-              // On upbeat: check §43A-C & double-oblique exceptions (PDF pp. 34-35)
-              const bothStartTogether = curr.uOnset && curr.lOnset;
-              const excA = netContrary && !bothStartTogether;
-              const uNct1 = nctMap.get(uId)[earlier.uNoteIdx];
-              const lNct1 = nctMap.get(lId)[earlier.lNoteIdx];
-              const uNct2 = nctMap.get(uId)[curr.uNoteIdx];
-              const lNct2 = nctMap.get(lId)[curr.lNoteIdx];
-              const anyTrueNct = !isChordToneAtStep(uNct1, earlier.step)
-                || !isChordToneAtStep(lNct1, earlier.step)
-                || !isChordToneAtStep(uNct2, curr.step)
-                || !isChordToneAtStep(lNct2, curr.step);
-              const anyUpbeatPassingCT = isUpbeatPassingChordTone(voices[uId].notes, earlier.uNoteIdx, earlier.step, keyCtx, quarter, barSteps)
-                || isUpbeatPassingChordTone(voices[lId].notes, earlier.lNoteIdx, earlier.step, keyCtx, quarter, barSteps)
-                || isUpbeatPassingChordTone(voices[uId].notes, curr.uNoteIdx, curr.step, keyCtx, quarter, barSteps)
-                || isUpbeatPassingChordTone(voices[lId].notes, curr.lNoteIdx, curr.step, keyCtx, quarter, barSteps);
-              const excB = anyTrueNct || anyUpbeatPassingCT;
-              const excC = (earlier.step % barSteps) !== (curr.step % barSteps);
-              const excDoubleOblique = (earlier.step % barSteps !== 0)
-                && ((earlier.uOnset && !earlier.lOnset && !curr.uOnset && curr.lOnset)
-                  || (!earlier.uOnset && earlier.lOnset && curr.uOnset && !curr.lOnset));
-              if (!excA && !excB && !excC && !excDoubleOblique) {
-                if (numVoices >= 5) {
-                  // §43: Starting from 5 voices and above, upbeat separated 5ths/8ves are allowed without extra conditions
-                } else if (numVoices >= 4) {
-                  // §43 Fn. 23 [YELLOW-BG]: In difficult cases allowed in 4 voices on upbeat
-                  addV('Y43_UPBEAT_5_8', curr.step, `Nahe ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher leichter Zählzeit (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43 Fn. 23).`, [uId, lId], null, earlier.step);
-                } else {
-                  const isHardUpbeat = (isOuterPair || numVoices === 2) && !netContrary;
-                  addV('R43_BATTUTA', curr.step, `Nachschlagende ${currIsP8 ? 'Oktaven' : 'Quinten'} auf gleicher Zählzeit (Abstand ${gapSteps / quarter} Viertel < 1 Takt, ${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §43).`, [uId, lId], isHardUpbeat ? 'outer' : 'inner', earlier.step);
-                }
-                break;
-              }
-            }
-          }
+          break;
         }
       }
     }
@@ -2883,6 +3036,8 @@ function checkSuspensions(ctx) {
 
 // One function per group of rules. As a single function they were too large for the JavaScript engine to optimise,
 // which more than doubled the time of every search.
+const LINE_CHECKS = [checkMotionDensity, checkLeaps, checkMelodicTritones, checkMotifs, checkStagnation];
+
 const CHECKS = [
   checkRhythm, checkRegisters, checkHarmony, checkOuterTones, checkMelodies, checkCommonRepeat,
   checkVerticals, checkTritoneResolution, checkVoicePairs, checkParallelBlocks, checkSuspensions,

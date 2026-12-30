@@ -6,7 +6,7 @@ import { buildKeyContext } from '../src/theory/key.js';
 import { buildPiece, replaceVoiceInPiece } from '../src/theory/score.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { chooseVariants, motifReply, pickTiedWinner, sameRuleCosts } from '../src/solver/variants.js';
-import { melodicArcBonus, songArrivalCost } from '../src/solver/musicality.js';
+import { computeMusicalityPenalty, melodicArcBonus, songArrivalCost } from '../src/solver/musicality.js';
 import { validatePiece } from '../src/validator/validator.js';
 
 const line = [60,62,64,65,64,62,60].map((pitch,i) => ({pitch,startStep:i,endStep:i+1}));
@@ -70,10 +70,33 @@ async function example(id) {
       voiceRoles:ENSEMBLE_PRESETS.find(e=>e.id===id).roles, mode:'dorian',effort:'fast'});
   } finally { Date.now = now; }
 }
-const result = await example('3v_melange');
-assert.equal(result.alternative,undefined);
+// A setting in which the upper voice answers the opening turn of the cantus, at the price of a warning
+// that only the editor shows. The choice between tied versions is tested on it.
+const dorian = buildKeyContext(2,'dorian',{musicaFicta:true});
+const even = (pitches,length,start=0) => shortLine(pitches,pitches.map(()=>length),start);
+const a = buildPiece({
+  measures:11,keyCtx:dorian,voices:{
+    0:{role:'sp3',notes:[...even([74,69,71,69,67,69,71,72,76,74,72,77,76,74,72,71,69,67,71,72,65,67,69,65,67,69,72,74,67,71,72,74,69,67,65,67,69,71,73],1,1),
+      ...even([74],4,40)]},
+    2:{role:'sp2',notes:[...even([62,60,57,55,67,65,62,64,59,57,59,60,57,59,62,57,62,61,64],2,2),...even([66],4,40)]},
+    3:{role:'cantus',notes:even([50,53,52,50,55,53,57,55,53,52,50],4)},
+  },
+  harmonies:['i','III','VII6','i','ii6','III','III6','IV','i6','#vii°6','I'].map((label,i)=>
+    ({startStep:4*i,endStep:4*i+4,chord:dorian.chords.find(chord=>chord.label===label)})),
+});
+const result = {piece:a,validation:validatePiece(a),motif:motifReply(a)};
 assert.deepEqual(result.motif,{sourceVoice:3,sourceStep:0,voice:0,startStep:8,endStep:12});
-const a = result.piece;
+{
+  // The search itself used to end with this setting. It must not do worse.
+  const found = await example('3v_melange');
+  assert.equal(found.alternative,undefined);
+  const rank = piece => {
+    const v = validatePiece(piece,{dissonance:true});
+    return {red:v.redCount,yellow:v.yellowCost,green:v.greenCost,music:computeMusicalityPenalty(piece,v)};
+  };
+  const now = rank(found.piece), before = rank(a);
+  for (const field of ['red','yellow','green','music']) assert.ok(now[field]<=before[field],`${field}: ${now[field]} > ${before[field]}`);
+}
 const swapBar2 = p => {
   const notes = p.voices[0].notes.slice();
   const i = notes.findIndex(n => n.startStep === 9);

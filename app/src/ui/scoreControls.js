@@ -1,4 +1,5 @@
 import { textureIssues } from '../solver/texture.js';
+import { action, element, uiText } from './dom.js';
 import { issueOrigin, issuePosition } from './diagnostics.js';
 import { formatSpelling, getLang, MODE_LABELS, TONIC_NAMES, voiceName, voiceRoleLabel } from './i18n.js';
 import { buildKeyContext, mod12, spellPitch } from '../theory/key.js';
@@ -8,19 +9,7 @@ import { rebarScore, reviseScore, suggestChord } from '../theory/checkedScore.js
 import { lockSteps, intersects, lockWindow, toggleLock } from '../theory/locks.js';
 import { changeHarmony, makeChord } from '../theory/harmonyEdit.js';
 
-export function uiText(de,en) { return getLang()==='de' ? de : en; }
-export function element(type, text, cls) {
-  const node = document.createElement(type);
-  if (text != null) node.textContent = text;
-  if (cls) node.className = cls;
-  return node;
-}
-export function action(text, handler) {
-  const button = element('button', text, 'btn-sm');
-  button.type = 'button';
-  button.onclick = handler;
-  return button;
-}
+export { uiText, element, action };
 
 // Keep both auditions on the same musical time axis, including pickups and
 // scores lifted to a finer grid by the editor or fifth species.

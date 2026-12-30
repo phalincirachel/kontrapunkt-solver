@@ -421,8 +421,10 @@ export function initMelodyEditor(onChange, options = {}) {
     step = Math.max(0, Math.min((draft.measures + 1) * editorBar() - 1, at));
     keyboardPosition = undefined;
     reportError('');
-    render();
+    // The change handler supplies the draft's key and ranges in one redraw.
+    const previousGeometry = geometry;
     onChange(draft);
+    if (geometry === previousGeometry) render();
   }
 
   function commit(next, at = step, nextClef = clef, preserveRange = false) {
@@ -898,7 +900,6 @@ export function initMelodyEditor(onChange, options = {}) {
     width = staff.clientWidth;
     render();
   }).observe(staff);
-  render();
 
   return {
     get draft() { return draft; },
@@ -943,18 +944,14 @@ export function initMelodyEditor(onChange, options = {}) {
         commit(next, step, clefForMelody(next, voiceId));
       }, false);
     },
-    setKey(nextKeyCtx) {
-      if (keyCtx?.fifths === nextKeyCtx?.fifths && keyCtx?.root === nextKeyCtx?.root) return;
+    setContext(nextKeyCtx, nextRanges) {
       keyCtx = nextKeyCtx;
-      render();
-    },
-    setVocalRanges(nextRanges) {
       vocalRanges = nextRanges || VOCAL_RANGES;
       render();
     },
     setVoice(id) { if (id !== voiceId) clearRange(); voiceId = id; clef = clefForMelody(draft, id); render(); },
     setPlayback(at) { playbackStep = at; mark(geometry.playback, at, 22); },
-    refreshLocale() { if (voiceId === 2) render(); else paint(); },
+    refreshLocale() { if (voiceId === 2) render(); else if (geometry) paint(); },
     getMode() { return mode; },
   };
 }

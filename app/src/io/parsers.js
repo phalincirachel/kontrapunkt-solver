@@ -56,6 +56,7 @@ export const PRESET_CANTUS_FIRMI = Object.freeze([
   },
 ]);
 
+// `disabled` melodies are not offered for selection. The tests still use them.
 export const PRESET_MELODIES = Object.freeze([
   {
     id: 'florid_study',
@@ -68,6 +69,7 @@ export const PRESET_MELODIES = Object.freeze([
   },
   {
     id: 'innsbruck_ich_muss_dich_lassen',
+    disabled: true,
     name: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur, 3/4)',
     meter: '3/4',
     suggestedMode: 'major',
@@ -77,6 +79,7 @@ export const PRESET_MELODIES = Object.freeze([
   },
   {
     id: 'l_homme_arme',
+    disabled: true,
     name: "L'homme armé (D-Dorisch, 3/4)",
     meter: '3/4',
     suggestedMode: 'dorian',

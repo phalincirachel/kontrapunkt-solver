@@ -43,12 +43,14 @@ const ALL_MODULES = [
   'src/solver/fixedMelody.js',
   'src/solver/speciesFive.js',
   'src/solver/profileSearch.js',
+  'src/solver/refine.js',
   'src/solver/solver.js',
   'src/solver/composeAround.js',
   'src/solver/recompose.js',
   'src/worker/solverPool.js',
   'src/worker/solver.worker.js',
   'src/ui/i18n.js',
+  'src/ui/dom.js',
   'src/ui/audioPlayer.js',
   'src/ui/notation.js',
   'src/ui/staffInteraction.js',
@@ -72,6 +74,13 @@ function normalizeRel(fromModule, spec) {
 
 function transformModuleToCommonFactory(relPath, code) {
   let out = code.replace(/import\.meta\.url/g, '"https://localhost/"');
+
+  // Lazy imports must also resolve from the bundle when opened via file://.
+  out = out.replace(/\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g, (_, spec) => {
+    const target = normalizeRel(relPath, spec);
+    if (!moduleSet.has(target)) missingImports.push(`${relPath} -> ${target}`);
+    return `Promise.resolve().then(() => __require(${JSON.stringify(target)}))`;
+  });
 
   // Transform `import { a, b as c } from './foo.js';` (single or multi-line)
   out = out.replace(/^\s*import\s*\{([\s\S]*?)\}\s*from\s*['"]([^'"]+)['"];?\s*$/gm, (_, importsList, spec) => {
@@ -142,13 +151,16 @@ const bundleScript = `(function() {
   const __FACTORIES = {\n${registryEntries.join(',\n')}\n  };
   ${runtimeCore}
 
-  // Create inline Blob Worker from the exact same factory map!
-  try {
+  // Serialize the worker code only on the first search, then reuse it for helpers.
+  let workerUrl;
+  window.__getSolverWorkerUrl = () => {
+    if (workerUrl) return workerUrl;
     const fnEntries = Object.keys(__FACTORIES).map(k => JSON.stringify(k) + ": " + __FACTORIES[k].toString()).join(",\\n");
     const workerCode = '"use strict";\\nconst __FACTORIES = {' + fnEntries + '};\\n' + ${JSON.stringify(runtimeCore)} + '\\nconst req = __createRuntime(__FACTORIES); req("src/worker/solver.worker.js");';
     const blob = new Blob([workerCode], { type: 'application/javascript' });
-    window.__INLINE_SOLVER_WORKER_BLOB_URL__ = URL.createObjectURL(blob);
-  } catch (e) {}
+    workerUrl = URL.createObjectURL(blob);
+    return workerUrl;
+  };
 
   const __req = __createRuntime(__FACTORIES);
   __req("src/ui/main.js").initApp();
@@ -160,15 +172,20 @@ new vm.Script(bundleScript);
 const indexHtml = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
 const safeScript = `<script>\n${bundleScript.replace(/<\/script/gi, '<\\/script')}\n</script>`;
 const vendorPath = './vendor/vexflow-bravura.js';
-const vendorTag = `<script src="${vendorPath}"></script>`;
+const vendorTag = `<script defer src="${vendorPath}"></script>`;
 if (!indexHtml.includes(vendorTag)) throw new Error('VexFlow script tag missing from index.html.');
 const vendorCode = fs.readFileSync(path.join(appRoot, vendorPath), 'utf8').replace(/\n\/\/# sourceMappingURL=.*$/, '');
 const notices = ['vexflow-LICENSE.txt', 'bravura-LICENSE.txt']
   .map(filename => fs.readFileSync(path.join(appRoot, 'vendor', filename), 'utf8')).join('\n');
 new vm.Script(vendorCode);
 const standaloneHtml = indexHtml
+  .replace(/^.*<!-- (?:Browsers refuse modules|Fetch everything the two).*-->\r?\n/gm, '')
+  .replace(/^\s*<script data-source-only>.*<\/script>\r?\n/gm, '')
+  .replace(/^\s*<link data-source-only [^>]*>\r?\n/gm, '')
   .replace(vendorTag, () => `<!--\n${notices}\n-->\n<script>\n${vendorCode.replace(/<\/script/gi, '<\\/script')}\n</script>`)
   .replace(/<script type="module">[\s\S]*?<\/script>/, () => safeScript);
+
+if (standaloneHtml.includes('data-source-only')) throw new Error('Source-only tags left in the standalone page.');
 
 const outPath = path.join(appRoot, 'standalone.html');
 fs.writeFileSync(outPath, standaloneHtml, 'utf8');

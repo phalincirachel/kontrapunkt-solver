@@ -4,6 +4,42 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Counterpoint</title>
+  <!-- Browsers refuse modules from file://, so a double-clicked index.html hands over to the bundled page. -->
+  <script data-source-only>if (location.protocol === 'file:') location.replace('./standalone.html');</script>
+  <!-- Fetch everything the two input panels need at once, instead of one import level after another; then the score side. -->
+  <link data-source-only rel="preload" as="script" href="./vendor/vexflow-bravura.js">
+  <link data-source-only rel="modulepreload" href="./src/ui/main.js">
+  <link data-source-only rel="modulepreload" href="./src/theory/meter.js">
+  <link data-source-only rel="modulepreload" href="./src/theory/score.js">
+  <link data-source-only rel="modulepreload" href="./src/theory/constants.js">
+  <link data-source-only rel="modulepreload" href="./src/theory/key.js">
+  <link data-source-only rel="modulepreload" href="./src/io/parsers.js">
+  <link data-source-only rel="modulepreload" href="./src/ui/paneLayout.js">
+  <link data-source-only rel="modulepreload" href="./src/ui/dom.js">
+  <link data-source-only rel="modulepreload" href="./src/ui/i18n.js">
+  <link data-source-only rel="modulepreload" href="./src/ui/notation.js">
+  <link data-source-only rel="modulepreload" href="./src/io/musicxml.js">
+  <link data-source-only rel="modulepreload" href="./src/theory/harmonyEdit.js">
+  <link data-source-only rel="modulepreload" href="./src/ui/audioPlayer.js">
+  <link data-source-only rel="modulepreload" href="./src/ui/melodyEditor.js">
+  <link data-source-only rel="modulepreload" href="./src/ui/staffInteraction.js">
+  <link data-source-only rel="modulepreload" href="./src/ui/melodyDraft.js">
+  <link data-source-only rel="modulepreload" href="./src/validator/ruleProfile.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/validator/validator.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/theory/barLeap.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/theory/floridRhythm.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/validator/nct.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/theory/phrase.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/theory/dissonance.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/theory/checkedScore.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/theory/locks.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/ui/ruleMenu.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/ui/ruleHelpDe.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/ui/scoreControls.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/solver/texture.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/ui/diagnostics.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/ui/resultEditor.js" fetchpriority="low">
+  <link data-source-only rel="modulepreload" href="./src/ui/scoreRenderer.js" fetchpriority="low">
   <style>
     :root {
       color-scheme: light;
@@ -35,8 +71,9 @@
     }
     .wrap { max-width: 1460px; margin: auto; padding: 14px clamp(14px, 2.2vw, 30px) 36px; }
     main { min-height: 100svh; }
-    main[aria-busy="true"] { visibility: hidden; }
-    #startupStatus { position: absolute; inset: 0 0 auto; color: var(--muted); }
+    main[aria-busy="true"], main[aria-busy="true"] + footer, #resultSection[aria-busy="true"] { visibility: hidden; }
+    main[data-starting] :is(#appTitle, #melodyTitle, #settingsTitle) { visibility: visible; }
+    #startupStatus { color: var(--muted); }
     .page-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 14px; padding-bottom: 12px; }
     .page-header p { color: var(--muted); font-size: 0.83rem; }
     .page-header-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px; }
@@ -625,23 +662,70 @@
       .settings .pane-scroll > .check-row { margin-top: 6px; }
       .run-options { margin-top: 8px; padding-top: 8px; gap: 6px; }
     }
-    @media (max-width: 925px) {
-      .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; gap: 12px; }
-      .pane-cantus, .settings, #resultSection {
-        grid-column: 1;
-        grid-row: auto;
+    @media (max-width: 925px), (hover: none) and (pointer: coarse) {
+      body { background: #faf9f5; }
+      .workspace {
+        grid-template-columns: minmax(0, 1fr) 336px;
+        grid-template-rows: auto auto;
+        gap: 0 clamp(24px, 3vw, 40px);
+      }
+      .pane {
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        padding: 0;
+      }
+      .pane-cantus, .settings, .settings[data-collapsed="true"], #resultSection {
         position: static;
+        display: block;
         height: auto !important;
+        min-height: 0;
         max-height: none !important;
         overflow: visible !important;
+        background: transparent;
+      }
+      .pane-cantus { grid-column: 1; grid-row: 1; }
+      .settings, .settings[data-collapsed="true"] {
+        grid-column: 2;
+        grid-row: 1;
+        padding: 0 0 0 24px;
+        border-left: 1px solid var(--border);
+        container-type: normal;
+      }
+      .settings[data-collapsed="true"] > .pane-scroll { display: block; }
+      #resultSection {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        margin-top: 28px;
+        padding: 20px 0 0;
+        border-top: 1px solid var(--border);
       }
       .pane-scroll { overflow: visible !important; margin-right: 0 !important; padding-right: 0 !important; }
-      .settings, .settings[data-collapsed="true"] { padding: 14px 15px; container-type: normal; }
-      .settings[data-collapsed="true"] > .pane-scroll { display: block; }
-      .pane-splitter:not(#splitScoreRules), .pane-edge-bottom, .ensemble-rail-tab { display: none !important; }
-      #splitScoreRules { height: 28px; }
+      .pane-splitter, .pane-edge-bottom, .ensemble-rail-tab { display: none !important; }
+      #scoreContainer,
+      #resultSection:not([data-blank])[data-paper-sized] #scoreContainer {
+        height: auto;
+        max-height: none;
+        overflow-x: auto;
+        overflow-y: visible;
+        scrollbar-gutter: auto;
+      }
+      .rule-heading { margin-top: 19px; }
+    }
+    @media (max-width: 925px), (hover: none) and (pointer: coarse) and (max-height: 560px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; gap: 12px; }
+      .pane-cantus, .settings, .settings[data-collapsed="true"], #resultSection {
+        grid-column: 1;
+        grid-row: auto;
+      }
+      .settings, .settings[data-collapsed="true"] {
+        margin-top: 12px;
+        padding: 18px 0 0;
+        border-left: 0;
+        border-top: 1px solid var(--border);
+      }
       .voice-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: 24px; }
-      #resultSection { margin-top: 0; }
+      #resultSection { margin-top: 12px; }
     }
     @media (max-width: 560px) {
       .mixer-popover {
@@ -658,10 +742,9 @@
       .mixer-toggle { font-size: 0.7rem; }
     }
     @media (max-width: 500px) {
-      .wrap { padding: 12px 10px 32px; }
-      .pane { padding: 12px; border-radius: 8px; }
+      .wrap { padding: 14px 12px 36px; }
       h1 { font-size: clamp(1.42rem, 7vw, 1.9rem); }
-      .page-header { margin-bottom: 12px; padding-bottom: 10px; gap: 5px; }
+      .page-header { margin-bottom: 16px; padding-bottom: 12px; gap: 5px; }
       .page-header-actions > button { padding-inline: 7px; }
       .voice-row { grid-template-columns: 5.7rem minmax(0, 1fr); }
       .editor-actions .btn-sm { padding-inline: 7px; }
@@ -774,22 +857,8 @@
   </style>
 </head>
 <body>
-  <div class="wrap" id="startupStatus" role="status">Please enable JavaScript to load the score.</div>
-  <script>
-    {
-      const status = document.getElementById('startupStatus');
-      let de = false;
-      try { de = localStorage.getItem('counterpoint_lang') === 'de'; } catch { /* Storage is optional. */ }
-      if (de) status.lang = 'de';
-      status.textContent = de ? 'Partitur wird geladen…' : 'Loading score…';
-      window.addEventListener('load', () => {
-        if (!status.isConnected) return;
-        status.textContent = de
-          ? 'Die Partitur konnte nicht geladen werden. Bitte lade die Seite neu oder öffne die Offline-Version.'
-          : 'The score could not load. Reload the page or open the offline version.';
-      }, { once: true });
-    }
-  </script>
+  <noscript><div class="wrap">Please enable JavaScript to load the score.</div></noscript>
+  <div class="wrap" id="startupStatus" role="status" hidden></div>
   <main class="wrap" aria-busy="true">
     <header class="page-header">
       <h1 id="appTitle">Counterpoint</h1>
@@ -1006,7 +1075,7 @@
         <span class="splitter-grip" aria-hidden="true"></span>
       </div>
 
-      <section class="card pane pane-score" id="resultSection" aria-labelledby="resultTitle">
+      <section class="card pane pane-score" id="resultSection" aria-labelledby="resultTitle" aria-busy="true" data-blank>
         <div class="pane-scroll">
       <div id="scoreTools">
       <div class="section-heading">
@@ -1146,7 +1215,28 @@
       </a>
     </div>
   </footer>
-  <script src="./vendor/vexflow-bravura.js"></script>
+  <script>
+    {
+      const main = document.querySelector('main');
+      let de = false;
+      try { de = localStorage.getItem('counterpoint_lang') === 'de'; } catch { /* Storage is optional. */ }
+      if (de) {
+        document.documentElement.lang = 'de';
+        document.getElementById('appTitle').textContent = document.title = 'Kontrapunkt';
+        document.getElementById('settingsTitle').textContent = 'Besetzung';
+      }
+      main.dataset.starting = '';
+      window.addEventListener('load', () => {
+        if (!main.hasAttribute('aria-busy')) return;
+        const status = document.getElementById('startupStatus');
+        status.textContent = de
+          ? 'Die Partitur konnte nicht geladen werden. Bitte lade die Seite neu oder öffne die Offline-Version.'
+          : 'The score could not load. Reload the page or open the offline version.';
+        status.hidden = false;
+      }, { once: true });
+    }
+  </script>
+  <script defer src="./vendor/vexflow-bravura.js"></script>
   <script type="module">
     import { initApp } from './src/ui/main.js';
     initApp();

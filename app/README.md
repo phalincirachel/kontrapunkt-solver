@@ -100,10 +100,13 @@ node tests/repair-report.mjs $dir 190
 ## Architektur-Überblick (`src/`)
 - `src/theory/` – Stimmumfänge & Register (§11), Modi (§4), diatonisch korrekte Notenschreibweise (inkl. Melodisch Moll VI#/VII#) und Akkordvorrat (§8).
 - `src/validator/` – Referenzprüfung mit getrennter persönlicher Bewertung in **Rot (Verboten)**, **Gelb (Ausnahmefall)** und **Grün (Stilqualität)**.
-- `src/solver/` – Dreistufiger Solver:
+- `src/solver/` – Vierstufiger Solver:
   1. `skeleton.js`: Harmonie-, Kadenz- und Strukturgerüst-CSP (inkl. Spezies-4-Vorhalten & Brückenprüfung für bewegte Stimmen).
   2. `figures.js`: *Correct-by-Construction*-Figurengrammatik für Spezies 2 & 3 (Durchgänge, Wechselnoten, Doppelwechselnoten §68, Nota Cambiata §69).
   3. `solver.js`: Gekoppelte Taktsuche + **Large Neighborhood Search (LNS)** zur globalen Politur gegen den eingefrorenen Validator.
+  4. `refine.js`: Zweites Durchhören fertiger Sätze über einem Cantus firmus. Alle Begleitstimmen und inneren Akkorde sind gleichzeitig frei. Kurze Stellen werden gestört und Ton für Ton neu beruhigt, jedes Mal am ganzen Satz geprüft. Ein Ergebnis zählt nur, wenn es weniger rote oder gelbe Meldungen hat als der Ausgangssatz oder bei gleichen Meldungen besser klingt. Bleibt Gelb übrig oder kostet das Entfernen Klang, werden auch Sätze mit anderen Harmonien angehört. Lieder behalten ihre eigene Suche.
+- Im Browser verteilen sich alle vier Stufen auf bis zu sechs Helfer (`src/worker/solverPool.js`). Sie starten nach dem Laden der Seite im Leerlauf, damit die erste Suche nicht auf sie wartet. Gerüste, die wahrscheinlich als Nächstes gebraucht werden, entstehen schon nebenher. Genügt bei Spezies 5 das erste Gerüst nicht, suchen die Helfer die übrigen gleichzeitig, samt den floriden Stimmen darüber.
+- Bewertung und Prüfung bestehen aus vielen kleinen Funktionen, eine je Regel. Das ist auch eine Frage der Geschwindigkeit: Sehr lange Funktionen übersetzt der Browser immer wieder neu, und das dauerte zeitweise länger als die Suche selbst. Der Suche genügt oft die Auskunft „zu teuer“: Mit `stopWhen` hört die Prüfung auf, sobald das feststeht.
 - `speciesFive.js` arbeitet floride Stimmen auf einem Achtelraster über dem Harmoniegerüst aus. Der Validator prüft dabei alle Stimmen gemeinsam.
 - `melodyHarmony.js` klassifiziert die Töne der Vorgabe über benachbarte Harmonien. `fixedMelody.js` sucht die Begleitung auf den echten Einsatz- und Pausenzeitpunkten und prüft Kandidaten mit demselben Validator.
 - `src/io/` – Parser (Text, ABC, MIDI, MusicXML) & Exporter (MusicXML SATB, MusicXML Klavierauszug mit Überbindungen, MIDI).

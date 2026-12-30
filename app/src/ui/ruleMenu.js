@@ -1,6 +1,7 @@
 import { getLang, translateRuleTitle } from './i18n.js';
 import { RULE_HELP_DE, TOPICS_DE } from './ruleHelpDe.js';
-import { action, choice, element, uiText } from './scoreControls.js';
+import { action, element, uiText } from './dom.js';
+import { choice } from './scoreControls.js';
 import { PROFILE_RULES, normalizeProfile, profileRule } from '../validator/ruleProfile.js';
 
 const tr = uiText;

@@ -11,6 +11,7 @@ import {
   PRESET_MELODIES,
 } from '../io/parsers.js';
 import { initPaneLayout } from './paneLayout.js';
+import { initLegalDialog } from './legalDialog.js';
 import { action, uiText } from './dom.js';
 import { CLEFS } from './notation.js';
 import { exportMidiBytes, exportMusicXML } from '../io/musicxml.js';
@@ -196,6 +197,7 @@ export function initApp() {
       if (pop && !pop.hidden) positionMixerPopover(pop);
     },
   });
+  const legalDialog = initLegalDialog();
   const startRuleMenu = () => {
     ruleMenu = initRuleMenu(()=>{
       if (isSolving) cancelSolve();
@@ -1122,8 +1124,7 @@ export function initApp() {
     document.getElementById('coffeeMessage').textContent = uiText(
       'Die App ist kostenlos. Wenn du bei ihrer Erhaltung helfen möchtest, gib mir gerne einen Kaffee aus.',
       'This app is free. If you’d like to help keep it running, you can buy me a coffee.');
-    document.getElementById('coffeeStatus').textContent = document.getElementById('coffeeLink').href
-      ? '' : uiText('· Link folgt', '· Link pending');
+    legalDialog.localize();
     langToggleBtn.setAttribute('aria-label', t('langToggleTitle'));
     langToggleBtn.setAttribute('title', t('langToggleTitle'));
     for (const span of langToggleBtn.querySelectorAll('.lang-opt')) {

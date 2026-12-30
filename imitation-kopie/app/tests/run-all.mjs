@@ -27,6 +27,7 @@ for (const file of [
   'test-tasks-9-13.mjs',
   'test-improvements.mjs',
   'test-pickup-iso-2v.mjs',
+  'test-legal.mjs',
 ]) await import(`./${file}`);
 
 // Both §18 openings must reach the same next downbeat, with no collision

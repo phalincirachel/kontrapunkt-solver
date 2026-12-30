@@ -61,6 +61,7 @@ const ALL_MODULES = [
   'src/ui/resultEditor.js',
   'src/ui/scoreControls.js',
   'src/ui/paneLayout.js',
+  'src/ui/legalDialog.js',
   'src/ui/ruleHelpDe.js',
   'src/ui/ruleMenu.js',
   'src/validator/ruleProfile.js',

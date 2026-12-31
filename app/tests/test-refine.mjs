@@ -180,7 +180,7 @@ assert.equal(canRefine(buildPiece({ ...clumsy, voices: { ...clumsy.voices, 0: { 
 // searched, all at once, and they survive the journey
 for (const [cantusPitches, voiceRoles, further] of [
   [[62, 65, 64, 62, 65, 64, 62], { 0: 'sp5', 1: 'sp1', 3: 'cantus' }, 0],
-  [[62, 69, 67, 65, 64, 62], { 0: 'sp5', 2: 'cantus', 3: 'sp4' }, 3],
+  [[62, 69, 67, 65, 64, 62], { 0: 'sp5', 2: 'cantus', 3: 'sp4' }, 6], // three plans, each laid by the ordinary search and by the writer
 ]) {
   const channels = Array.from({ length: 6 }, () => new MessageChannel());
   const asked = [];

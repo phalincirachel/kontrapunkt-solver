@@ -7,6 +7,7 @@
     "test": "node tests/run-all.mjs",
     "test:rules": "node tests/test-validator.mjs",
     "test:presets": "node tests/preset-matrix.mjs",
+    "test:clean": "node tests/clean-matrix.mjs",
     "test:sp5": "node tests/species-five-matrix.mjs",
     "test:melody": "node tests/fixed-melody-matrix.mjs",
     "test:songs": "node tests/song-matrix.mjs",

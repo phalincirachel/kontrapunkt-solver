@@ -16,7 +16,7 @@ import { overlapCost, lowerIntervalMaskingCost } from './texture.js';
 import { pitchRegisterCost } from './entryPlan.js';
 import { earCost } from './ear.js';
 import { movesAsOne } from '../theory/dissonance.js';
-import { isChoraleSong, isPlainSong, isSongLine, notesHeldOverBars, phraseCadenceCost, phraseEndNotes, songChordColorCost, stressedToneCost, upbeatChordCost } from '../theory/phrase.js';
+import { isChoraleSong, isPlainSong, isSongLine, phraseCadenceCost, phraseEndNotes, songChordColorCost, stressedToneCost, upbeatChordCost } from '../theory/phrase.js';
 
 export const GREEN_COST_WEIGHT = 14;
 
@@ -149,7 +149,6 @@ export function computeMusicalityPenalty(piece, validation) {
   const companionRoles = activeVoiceIds.map(id => voices[id].role).filter(role => role !== 'melody');
   const choraleSong = !piece.foundation && isChoraleSong(songLine, companionRoles);
   const plainSong = isPlainSong(songLine, companionRoles);
-  const heldBars = choraleSong ? notesHeldOverBars(songMelody.notes, measures, barSteps) : [];
   const plainSetting = !activeVoiceIds.some(id => ['sp1', 'sp3', 'sp4', 'sp5'].includes(voices[id].role));
   const isModalB7 = keyCtx.isAncient && (keyCtx.mode === 'dorian' || keyCtx.mode === 'mixolydian' || keyCtx.mode === 'aeolian');
   const isPhrygian = keyCtx.mode === 'phrygian';
@@ -173,7 +172,7 @@ export function computeMusicalityPenalty(piece, validation) {
 
   const scene = {
     piece, validation, measures, activeVoiceIds, voices, harmonies, keyCtx, quarter, barSteps, qPerBar, ranges, totalSteps,
-    hasTruePickup, topId, botId, hasFixedMelody, songMelody, songLine, choraleSong, plainSong, heldBars, plainSetting,
+    hasTruePickup, topId, botId, hasFixedMelody, songMelody, songLine, choraleSong, plainSong, plainSetting,
     isModalB7, isPhrygian, isLydian, foreignNotesMoveAsOne, tally,
   };
 
@@ -858,8 +857,8 @@ function scoreDownbeatLine(scene, line, pen) {
 
 /** One tone dominating a moving voice; in a chorale, tones struck again without the song */
 function scoreRepeatedTones(scene, line, pen) {
-  const { choraleSong, heldBars, barSteps, piece, botId, songMelody } = scene;
-  const { track, pitches, vId, notes } = line;
+  const { choraleSong, barSteps, songMelody } = scene;
+  const { track, pitches, notes } = line;
   // Discourage pitch hammering (single pitch dominating > 20% of a florid line)
   if (!choraleSong && (track.role === 'sp2' || track.role === 'sp3' || track.role === 'sp5') && pitches.length >= 8) {
     const pCounts = new Map();
@@ -870,13 +869,8 @@ function scoreRepeatedTones(scene, line, pen) {
     }
   }
 
-  // Chord parts strike a tone again only with the song; otherwise the common tone lies.
+  // Chord parts rather move on than strike a tone again while the song holds its own.
   if (choraleSong) {
-    // Under a tied note of the song the whole chord lies over the barline.
-    for (const [m, held] of heldBars.entries()) {
-      const barline = m * barSteps;
-      if (held && track.atStep[barline]?.isOnset && piece.harmonyAtStep[barline]?.startStep < barline) pen += vId === botId ? 120 : 60;
-    }
     for (let i = 1; i < notes.length; i++) {
       if (notes[i].pitch === notes[i - 1].pitch && notes[i].startStep % barSteps !== 0
         && !songMelody.atStep[notes[i].startStep]?.isOnset) pen += 40;

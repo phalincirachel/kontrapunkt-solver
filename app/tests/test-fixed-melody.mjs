@@ -4,6 +4,7 @@ import { exportMidiBytes, exportMusicXML, sliceVoiceIntoMeasures } from '../src/
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { earCost, roughMoments } from '../src/solver/ear.js';
 import { computeMusicalityPenalty } from '../src/solver/musicality.js';
+import { styleOf } from '../src/solver/refine.js';
 import { buildKeyContext, detectKeyFromMelody } from '../src/theory/key.js';
 import { buildPiece, buildVoiceTrack, fitMelodyToVoiceRange, normalizeFixedMelody } from '../src/theory/score.js';
 import { validatePiece } from '../src/validator/validator.js';
@@ -41,7 +42,7 @@ const prepared = parseTextMelody('C5:Q. D5:E E5:H~ | E5:Q D5:H. | F5:H A5:H | D5
   });
   const display = validatePiece(deep.piece, { dissonance: true });
   assert.deepEqual([display.redCount, display.yellowCount], [0, 0]);
-  assert.ok(computeMusicalityPenalty(deep.piece, display) <= 1787);
+  assert.ok(styleOf(deep.piece) <= 4759); // what the second pass alone came to, by the measure for finished settings
 }
 {
   // The default study used to pass generation but show Y61 on beat 3 of bar 1.

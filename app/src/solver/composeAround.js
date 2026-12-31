@@ -15,7 +15,7 @@ import { lockSteps } from '../theory/locks.js';
 import { floridEntriesForMeter, floridRhythmsForMeasure } from '../theory/floridRhythm.js';
 import { dissonanceFaults, rubs } from '../theory/dissonance.js';
 import { classifyAllVoiceNotes } from '../validator/nct.js';
-import { validatePiece } from '../validator/validator.js';
+import { validatePiece } from './judge.js';
 import { isLegalMelodicStepOrLeap, pitchRegisterCost } from './entryPlan.js';
 
 const WIDTH = { fast: 48, standard: 110, thorough: 220, deep: 360 };
@@ -317,7 +317,7 @@ function createComposer(setup) {
     } else if (role === 'sp1') {
       out.push(cut(from, [length]));
     } else if (role === 'sp2') {
-      out.push(...(qPerBar === 3 ? [cut(from, [2, 2, 2]), cut(from, [4, 2], { cost: 20 })] : [cut(from, [4, 4])]));
+      out.push(cut(from, qPerBar === 3 ? [2, 2, 2] : [4, 4]));
     } else if (role === 'sp3') {
       out.push(cut(from, Array(length / 2).fill(2)));
     } else if (role === 'sp4') {

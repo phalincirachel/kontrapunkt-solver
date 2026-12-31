@@ -218,8 +218,23 @@ function describeIssue(piece, issue, origin, lang) {
     'Zwei Stimmen verdoppeln gleichzeitig denselben harmoniefremden Ton',
     'Two voices simultaneously double the same non-chord tone');
   if (code === 'Y66_HALF_NEIGHBOR') return tr(
-    'Wechselnote als halbe Note: im strengen Kontrapunkt sind halbe Noten als Dissonanz nur im Durchgang zulässig',
-    'Half-note neighbor tone: strict vocal counterpoint allows half-note dissonances only as passing tones');
+    'Eine Halbe als Wechselnote: So lange darf ein harmoniefremder Ton nur im Durchgang klingen, also wenn die Stimme im Schritt in derselben Richtung weitergeht',
+    'A half note as neighbor tone: a non-chord tone this long is only allowed in passing, when the line goes on by step in the same direction');
+  if (code === 'Y17_DIVIDED') return tr(
+    'Die Ganze teilt sich hier mit dem Akkordwechsel. Gewählt waren ganze Noten; kein passender Ton gehört zu beiden Akkorden',
+    'The whole note divides here with the change of chord. Whole notes were chosen; no suitable tone belongs to both chords');
+  if (issue.ruleId === 'Y31_SP1_REPEAT.single') return tr(
+    'Der ganztaktige Ton wird wiederholt. Einmal in zehn Tönen ist das erlaubt',
+    'This full-bar note is repeated. Once within ten notes is allowed');
+  if (issue.ruleId === 'Y53_UNISON_4V.allowed') return tr(
+    'Zwei Stimmen treffen sich am Taktanfang im Einklang. Hier ist das erlaubt, der Satz klingt für einen Moment aber dünner',
+    'Two voices meet in a unison on the downbeat. That is allowed here, though the texture is thinner for a moment');
+  if (issue.ruleId === 'Y53_UNISON_4V.oblique') return tr(
+    'Die Stimme tritt im Schritt aus einer großen Sekunde in den Einklang. In schwierigen Fällen ist das erlaubt',
+    'The voice steps from a major second into the unison. This is allowed in difficult cases');
+  if (issue.ruleId === 'R52_DOUBLING.upper') return tr(
+    'Zwei Oberstimmen singen den Leitton. Ab fünf Stimmen ist das erlaubt, solange er nicht im Bass liegt',
+    'Two upper voices sound the leading tone. From five voices on this is allowed as long as it is not in the bass');
   if (code === 'R67_VERT_DISS') {
     if (issue.ruleId === 'R67_VERT_DISS.harsh_m2') return tr(
       'Ein harmoniefremder Ton bildet eine harte unvorbereitete kleine Sekunde (als Halbe oder durch Sprung erreicht) bzw. kleine Bass-None gegen einen Akkordton',

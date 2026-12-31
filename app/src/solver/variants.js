@@ -1,9 +1,10 @@
 import { diatonicPos, isPitchAllowedForChord, mod12 } from '../theory/key.js';
 import { timeBounds } from '../theory/meter.js';
 import { replaceVoiceInPiece } from '../theory/score.js';
-import { validatePiece } from '../validator/validator.js';
+import { validatePiece } from './judge.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { computeMusicalityPenalty } from './musicality.js';
+import { WORTHWHILE, styleOf } from './refine.js';
 import { roughMoments } from './ear.js';
 import { textureIssues } from './texture.js';
 
@@ -115,9 +116,9 @@ function* exchanges(piece, limitCount) {
   for (const swap of ordinary) yield swap();
 }
 
-function review(piece, profile, dissonance) {
-  const reference = validatePiece(piece, { dissonance });
-  const display = dissonance ? reference : validatePiece(piece, { dissonance: true });
+function review(piece, profile, dissonance, sparing = true) {
+  const reference = validatePiece(piece, { dissonance, sparing });
+  const display = dissonance ? reference : validatePiece(piece, { dissonance: true, sparing });
   const validation = evaluateProfile(reference, profile);
   const views = [reference, display, validation, evaluateProfile(display, profile)];
   const overlaps = textureIssues(piece, display);
@@ -185,35 +186,37 @@ export function pickTiedWinner(tied, random = Math.random) {
 
 // Only after normal search and repair. Keep the best rule class separate
 // from all style decisions: there is no motif bonus in any search score.
-export function chooseVariants(result, finalists, { profile, dissonance, effort, shouldCancel, random = Math.random }) {
+export function chooseVariants(result, finalists, { profile, dissonance, effort, sparing = true, shouldCancel, random = Math.random }) {
   if (result.validation.redCount || result.piece.foundation) return;
-  const original = review(result.piece, profile, dissonance);
+  const original = review(result.piece, profile, dissonance, sparing);
   if (original.views.some(v => v.aborted || v.redCount)) return;
   const keyOf = (p,sound) => sound + JSON.stringify(p.harmonies.map(h=>[h.startStep,h.endStep,h.chord?.id]));
   const originalSound = soundKey(original.piece);
   const seen = new Set([keyOf(original.piece,originalSound)]);
   const tied = [original];
   const limit = ({ fast: 12, standard: 24, thorough: 40, deep: 56 })[effort] ?? 24;
-  let cheaper = false, improvement = null;
+  let cheaper = false, improvement = null, style = null;
+  const soundsAsGood = (piece, tolerance = 0) => styleOf(piece, sparing) <= (style ??= styleOf(original.piece, sparing)) + tolerance;
   function consider(piece) {
     if (shouldCancel?.()) throw new Error('Abgebrochen.');
     const sound = soundKey(piece);
     const key = keyOf(piece,sound);
     if (seen.has(key)) return;
     seen.add(key);
-    const candidate = review(piece, profile, dissonance);
+    const candidate = review(piece, profile, dissonance, sparing);
     if (candidate.views.some(v => v.aborted || v.redCount)) return;
     // A saving in even one view vetoes motif selection. A move to a cheaper
-    // score is safe only when none of the other views or textures deteriorate.
+    // score is safe only when none of the other views or textures deteriorate
+    // and it sounds no worse as a whole.
     const saves = candidate.views.some((v,i) => lessCostly(v, original.views[i]));
     if (saves) cheaper = true;
     if (!preservesTexture(candidate, original)) return;
-    if (saves && candidate.views.every((v,i) => noWorse(v,(improvement ?? original).views[i]))) {
+    if (saves && candidate.views.every((v,i) => noWorse(v,(improvement ?? original).views[i])) && soundsAsGood(piece)) {
       candidate.music = computeMusicalityPenalty(piece,candidate.reference);
       if (!improvement || candidate.views.some((v,i)=>lessCostly(v,improvement.views[i])) ||
           candidate.music < improvement.music) improvement = candidate;
-    } else if (sound !== originalSound && candidate.views.every((v,i) => sameRuleCosts(v,original.views[i]))) {
-      tied.push(candidate);
+    } else if (sound !== originalSound && candidate.views.every((v,i) => sameRuleCosts(v,original.views[i])) && soundsAsGood(piece, WORTHWHILE)) {
+      tied.push(candidate); // an imitation is welcome, but not at the expense of the sound
     }
   }
   for (const p of finalists) if (compatible(result.piece, p)) consider(p);

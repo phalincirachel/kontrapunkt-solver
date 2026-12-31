@@ -1,6 +1,6 @@
 import { parseTextMelody, parseMusicXMLMelody } from '../io/parsers.js';
 import { defaultKeySigAlter, sliceVoiceIntoMeasures } from '../io/musicxml.js';
-import { STEPS_PER_MEASURE, FLORID_STEPS_PER_QUARTER } from '../theory/constants.js';
+import { STEPS_PER_MEASURE, FLORID_STEPS_PER_QUARTER, VOCAL_RANGES, VOICE_NAMES, buildVocalRange, shiftVocalRanges } from '../theory/constants.js';
 import { timeBounds, barStepsFor, resolveMeter } from '../theory/meter.js';
 import { spellPitch } from '../theory/key.js';
 import { buildVoiceTrack, normalizeFixedMelody } from '../theory/score.js';
@@ -19,6 +19,28 @@ export function melodyPlaybackPiece(draft, voiceId) {
     ...score, totalSteps: timeBounds(score).end, activeVoiceIds: [voiceId],
     voices: { [voiceId]: { role: 'melody', notes: score.notes } },
   };
+}
+
+/**
+ * The vocal ranges for a given line that does not fit its voice: all of them move along with it. `custom`: ranges set by hand;
+ * `octaves`: the line may move by an octave instead. null when the ordinary ranges will do.
+ */
+export function adaptedVocalRanges(notes, cantusId, custom = {}, octaves = true) {
+  const plain = Object.keys(custom).length > 0 ? { ...VOCAL_RANGES, ...custom } : null;
+  if (!notes?.length) return plain;
+  const base = (plain ?? VOCAL_RANGES)[cantusId], pitches = notes.map(note => note.pitch), low = Math.min(...pitches), high = Math.max(...pitches);
+  if ((octaves ? [-12, 0, 12] : [0]).some(octave => low + octave >= base.min && high + octave <= base.max)) return plain;
+
+  let shift = 0;
+  if (high > base.max && low >= base.min) shift = Math.min(7, high - base.max);
+  else if (low < base.min && high <= base.max) shift = -Math.min(7, base.min - low);
+  else shift = Math.max(-7, Math.min(7, Math.round(((low + high) - (base.min + base.max)) / 2)));
+
+  const adapted = { ...shiftVocalRanges(VOCAL_RANGES, shift), ...custom };
+  if (!custom[cantusId] && (low < adapted[cantusId].min || high > adapted[cantusId].max)) {
+    adapted[cantusId] = buildVocalRange(Math.min(adapted[cantusId].min, low), Math.max(adapted[cantusId].max, high), VOICE_NAMES[cantusId]);
+  }
+  return adapted;
 }
 
 const LETTERS = 'CDEFGAB';

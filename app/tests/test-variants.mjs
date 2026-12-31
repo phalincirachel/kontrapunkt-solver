@@ -60,11 +60,12 @@ assert.equal(motifReply(echo([1,1,2,1])),null);
 assert.equal(motifReply(echo([1,1,1,1],0)),null);
 assert.equal(motifReply(echo([1,1,1,1],16)),null);
 
-// Keep the search budget independent of machine load.
+// Keep the search budget independent of machine load. The clock runs about as fast as a real one: the writer asks for the
+// time twice in a millisecond.
 async function example(id) {
   const now = Date.now;
   let t = 0;
-  Date.now = () => ++t;
+  Date.now = () => t += 0.5;
   try {
     return await solveCounterpoint({cantusPitches:PRESET_CANTUS_FIRMI[0].pitches,
       voiceRoles:ENSEMBLE_PRESETS.find(e=>e.id===id).roles, mode:'dorian',effort:'fast'});

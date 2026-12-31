@@ -4,7 +4,7 @@
  */
 import { barLabel, timeBounds } from '../theory/meter.js';
 import { fitMelodyToVoiceRange } from '../theory/score.js';
-import { buildVocalRange, shiftVocalRanges, VOCAL_RANGES, VOICE_IDS, VOICE_NAMES } from '../theory/constants.js';
+import { buildVocalRange, VOCAL_RANGES, VOICE_IDS, VOICE_NAMES } from '../theory/constants.js';
 import { buildKeyContext, detectKey, detectKeyFromMelody, mod12, spellPitch } from '../theory/key.js';
 import {
   PRESET_CANTUS_FIRMI,
@@ -34,7 +34,7 @@ import {
   voiceName,
 } from './i18n.js';
 import { initMelodyEditor } from './melodyEditor.js';
-import { detectAutoPickup, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, melodyPlaybackPiece, parseMelodyDraft } from './melodyDraft.js';
+import { adaptedVocalRanges, detectAutoPickup, draftFromPitches, EDITOR_QUARTER, formatMelodyDraft, isWholeNoteCantus, makeMelodyInput, melodyPlaybackPiece, parseMelodyDraft } from './melodyDraft.js';
 
 // The score side (validator, rule menu, engraving, score editor) is larger than everything the two
 // input panels need. It is fetched once cantus and ensemble are on screen.
@@ -150,7 +150,9 @@ function initWorker() {
         updatePreviewControl();
       };
       // Attach a MessageChannel-based helper pool for multi-core Stage 2 & Fixed-Melody parallelism.
-      const poolSize = Math.min(Math.max(0, (navigator.hardwareConcurrency || 4) - 1), 6);
+      // Under a difficult song every helper may need up to half a gigabyte. Browsers that do not tell get all six.
+      const room = navigator.deviceMemory ? navigator.deviceMemory - 1 : 6;
+      const poolSize = Math.min(Math.max(0, (navigator.hardwareConcurrency || 4) - 1), Math.max(0, Math.floor(room)), 6);
       if (poolSize >= 2 && typeof MessageChannel !== 'undefined') {
         try {
           const ports = [];
@@ -275,33 +277,7 @@ export function initApp() {
     return detectKeyFromMelody(draft.notes, draft.measures, EDITOR_QUARTER, mode, tonic, draft.meter || '4/4', { musicaFicta });
   }
 
-  function computeAdaptedVocalRanges(draft, cantusId) {
-    const hasCustom = Object.keys(customVocalRanges).length > 0;
-    const baseMap = { ...VOCAL_RANGES, ...customVocalRanges };
-    if (!draft?.notes?.length) return hasCustom ? baseMap : null;
-
-    const base = baseMap[cantusId];
-    const pitches = draft.notes.map(n => n.pitch);
-    const minP = Math.min(...pitches);
-    const maxP = Math.max(...pitches);
-    const fitsOctaveShift = autoTransposeCheck.checked && [-12, 0, 12].some(oct =>
-      minP + oct >= base.min && maxP + oct <= base.max);
-    if ((minP >= base.min && maxP <= base.max) || fitsOctaveShift) {
-      return hasCustom ? baseMap : null;
-    }
-
-    let shift = 0;
-    if (maxP > base.max && minP >= base.min) shift = Math.min(7, maxP - base.max);
-    else if (minP < base.min && maxP <= base.max) shift = -Math.min(7, base.min - minP);
-    else shift = Math.max(-7, Math.min(7, Math.round(((minP + maxP) - (base.min + base.max)) / 2)));
-
-    const adapted = { ...shiftVocalRanges(VOCAL_RANGES, shift) };
-    for (const [id, rng] of Object.entries(customVocalRanges)) adapted[id] = rng;
-    if (!customVocalRanges[cantusId] && (minP < adapted[cantusId].min || maxP > adapted[cantusId].max)) {
-      adapted[cantusId] = buildVocalRange(Math.min(adapted[cantusId].min, minP), Math.max(adapted[cantusId].max, maxP), VOICE_NAMES[cantusId]);
-    }
-    return adapted;
-  }
+  const computeAdaptedVocalRanges = (draft, cantusId) => adaptedVocalRanges(draft?.notes, cantusId, customVocalRanges, autoTransposeCheck.checked);
 
   const syncEditorContext = (draft) => {
     const meterId = draft.meter || '4/4';
@@ -996,7 +972,7 @@ export function initApp() {
       const { repairScore } = await import('../solver/repair.js');
       if (stopped || stale()) return;
       const r=await repairScore(cur.piece,{
-        dissonance:true,reference:cur.reference,locks:cur.locks,profile,
+        dissonance:true,locks:cur.locks,profile,
         budget:({fast:500,standard:1500,thorough:3500,deep:6500})[effortSelect.value]??1500,
         shouldCancel:()=>stopped || stale(),
         onProgress:count=>{repairStatus.textContent=count+uiText(' Varianten geprüft',' alternatives checked');},
@@ -1874,6 +1850,7 @@ function refreshLocalizedResult(data) {
   }
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
+  else if (!checked && !custom && validation.yellowCount) summary.push(t('statusFewest'));
   if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
   if (blank) document.getElementById('statusBanner').hidden = true;
   else setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length ? 'warn' : 'success');

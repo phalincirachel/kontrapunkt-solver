@@ -94,8 +94,9 @@ export const ARTINFUSER_RULES = Object.freeze({
   Y52_TRITONE_DBL:{ sec: '§52',       severity: 'yellow', cost: 280, title: 'Verdopplung eines harmonischen Tritonustons ohne Gegenauflösung' },
   // The tie is what makes species 4: allowed to break again, but only for want of anything better.
   Y17_SYNC_SERIES:{ sec: '§17',       severity: 'yellow', cost: 1100, title: 'Mehr als eine unterbrochene Synkope in zehn Takten (Spezies 4)' },
+  Y17_DIVIDED:    { sec: '§17',       severity: 'yellow', cost: 600, title: 'Ganze Note am Akkordwechsel geteilt (Spezies 1 unter einem Lied)' },
   Y55_TRITONE:    { sec: '§55',       severity: 'yellow', cost: 320, title: 'Harmonischer Tritonus in einer Mittelstimme nicht schrittweise aufgelöst' },
-  Y53_UNISON_4V:  { sec: '§53',       severity: 'yellow', cost: 220, title: 'Einklang der Innen-/Unterstimmen auf Takt-Eins oder schiefe Annäherung' },
+  Y53_UNISON_4V:  { sec: '§53',       severity: 'yellow', cost: 220, title: 'Einklang benachbarter Stimmen auf Takt-Eins oder der Weg dorthin' },
   Y57_MOD_CAD:    { sec: '§57',       severity: 'yellow', cost: 360, title: 'Vorzeitige Kadenzwirkung (V→I) oder modulierende Akkordfolge' },
   Y58_INCOMPLETE: { sec: '§58',       severity: 'yellow', cost: 320, title: 'Unvollständiger Akkord (fehlende Terz oder Grundton/Quinte)' },
   Y59_HARM_RHYTHM:{ sec: '§59',       severity: 'yellow', cost: 300, title: 'Gleiche Harmonie über den Taktstrich wiederholt' },
@@ -135,7 +136,21 @@ export const SUBRULE_OVERRIDES = Object.freeze({
   'G58_FULL_TRIAD.fifth':      { severity: 'green',  cost: 16 },
   'Y59_HARM_RHYTHM.soft':      { severity: 'green',  cost: 28 },
   'Y61_DISSONANCE.harsh':      { severity: 'green',  cost: 30 },
+  'Y31_SP1_REPEAT.single':     { severity: 'green',  cost: 60 },
+  'Y44_UPBEAT_OUT.inner':      { severity: 'green',  cost: 40 },
+  'Y53_UNISON_4V.allowed':     { severity: 'green',  cost: 60 },
+  'Y53_UNISON_4V.oblique':     { severity: 'green',  cost: 40 },
+  'R52_DOUBLING.upper':        { severity: 'green',  cost: 90 },
+  'Y35_MEL_MINOR.chordTone':   { severity: 'green',  cost: 60 },
 });
+
+/**
+ * What the rules grant with a green mark only: "as seldom as possible" (§31), "in difficult cases" (§53B), "if this is
+ * needed" (§53A, footnote 32), or as a wish (§35, §45). The checker reports it in green, as the rules say. A search that
+ * is `sparing` does without: to it these count as warnings.
+ */
+export const SPARED = new Set(['Y31_SP1_REPEAT.single', 'Y35_MEL_MINOR.chordTone', 'Y44_UPBEAT_OUT.inner',
+  'Y53_UNISON_4V.allowed', 'Y53_UNISON_4V.oblique']);
 
 function formatLoc(step, quarter, barSteps) {
   if (step == null || step < 0) return 'Global';
@@ -167,6 +182,10 @@ export function validatePiece(piece, {
   dissonance = false,
   // Only for the search: how much more than others a green finding counts (rule id -> factor).
   emphasis = null,
+  // Only for the search on unfinished scores: findings that later notes can still heal are left out.
+  undecided = null,
+  // Only for the search: without the freedoms that the rules grant sparingly (SPARED), nor those of five voices in §50 and §52.
+  sparing = false,
 } = {}) {
   const quarter = piece.stepsPerQuarter ?? 1;
   const half = 2 * quarter;
@@ -186,11 +205,12 @@ export function validatePiece(piece, {
   const addV = (code, step, detail, voiceIds = [], subrule = null, fromStepArg = null) => {
     if (scoreFromStep > 0 && step != null && step < scoreFromStep) return;
     record?.push([code, step, detail, voiceIds, subrule, fromStepArg]);
-    if (tally.aborted) return;
+    if (tally.aborted || undecided?.(code, subrule, step, voiceIds)) return;
     const def = ARTINFUSER_RULES[code];
     if (!def) throw new Error(`Unknown rule code: ${code}`);
     if (VERTICAL_CLASH_RULES.has(code)) clashSteps.add(step);
-    const subDef = subrule ? SUBRULE_OVERRIDES[code + '.' + subrule] : null;
+    const id = subrule ? code + '.' + subrule : code, spared = sparing && SPARED.has(id);
+    const subDef = subrule && !spared ? SUBRULE_OVERRIDES[id] : null;
     const sev = subDef?.severity ?? def.severity;
     const costVal = subDef?.cost ?? def.cost;
     if (sev === 'red') {
@@ -214,7 +234,7 @@ export function validatePiece(piece, {
     } else {
       tally.greenCount++;
       tally.greenCost += costVal;
-      if (emphasis) tally.emphasisCost += costVal * (emphasis[subrule ? code + '.' + subrule : code] ?? 0);
+      if (emphasis) tally.emphasisCost += costVal * (emphasis[id] ?? 0);
       if (splitStep != null && step != null && step < splitStep) {
         tally.beforeSplitRuleCost += costVal * 0.25;
       }
@@ -281,7 +301,7 @@ export function validatePiece(piece, {
   const nctMap = classifyAllVoiceNotes(piece, harmonyAtStep, { fromStep });
 
   const ctx = {
-    piece, fromStep, scoreFromStep, splitStep, throughStep, skipDetails, dissonance, quarter, half, meterObj, qPerBar, barSteps,
+    piece, fromStep, scoreFromStep, splitStep, throughStep, skipDetails, dissonance, sparing, quarter, half, meterObj, qPerBar, barSteps,
     isThreeFour, vocalRanges, styleExceptions, clashSteps, addV, tally, measures, totalSteps, keyCtx, voices, activeVoiceIds,
     numVoices, ivLookup, hasSpeciesFive, melodyId, fixedMelody, hasCantus, actualStart, actualEnd, hasFloridVoice, songLine,
     phraseEndSteps, choraleSong, heldBars, tieSteps, singsSeventh, complete, harmonyAtStep, harmonies, nctMap,
@@ -342,20 +362,18 @@ export function validatePiece(piece, {
 /** §11, §17–§20: rhythm of the species, entries, last measure and vocal ranges. */
 function checkRhythm(ctx) {
   const { piece, fromStep, throughStep, quarter, half, barSteps, isThreeFour, vocalRanges, addV, measures, keyCtx,
-    voices, activeVoiceIds, hasSpeciesFive, fixedMelody, hasCantus, actualStart, actualEnd, songLine, choraleSong,
-    heldBars, complete, harmonyAtStep, harmonies } = ctx;
+    voices, activeVoiceIds, hasSpeciesFive, fixedMelody, hasCantus, actualStart, actualEnd, songLine,
+    complete, harmonyAtStep, harmonies } = ctx;
 
   const nonWholeEntries = [];
-  // Chord parts of a chorale setting may hold a common tone instead of repeating it, over a barline
-  // together with a tied note of the song (§31).
-  const holdsInChorale = (note, unit) => choraleSong && note.startStep % unit === 0
-    && note.durationSteps % unit === 0 && note.durationSteps <= barSteps
-    && (!note.crossesBarline || Boolean(heldBars[Math.floor((note.endStep - 1) / barSteps)]));
-
-  // Under a song the whole note of species 1 gives way where a new chord begins within the bar (§17).
+  // Under a song a whole note may divide where a second chord begins within the bar (§17): a way out, reported as one.
   const atBarOrChord = step => step % barSteps === 0 || step >= actualEnd || harmonyAtStep[step]?.startStep === step;
-  const followsSongChords = note => songLine && atBarOrChord(note.startStep) && atBarOrChord(note.endStep)
+  const followsChords = note => songLine && atBarOrChord(note.startStep) && atBarOrChord(note.endStep);
+  const dividesAtChord = note => followsChords(note)
     && Math.floor(note.startStep / barSteps) === Math.floor((note.endStep - 1) / barSteps);
+
+  // Never in a finished score: the notes from which species 5 is still to be written. Their values are not heard.
+  const isFramework = vId => Boolean(piece.foundation) && piece.foundation.includes(vId);
 
   for (const vId of activeVoiceIds) {
     const track = voices[vId];
@@ -410,8 +428,12 @@ function checkRhythm(ctx) {
       for (const sp of notes) {
         if (isPickupSpan(sp)) continue;
         if (sp === lastNote && complete && sp.startStep === lastBarStart && sp.durationSteps === finalBarLen) continue;
-        if (role === 'sp1' && followsSongChords(sp)) continue;
+        if (songFinalSplitStep != null && role === 'sp1' && sp.startStep === lastBarStart && sp.endStep === songFinalSplitStep) continue;
         if (sp.durationSteps !== barSteps || (sp.startStep % barSteps) !== 0) {
+          if (role === 'sp1' && (isFramework(vId) ? followsChords(sp) : dividesAtChord(sp))) {
+            if (sp.startStep % barSteps !== 0 && !(validSongFinal && sp === lastNote) && !isFramework(vId)) addV('Y17_DIVIDED', sp.startStep, `${vName} (SP1): Ganze Note am Akkordwechsel geteilt (§17).`, [vId]);
+            continue;
+          }
           addV('R17_RHYTHM', sp.startStep, `${vName} (${role}): nur Ganze Noten erlaubt (§17).`, [vId]);
         }
       }
@@ -433,7 +455,7 @@ function checkRhythm(ctx) {
             && keyCtx.hasLeadingTone
             && notes[i + 1]
             && mod12(notes[i + 1].pitch) === keyCtx.leadingTonePc;
-          if (isPenultLeadingTie || holdsInChorale(sp, quarter)) continue;
+          if (isPenultLeadingTie) continue;
           if (sp.durationSteps !== quarter || (sp.startStep % quarter) !== 0) {
             addV('R17_RHYTHM', sp.startStep, `${vName} (SP2): in 3/4 sind nur Viertelnoten erlaubt (§17).`, [vId]);
           }
@@ -453,7 +475,7 @@ function checkRhythm(ctx) {
             && keyCtx.hasLeadingTone
             && notes[i + 1]
             && mod12(notes[i + 1].pitch) === keyCtx.leadingTonePc;
-          if (isPenultLeadingTie || holdsInChorale(sp, half)) continue;
+          if (isPenultLeadingTie) continue;
           if (sp.durationSteps !== half || (sp.startStep % half) !== 0) {
             addV('R17_RHYTHM', sp.startStep, `${vName} (SP2): nur Halbe Noten erlaubt (§17).`, [vId]);
           }
@@ -517,13 +539,18 @@ function checkRhythm(ctx) {
     }
 
     if (role === 'iso') {
+      // "Like the cantus": every note begins with one of the given line and lasts until the next one.
       const refTrack = fixedMelody || voices[activeVoiceIds.find(id => voices[id].role === 'cantus')];
+      const struck = step => refTrack ? Boolean(refTrack.atStep[step]?.isOnset) : step % barSteps === 0;
       for (const sp of notes) {
-        if (sp.startStep === actualStart) continue;
-        const alignsRef = refTrack ? Boolean(refTrack.atStep[sp.startStep]?.isOnset) : (sp.startStep % barSteps === 0);
-        const alignsHarm = harmonyAtStep[sp.startStep]?.startStep === sp.startStep;
-        if (!alignsRef && !alignsHarm) {
-          addV('R17_RHYTHM', sp.startStep, `${vName} (ISO): Einsatz muss am Rhythmus des Cantus oder an einem Harmoniewechsel ausgerichtet sein (§17).`, [vId]);
+        if (sp.startStep !== actualStart && !struck(sp.startStep)) {
+          addV('R17_RHYTHM', sp.startStep, `${vName} (ISO): Einsatz ohne neue Note der gegebenen Stimme (§17).`, [vId]);
+          continue;
+        }
+        for (let step = sp.startStep + 1; step < sp.endStep; step++) {
+          if (!struck(step) || sp.startStep === actualStart && !refTrack?.atStep[step - 1]) continue;
+          addV('R17_RHYTHM', step, `${vName} (ISO): hält aus, während die gegebene Stimme weitergeht (§17).`, [vId]);
+          break;
         }
       }
     }
@@ -724,11 +751,14 @@ function checkHarmony(ctx) {
       if (!validV && !validVII) {
         addV('R57_CADENCE', h.startStep, `Penultima-Akkord muss V, V6 oder VII6 sein (ist ${chord.label}, §57B).`, [], 'penult');
       } else if (keyCtx.hasLeadingTone) {
-        // Check leading tone presence in penultimate harmony (unless V->I bass motion per §57 fn 40)
-        let hasLT = false;
+        // Check leading tone presence in penultimate harmony (unless V->I bass motion per §57 fn 40:
+        // then it may be omitted, but in minor not replaced by the natural seventh)
+        let hasLT = false, replaced = false;
         for (let s = h.startStep; s < h.endStep; s++) {
           for (const vId of activeVoiceIds) {
             const st = voices[vId].atStep[s];
+            if (st && keyCtx.isMinor && mod12(st.pitch) === keyCtx.natural7Pc && voices[vId].role !== 'cantus' && voices[vId].role !== 'melody'
+              && isChordToneAtStep(nctMap.get(vId)[st.noteIndex], s)) replaced = true;
             if (st && mod12(st.pitch) === keyCtx.leadingTonePc) {
               // §6 p. 6: LT at end of penultimate cannot be a non-chord tone
               const nct = nctMap.get(vId)[st.noteIndex];
@@ -745,7 +775,7 @@ function checkHarmony(ctx) {
           const vToIBass = validV && chord.inversion === 0
             && bassPenult != null && bassFinal != null
             && mod12(bassPenult) === chord.rootPc && mod12(bassFinal) === keyCtx.root;
-          if (!vToIBass) {
+          if (!vToIBass || replaced) {
             addV('R57_CADENCE', h.startStep, `Leitton fehlt im Penultima-Akkord ${chord.label} (§57B).`, [], 'penult');
           }
         }
@@ -968,8 +998,8 @@ function checkMelodies(ctx) {
       // The search judges only the latest bars; findings before this note would be dropped by addV.
       firstScored: scoreFromStep > 0 ? firstNoteFrom(notes, scoreFromStep) : 0,
     };
-    if (role === 'cantus') continue;
-    if (role === 'melody') {
+    // A given line is not judged as a melody, but its notes have to belong to their chords as well (§6).
+    if (role === 'cantus' || role === 'melody') {
       checkNonChordTones(ctx, voice);
       continue;
     }
@@ -1041,14 +1071,16 @@ function measureLine(ctx, voice) {
       if (ncts[i]?.type === 'anticipation') {
         // Already logged as Y31_SP1_REPEAT
       } else if (role === 'sp1') {
+        // One repeat within ten consecutive whole notes is allowed; the two halves of a divided bar are none.
         let recentRepeats = 0;
-        for (let k = Math.max(0, i - 9); k < i; k++) {
+        for (let k = Math.max(0, i - 8); k < i; k++) {
           if (notes[k].pitch === notes[k + 1].pitch) recentRepeats++;
         }
+        const fills = note => (note.startStep % barSteps === 0 || note === notes[0]) && (note.endStep % barSteps === 0 || note === notes.at(-1));
         if (recentRepeats >= 1) {
           addV('R31_REPEAT_RED', b.startStep, `${vName} (SP1): mehr als eine Tonwiederholung innerhalb von 10 Noten (§31).`, [vId], numVoices >= 3 ? 'voice' : 'all');
         } else {
-          addV('Y31_SP1_REPEAT', b.startStep, `${vName} (SP1): Tonwiederholung sollte möglichst vermieden werden (§31).`, [vId]);
+          addV('Y31_SP1_REPEAT', b.startStep, `${vName} (SP1): Tonwiederholung sollte möglichst vermieden werden (§31).`, [vId], fills(a) && fills(b) ? 'single' : 'other');
         }
       } else if (role === 'iso') {
         if (hA !== hB) {
@@ -1056,7 +1088,7 @@ function measureLine(ctx, voice) {
           if (tripleAcrossHarm) {
             addV('R31_REPEAT_RED', b.startStep, `${vName} (ISO): dreifache Tonwiederholung über Harmoniewechsel (${pitchName(b.pitch, keyCtx)}, §31).`, [vId], numVoices >= 3 ? 'voice' : 'all');
           } else if (!choraleSong) {
-            addV('Y31_SP1_REPEAT', b.startStep, `${vName} (ISO): Tonwiederholung über Harmoniewechsel (${pitchName(b.pitch, keyCtx)}, §31).`, [vId]);
+            addV('Y31_SP1_REPEAT', b.startStep, `${vName} (ISO): Tonwiederholung über Harmoniewechsel (${pitchName(b.pitch, keyCtx)}, §31).`, [vId], 'other');
           }
         }
       } else {
@@ -1159,7 +1191,7 @@ function measureLine(ctx, voice) {
         (pcA === keyCtx.raised6Pc && pcB === keyCtx.natural7Pc) ||
         (pcA === keyCtx.natural7Pc && pcB === keyCtx.raised6Pc)
       ) {
-        addV('Y35_MEL_MINOR', b.startStep, `${vName}: VI# unmittelbar neben VII♮ in Melodisch Moll (§34).`, [vId]);
+        addV('Y35_MEL_MINOR', b.startStep, `${vName}: VI# unmittelbar neben VII♮ in Melodisch Moll (§34).`, [vId], 'relation');
       }
     }
   }
@@ -1194,7 +1226,7 @@ function checkNonChordTones(ctx, voice) {
         addV('Y70_PDD', sp.startStep, `${vName}: Durchgangsdissonanz auf Takt-Eins (${pitchName(sp.pitch, keyCtx)}, §70).`, [vId]);
       }
     } else if (info?.type === 'anticipation' && !info.interiorMelody) {
-      addV('Y31_SP1_REPEAT', sp.startStep, `${vName}: Antizipation vor dem Schlusstakt (§31).`, [vId]);
+      addV('Y31_SP1_REPEAT', sp.startStep, `${vName}: Antizipation vor dem Schlusstakt (§31).`, [vId], 'anticipation');
     }
     if (isFloridRole(role) && info?.unusualResolution) {
       addV('Y63_SP5_RES', info.susStep, `${vName}: kurze oder mit Achteln verzierte Vorhaltsauflösung (§63/§64).`, [vId]);
@@ -1202,7 +1234,7 @@ function checkNonChordTones(ctx, voice) {
     if (isFloridRole(role) && info?.downbeatException) {
       addV('Y66_SP5_DOWNBEAT', sp.startStep, `${vName}: Durchgangs- oder Wechselnote auf der schweren Zählzeit (§66).`, [vId]);
     } else if (!isMelody && info?.type === 'neighbor' && sp.durationSteps >= half) {
-      addV('Y66_HALF_NEIGHBOR', sp.startStep, `${vName}: Wechselnote ${pitchName(sp.pitch, keyCtx)} als halbe Note (im strengen Kontrapunkt nur Durchgang als Halbe, §66).`, [vId]);
+      addV('Y66_HALF_NEIGHBOR', sp.startStep, `${vName}: Wechselnote ${pitchName(sp.pitch, keyCtx)} als halbe Note (so lang nur im Durchgang, §66).`, [vId]);
     }
     if (isFloridRole(role) && info?.unusualFigureLengths) {
       addV('Y68_SP5_LENGTH', sp.startStep, `${vName}: Dauer der Töne in Doppelwechselnote oder Cambiata (§68/§69).`, [vId]);
@@ -1234,7 +1266,7 @@ function checkMelodicMinor(ctx, voice) {
       const upNext = notes[i + 1].pitch - sp.pitch;
       const upPrev = i > 0 ? sp.pitch - notes[i - 1].pitch : 1;
       if (upNext <= 0 || upNext > 2 || upPrev <= 0 || upPrev > 2) {
-        addV('Y35_MEL_MINOR', sp.startStep, `${vName}: Akkordton VI# (${pitchName(sp.pitch, keyCtx)}) außerhalb aufsteigender Stufenbewegung (§35A).`, [vId]);
+        addV('Y35_MEL_MINOR', sp.startStep, `${vName}: Akkordton VI# (${pitchName(sp.pitch, keyCtx)}) außerhalb aufsteigender Stufenbewegung (§35A).`, [vId], 'chordTone');
       }
     }
     if (isCT && pc === keyCtx.natural7Pc && i + 1 < notes.length) {
@@ -1242,7 +1274,7 @@ function checkMelodicMinor(ctx, voice) {
       const dnNext = notes[i + 1].pitch - sp.pitch;
       const dnPrev = i > 0 ? sp.pitch - notes[i - 1].pitch : -1;
       if (dnNext >= 0 || dnNext < -2 || dnPrev >= 0 || dnPrev < -2) {
-        addV('Y35_MEL_MINOR', sp.startStep, `${vName}: Akkordton VII♮ (${pitchName(sp.pitch, keyCtx)}) außerhalb absteigender Stufenbewegung (§35B).`, [vId]);
+        addV('Y35_MEL_MINOR', sp.startStep, `${vName}: Akkordton VII♮ (${pitchName(sp.pitch, keyCtx)}) außerhalb absteigender Stufenbewegung (§35B).`, [vId], 'chordTone');
       }
     }
 
@@ -1261,7 +1293,7 @@ function checkMelodicMinor(ctx, voice) {
           if (bothCT && hI === hJ) {
             addV('R36_CHROM_RED', notes[j].startStep, `${vName}: alterierte und nicht-alterierte Form derselben Stufe (Akkordtöne) zu dicht im selben Takt (§36A).`, [vId]);
           } else {
-            addV('Y35_MEL_MINOR', notes[j].startStep, `${vName}: alterierte und nicht-alterierte Form derselben Stufe ohne ausreichenden Abstand (§36A).`, [vId]);
+            addV('Y35_MEL_MINOR', notes[j].startStep, `${vName}: alterierte und nicht-alterierte Form derselben Stufe ohne ausreichenden Abstand (§36A).`, [vId], 'relation');
           }
         }
       }
@@ -1970,7 +2002,7 @@ function chromaticClashes(keyCtx) {
 
 /** §52, §65, §36B: doubled leading tones, tritone tones and suspensions; false relations. */
 function checkDoublings(ctx, at) {
-  const { barSteps, addV, totalSteps, keyCtx, voices, activeVoiceIds, numVoices, harmonyAtStep, nctMap } = ctx;
+  const { sparing, barSteps, addV, totalSteps, keyCtx, voices, activeVoiceIds, numVoices, harmonyAtStep, nctMap } = ctx;
   const { s, h, isHarmonyStart, sounding, actualBass, anySoundingOnset } = at;
 
   // §52 Leading tone doubling & Suspension doubling & §65 Suspension resolution clash & §36B Simultaneous false relation
@@ -1982,7 +2014,10 @@ function checkDoublings(ctx, at) {
     const nextHAtEnd = h.endStep < totalSteps ? harmonyAtStep[h.endStep] : null;
     const isNotLtInIII = h.chord.rootDeg === 2 && nextHAtEnd?.chord?.rootDeg !== 0;
     const ltHolders = isNotLtInIII ? [] : sounding.filter(x => mod12(x.pitch) === activeChordLtPc && isChordToneAtStep(x.nct, s));
-    if (ltHolders.length >= 2) {
+    if (ltHolders.length >= 2 && numVoices >= 5 && !sparing && !ltHolders.some(x => x.vId === actualBass.vId)) {
+      // §52 Exc.: free from five voices on, as long as the bass has none of the two
+      addV('R52_DOUBLING', s, 'Leittonverdopplung zweier Oberstimmen (§52).', ltHolders.map(x => x.vId), 'upper');
+    } else if (ltHolders.length >= 2) {
       const allSp1 = activeVoiceIds.every(v => voices[v].role === 'cantus' || voices[v].role === 'sp1');
       if (isHarmonyStart && !allSp1) {
         addV('R52_DOUBLING', s, 'Leittonverdopplung auf dem ersten Schlag des Akkords verboten (§52).', ltHolders.map(x => x.vId), 'leading');
@@ -2036,9 +2071,9 @@ function checkDoublings(ctx, at) {
               const isOuterPair = (cur.vId === activeVoiceIds[0] && oId === activeVoiceIds[activeVoiceIds.length - 1])
                 || (oId === activeVoiceIds[0] && cur.vId === activeVoiceIds[activeVoiceIds.length - 1]);
               if (numVoices === 2 || isOuterPair) {
-                addV('Y35_MEL_MINOR', s, `Naher chromatischer Querstand zweier Akkordtöne zwischen ${VOICE_NAMES_DE[oId]} und ${VOICE_NAMES_DE[cur.vId]} (§36B).`, [oId, cur.vId]);
+                addV('Y35_MEL_MINOR', s, `Naher chromatischer Querstand zweier Akkordtöne zwischen ${VOICE_NAMES_DE[oId]} und ${VOICE_NAMES_DE[cur.vId]} (§36B).`, [oId, cur.vId], 'relation');
               } else {
-                addV('Y35_MEL_MINOR', s, `Naher chromatischer Querstand zweier Akkordtöne in Innenstimmen (${VOICE_NAMES_DE[oId]}/${VOICE_NAMES_DE[cur.vId]}, §36B).`, [oId, cur.vId]);
+                addV('Y35_MEL_MINOR', s, `Naher chromatischer Querstand zweier Akkordtöne in Innenstimmen (${VOICE_NAMES_DE[oId]}/${VOICE_NAMES_DE[cur.vId]}, §36B).`, [oId, cur.vId], 'relation');
               }
             }
             break;
@@ -2187,11 +2222,11 @@ function checkPairAtStep(ctx, at, idxU, idxL) {
 
 /** §50 Voice crossing */
 function checkCrossing(ctx, at, uId, lId, uSt, lSt, pairKey, isAdjacentPair) {
-  const { numVoices, measures, hasFloridVoice, addV, voices, barSteps, half } = ctx;
+  const { sparing, numVoices, measures, hasFloridVoice, addV, voices, barSteps, half } = ctx;
   const { measureIdx, isBeat1, s, crossingRuns } = at;
   // §50 Voice crossing
   if (lSt.pitch > uSt.pitch) {
-    if (!isAdjacentPair || numVoices === 2 || measureIdx === 0 || measureIdx === measures - 1) {
+    if (!isAdjacentPair || numVoices === 2 || ((numVoices < 5 || sparing) && (measureIdx === 0 || measureIdx === measures - 1))) {
       if (uSt.isOnset || lSt.isOnset || (hasFloridVoice && isBeat1)) {
         addV('R50_CROSS_RED', s, `Verbotene Stimmkreuzung zwischen ${VOICE_NAMES_DE[uId]} und ${VOICE_NAMES_DE[lId]} (§50).`, [uId, lId]);
       }
@@ -2214,8 +2249,10 @@ function checkCrossing(ctx, at, uId, lId, uSt, lSt, pairKey, isAdjacentPair) {
           }
         }
       }
-      if (cur.len === barSteps + half + 1) {
-        addV('R50_CROSS_RED', s, `Stimmkreuzung benachbarter Stimmen länger als 1,5 Takte (§50).`, [uId, lId]);
+      // §50 Exc.: up to two and a half measures from five voices on
+      const longer = numVoices >= 5 && !sparing, longest = (longer ? 2 : 1) * barSteps + half;
+      if (cur.len === longest + 1) {
+        addV('R50_CROSS_RED', s, `Stimmkreuzung benachbarter Stimmen länger als ${longer ? '2,5' : '1,5'} Takte (§50).`, [uId, lId]);
       }
     }
   } else {
@@ -2267,8 +2304,11 @@ function checkUnison(ctx, at, uId, lId, idxU, idxL, uSt, lSt, isAdjacentPair) {
     const isFirstOrLastBar = measureIdx === 0 || measureIdx === measures - 1;
     if (isBeat1 && !isFirstOrLastBar) {
       const isOuterUnison = idxU === 0 && idxL === activeVoiceIds.length - 1;
-      if (numVoices >= 3 && !isOuterUnison && isAdjacentPair) {
-        addV('Y53_UNISON_4V', s, `Einklang benachbarter Stimmen auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §53).`, [uId, lId]);
+      if (isAdjacentPair && !isOuterUnison && (numVoices >= 5 || (numVoices === 4 && idxL === numVoices - 1))) {
+        // §53A Exc.: free from five voices on; in four voices between the two lowest ones
+        addV('Y53_UNISON_4V', s, `Einklang auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §53A).`, [uId, lId], 'allowed');
+      } else if (numVoices >= 3 && !isOuterUnison && isAdjacentPair) {
+        addV('Y53_UNISON_4V', s, `Einklang benachbarter Stimmen auf Takt-Eins (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §53).`, [uId, lId], 'downbeat');
       } else {
         addV('R53_UNISON_RED', s, `Einklang auf Takt-Eins außerhalb des ersten/letzten Taktes verboten (${VOICE_NAMES_DE[uId]}/${VOICE_NAMES_DE[lId]}, §53A).`, [uId, lId], 'downbeat');
       }
@@ -2284,14 +2324,14 @@ function checkUnison(ctx, at, uId, lId, idxU, idxL, uSt, lSt, isAdjacentPair) {
           const allowedFinalStep = measureIdx === measures - 1 && isBeat1 && Math.abs(higherDelta) <= 2;
           if (!allowedFinalStep) {
             if (isBeat1) addV('R53_UNISON_RED', s, 'Gerade Bewegung in den Einklang auf Takt-Eins verboten (§53B).', [uId, lId], 'approach');
-            else addV('Y53_UNISON_4V', s, 'Gerade Bewegung in den Einklang auf leichter Zählzeit (§53B).', [uId, lId]);
+            else addV('Y53_UNISON_4V', s, 'Gerade Bewegung in den Einklang auf leichter Zählzeit (§53B).', [uId, lId], 'similar');
           }
         } else if ((dU === 0 || dL === 0) && Math.abs(prevU.pitch - prevL.pitch) <= 2) {
           const isMinor2 = Math.abs(prevU.pitch - prevL.pitch) === 1;
           if (isMinor2) {
             addV('R53_UNISON_RED', s, 'Schiefe Bewegung in den Einklang aus einer kleinen Sekunde verboten (§53B).', [uId, lId], 'approach');
           } else {
-            addV('Y53_UNISON_4V', s, 'Schiefe Bewegung in den Einklang aus einer Sekunde (§53B).', [uId, lId]);
+            addV('Y53_UNISON_4V', s, 'Schiefe Bewegung in den Einklang aus einer großen Sekunde (§53B).', [uId, lId], 'oblique');
           }
         }
       }
@@ -2791,14 +2831,14 @@ function checkHiddenPerfects(ctx, prev, curr, dU, dL, similarMotion, currIsP5, c
           const upperStep = Math.abs(dU) <= 2;
           addV('R44_HIDDEN_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf Takt-Eins${upperStep ? ' (mit Oberstimmenschritt)' : ''} (§44).`, [uId, lId], upperStep ? 'step' : 'leap', prev.step);
         } else {
-          addV('Y44_UPBEAT_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf leichter Zählzeit (§44).`, [uId, lId], null, prev.step);
+          addV('Y44_UPBEAT_OUT', curr.step, `Verdeckte ${currIsP8 ? 'Oktave' : 'Quinte'} der Außenstimmen auf leichter Zählzeit (§44).`, [uId, lId], 'outer', prev.step);
         }
       }
     } else if (!isOuterPair && Math.abs(dU) > 2 && Math.abs(dL) > 2) {
       // §45 Inner voices: allowed if one voice moves stepwise OR one note was in previous harmony
       const commonPrevHarmonyTone = hPrev?.chord?.pcsSet.has(mod12(curr.uPitch)) || hPrev?.chord?.pcsSet.has(mod12(curr.lPitch));
       if (!commonPrevHarmonyTone) {
-        addV('Y44_UPBEAT_OUT', curr.step, `Gerade Sprungbewegung in ${currIsP8 ? 'Oktave' : 'Quinte'} ohne gemeinsamen Ton (§45).`, [uId, lId], null, prev.step);
+        addV('Y44_UPBEAT_OUT', curr.step, `Gerade Sprungbewegung in ${currIsP8 ? 'Oktave' : 'Quinte'} ohne gemeinsamen Ton (§45).`, [uId, lId], 'inner', prev.step);
       }
     }
   }

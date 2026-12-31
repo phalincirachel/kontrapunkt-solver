@@ -1,5 +1,5 @@
 /**
- * STAGE 2b & STAGE 3: Coupled Florid Measure Solver + 3-Tier Never-Fail Cascade + Multi-Pass LNS Polisher
+ * STAGE 2b to STAGE 4: Coupled Florid Measure Solver + 3-Tier Never-Fail Cascade + Multi-Pass LNS Polisher + Rewriting
  *
  * Orchestrates:
  *  1. Cantus Firmus fitting & KeyContext detection/override
@@ -10,13 +10,17 @@
  *  3. Stage 2: Coupled Measure-Level Florid Search for SP2 & SP3 voices with cross-barline anti-zigzag & pruning
  *  4. Stage 3: Multi-Pass Large Neighborhood Search (1-bar, 2-bar, coupled 2-voice, and full-piece Musicality Fine-Tuning)
  *              evaluated strictly by the FROZEN Artinfuser Validator (`validatePiece`) + `computeMusicalityPenalty`.
+ *  5. Stage 4: All voices are written anew at the same time, without any warning (rewrite.js, writer.js). These settings and
+ *              those of the earlier stages are heard through as a whole (refine.js), and the best sounding one wins.
+ *              Where a warning is still left after that, the writer sets out once more with patience, and in the end it
+ *              looks for the setting with the fewest warnings.
  */
 import { PREVIEW_INTERVAL_MS } from './preview.js';
 import { VOCAL_RANGES, VOICE_IDS, getVoiceRegister, isAdjacentUpperPair, isHigherVoice } from '../theory/constants.js';
 import { barStepsFor, quartersPerMeasure, resolveMeter } from '../theory/meter.js';
 import { buildKeyContext, detectKey, mod12, analyzeInterval, diatonicPos, getIntervalLookup, expectedTritoneResolutionPcs } from '../theory/key.js';
 import { buildPiece, fitCantusToVoiceRange, normalizeFixedMelody, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
-import { validatePiece } from '../validator/validator.js';
+import { validatePiece } from './judge.js';
 import { canDelaySp3Opening, computeEntrySteps, getPitchesInRangeWithFallback, openingHighNoteCost } from './entryPlan.js';
 import { solveStructuralSkeletons } from './skeleton.js';
 import { generateVoiceMeasureFigures, generateEmergencyFallbackFigures } from './figures.js';
@@ -27,7 +31,8 @@ import { EAR, earCost, roughMoments } from './ear.js';
 import { dissonantInterval } from '../theory/dissonance.js';
 import { runFloridFoundationTask, solveSpeciesFive, varyFloridOrder } from './speciesFive.js';
 import { repairScore } from './repair.js';
-import { canRefine, refineFinalists } from './refine.js';
+import { canRefine, refineFinalists, surpasses } from './refine.js';
+import { wantsRewriting, writeClean } from './rewrite.js';
 import { chooseVariants, improvesDissonance, motifReply } from './variants.js';
 import { profileRank, searchWithProfile } from './profileSearch.js';
 import { solveFixedMelody } from './fixedMelody.js';
@@ -123,13 +128,14 @@ const hasYellowDissonance = v => v.violations.some(f => f.code === 'Y61_DISSONAN
 async function refineDissonances(result, display, options, profile, progress) {
   const floridStarts = [];
   const alternative = await solvePass({
-    ...options, floridStarts, onRepair: null,
+    ...options, floridStarts, onRepair: null, inVain: result.inVain,
     onProgress: info => progress(info, 97 + Math.round(info.percent / 50)),
   }, profile, true);
+  let rival = null; // a second setting that is better in one thing and worse in another waits until the first is repaired
   if (improvesDissonance(result.piece, alternative.piece, profile)) {
     result = alternative;
     display = result.reference ?? result.validation;
-  }
+  } else if (!Object.keys(profile).length) rival = alternative;
 
   // A complete second setting can lose on style even when the offending
   // passage itself is repairable. Try the winning score with the same judge.
@@ -165,6 +171,12 @@ async function refineDissonances(result, display, options, profile, progress) {
     }
   }
 
+  // Under the standard rules the setting with fewer warnings wins, and between equals the better sounding one.
+  if (rival && surpasses(rival.piece, result.piece, false)) {
+    result = rival;
+    display = validatePiece(result.piece, { dissonance: true });
+  }
+
   // Even when the original survives, report the same findings the editor shows.
   result.validation = evaluateProfile(display, profile);
   result.musicalityPenalty = computeMusicalityPenalty(result.piece, display);
@@ -186,25 +198,34 @@ export async function solveCounterpoint(options, plannedEntries = null) {
     percent = Math.max(percent, Math.min(99, next));
     options.onProgress?.({ ...info, percent, elapsedMs: Date.now() - started });
   };
-  let result = await solvePass({ ...options, onProgress: info => progress(info, info.percent) }, profile, dissonance);
+  const looksAgain = options.effort === 'deep' && !dissonance && !options.foundation && !options.donor;
+  let result = await solvePass({ ...options, looksAgain, onProgress: info => progress(info, info.percent) }, profile, dissonance);
+  if (!result) return null; // only an `optional` foundation may fail
   // The editor also judges simultaneous attacks. Preserve the normal winner
   // unless a second search removes a visible warning without other losses.
-  if (options.effort === 'deep' && !dissonance && !options.foundation && !options.donor &&
-      !result.validation.redCount && !result.piece.foundation) {
+  let asShown = dissonance;
+  if (looksAgain && !result.validation.redCount && !result.piece.foundation) {
     const display = validatePiece(result.piece, { dissonance: true });
     if (hasYellowDissonance(display)) {
+      asShown = true;
       if (Object.keys(profile).length || !canRefine(result.piece)) result = await refineDissonances(result, display, options, profile, progress);
-      else {
-        // Stage 4 has already listened for them. Report what the editor shows.
-        result.validation = display;
-        result.musicalityPenalty = computeMusicalityPenalty(result.piece, display);
-      }
+      else result.musicalityPenalty = computeMusicalityPenalty(result.piece, display); // stage 4 has already listened for them
     }
   }
+  if (!options.foundation) reportByText(result, profile, asShown);
   result.effort = options.effort ?? 'standard';
   result.elapsedMs=Date.now()-started;
   options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
   return result;
+}
+
+/** The searches are sparing (judge.js). What the user gets to see follows the rule text. */
+function reportByText(result, profile, dissonance) {
+  const reference = validatePiece(result.piece, { dissonance, sparing: false });
+  result.validation = evaluateProfile(reference, profile);
+  if (!Object.keys(profile).length) return;
+  result.reference = reference;
+  result.score = profileRank(result.validation, result.musicalityPenalty, result.piece.harmonicRhythm === 'half-bars');
 }
 
 async function solvePass(options, profile, dissonance) {
@@ -217,6 +238,7 @@ async function solvePass(options, profile, dissonance) {
   const input={...options, dissonance, finalists: explore ? finalists : null, heardAgain: heardAgain || Boolean(options.foundation && options.heardAgain),
     onProgress:info=>{if(info.phase!=='done') options.onProgress?.(heardAgain ? {...info, percent:Math.round(info.percent*0.6)} : info);}};
   const result=custom ? await searchWithProfile(input, solveBase) : await solveBase(input);
+  if (!result) return null;
   if (explore) finalists.push(result.piece);
   const polished=await repairScore(result.piece,{
     dissonance,
@@ -232,37 +254,89 @@ async function solvePass(options, profile, dissonance) {
     result.musicalityPenalty=polished.music;
     if (!result.validation.redCount && result.fallbackTier==='best_effort') result.fallbackTier='expanded';
   }
+  let sparing = true; // whether the freedoms of SPARED (validator.js) still count as warnings
+  // Songs: where a second search follows that listens for dissonances, the writer waits for what it finds. Now the one
+  // setting sounds better, now the other, so both have to be there when they are compared.
+  const waits = options.looksAgain && !custom && !canRefine(result.piece) && !result.validation.redCount
+    && hasYellowDissonance(validatePiece(result.piece, { dissonance: true }));
+  const wanted = (strictly = sparing) => !waits && !options.inVain && wantsRewriting(result.piece, custom ? profile : null, strictly);
+  let barred; // what the writer has already tried in vain
+  const rewrite = async last => {
+    const written = await writeAnew(result, { ...options, barred }, custom ? profile : null, dissonance, last);
+    barred = written.barred;
+    if (written.settings.length) sparing = written.sparing;
+    return written.settings;
+  };
+  const patient = options.effort !== 'fast';
   if (explore && !custom && canRefine(result.piece)) {
-    const mayChangeHarmony = heardAgain && !ownSearch && options.effort !== 'fast';
-    const listen = (rivals, from, to, effort = options.effort, followed = false) => refineFinalists(result.piece, rivals, {
-      effort, followed, workerPool: options.workerPool, shouldCancel: options.shouldCancel, onPreview: options.onPreview,
-      onProgress: share => options.onProgress?.({ phase: 'lns', percent: Math.round(heardAgain ? from + share * (to - from) : 96 + share * 3), message: 'Stufe 4: Der ganze Satz wird noch einmal durchgehört …' }),
-    });
+    // The best sounding setting of the present winner and its rivals becomes the new winner.
+    const listen = async (rivals, from, to, effort = options.effort, followed = false) => {
+      const refined = await refineFinalists(result.piece, rivals, {
+        effort, followed, sparing, workerPool: options.workerPool, shouldCancel: options.shouldCancel, onPreview: options.onPreview,
+        onProgress: share => options.onProgress?.({ phase: 'lns', percent: Math.round(heardAgain ? from + share * (to - from) : 96 + share * 3), message: 'Stufe 4: Der ganze Satz wird noch einmal durchgehört …' }),
+      });
+      if (!refined) return;
+      result.piece = refined;
+      result.validation = validatePiece(refined, { dissonance, sparing });
+      result.musicalityPenalty = computeMusicalityPenalty(refined, result.validation);
+      if (!result.validation.redCount && result.fallbackTier === 'best_effort') result.fallbackTier = 'expanded';
+    };
     const draft = result.piece;
-    let refined = await listen(finalists, 58, 78, options.effort, mayChangeHarmony);
-    if (refined) result.piece = refined;
-    const learnFrom = mayChangeHarmony ? wantsOtherHarmony(draft, result.piece) : null;
+    // The settings of the earlier stages are heard by themselves first: what follows can only improve on them.
+    await listen(finalists, 58, 68, options.effort, patient);
+    if (patient || wanted()) {
+      const fresh = await rewrite(false);
+      if (fresh.length) await listen(fresh, 70, 80);
+    }
+    const learnFrom = patient && sparing && heardAgain && !ownSearch ? wantsOtherHarmony(draft, result.piece) : null;
     if (learnFrom) {
       const fresh = await solveBase({ ...input, finalists: null, learnFrom,
-        onProgress: info => options.onProgress?.({ ...info, percent: 79, message: 'Stufe 4: Andere Harmonien für die schwierigen Stellen …' }) });
-      const better = (fresh.length || options.workerPool) && await listen(fresh, 80, 99, options.workerPool ? options.effort : 'standard');
-      if (better) result.piece = refined = better;
+        onProgress: info => options.onProgress?.({ ...info, percent: 80, message: 'Stufe 4: Andere Harmonien für die schwierigen Stellen …' }) });
+      if (fresh.length || options.workerPool) await listen(fresh, 81, 99, options.workerPool ? options.effort : 'standard');
     }
-    if (refined) {
-      result.validation = validatePiece(result.piece, { dissonance });
-      result.musicalityPenalty = computeMusicalityPenalty(result.piece, result.validation);
-      if (!result.validation.redCount && result.fallbackTier === 'best_effort') result.fallbackTier = 'expanded';
-    }
-  }
+  } else if (explore && (wanted() || (patient && !custom && !waits && !options.inVain))) await rewrite(false);
+  if (explore && wanted(false)) result.inVain = !(await rewrite(true)).length; // then a second pass need not try again
   if (explore) {
     chooseVariants(result, finalists, {
       profile, effort: options.effort,
-      dissonance,
+      dissonance, sparing,
       shouldCancel: options.shouldCancel,
     });
   }
   if (custom) result.score=profileRank(result.validation,result.musicalityPenalty,result.piece.harmonicRhythm==='half-bars');
   return result;
+}
+
+/**
+ * The given line back on an empty page: all voices are written anew at the same time, without any warning (rewrite.js).
+ * The best of them takes the place of the present one when that has a warning or sounds worse. `last`: nothing else has
+ * helped, so more patient ways are tried too, and in the end those that need a warning.
+ * @returns all of them, for the last stage to listen to
+ */
+async function writeAnew(result, { effort, barred: known, autoTransposeCf = true, workerPool, shouldCancel, onProgress, onPreview }, profile, dissonance, last) {
+  const report = () => onProgress?.({ phase: 'lns', percent: last ? 99 : 69, message: 'Alle Stimmen werden gemeinsam neu geschrieben, ganz ohne Warnung …' });
+  report();
+  const { settings: clean, sparing, barred } = await writeClean(result.piece, { effort, last, barred: known, autoTranspose: autoTransposeCf, workerPool, shouldCancel, onPreview });
+  if (!clean.length) return { settings: [], sparing, barred };
+  const songs = !canRefine(clean[0].piece); // nothing else listens to these afterwards
+  if ((last || songs) && !profile) {
+    const rivals = clean.slice(1).map(({ piece }) => piece);
+    clean[0].piece = await refineFinalists(clean[0].piece, rivals, { effort, sparing, songs, workerPool, shouldCancel, onPreview, onProgress: report }) ?? clean[0].piece;
+  }
+  // Old and new are compared by everything the interface shows, the dissonances (§61) included.
+  const judge = ({ piece, octave = 0 }, view = { dissonance: true, sparing }) => {
+    const reference = validatePiece(piece, view);
+    return { piece, octave, reference, validation: profile ? evaluateProfile(reference, profile) : reference, music: computeMusicalityPenalty(piece, reference) };
+  };
+  const compare = (a, b) => a.validation.redCount - b.validation.redCount || a.validation.yellowCount - b.validation.yellowCount || compareCandidates(a, b);
+  const best = profile ? clean.slice(0, 40).map(way => judge(way)).reduce((a, b) => compare(b, a) < 0 ? b : a) : clean[0];
+  const settings = clean.map(({ piece }) => piece), isBetter = profile ? compare(best, judge(result)) < 0 : surpasses(best.piece, result.piece, sparing);
+  const { piece, reference, validation, music } = judge(isBetter ? best : result, { dissonance, sparing });
+  Object.assign(result, { piece, keyCtx: piece.keyCtx, validation, musicalityPenalty: music, ...(profile ? { reference } : {}) });
+  if (!isBetter) return { settings, sparing, barred };
+  result.fallbackTier = validation.yellowCount ? 'expanded' : 'strict';
+  if (best.octave) result.cantusTranspositionSemitones = (result.cantusTranspositionSemitones ?? 0) + best.octave;
+  return { settings, sparing, barred };
 }
 
 async function solveBase({
@@ -287,7 +361,9 @@ async function solveBase({
   floridStarts = null,
   dissonance = false,
   workerPool = null,
-  foundation = false,
+  foundation = false, // for species 5: the voices whose florid lines are still to be written over this setting
+  optional = false, // a further foundation for species 5: none at all rather than a makeshift one
+  written = false, // a foundation for species 5 that the writer writes, entries included; none if it finds none
 }, plannedEntries = null) {
   const startTimeMs = Date.now();
   const report = (phase, percent, message) => {
@@ -334,7 +410,7 @@ async function solveBase({
 
   if (activeVoiceIds.some(id => voiceRoles[id] === 'sp5')) {
     return solveSpeciesFive({
-      dissonance, finalists, floridStarts, heardAgain,
+      dissonance: true, finalists, floridStarts, heardAgain, // everything the interface shows counts from the start
       cantusPitches, voiceRoles, meter: meterId, vocalRanges: ranges, mode, tonic, musicaFicta, autoTransposeCf, effort, onProgress, onPreview, shouldCancel, onCandidate, workerPool,
     }, solveCounterpoint);
   }
@@ -401,6 +477,17 @@ async function solveBase({
   const maxSkeletons = screening || isFast ? profile.skeletons : isThorough ? 20 : 14;
   const { structureWidth, floridWidth, validateTopK } = profile;
 
+  if (written) {
+    if (measures < 4) return null;
+    const line = effectiveCf.map((pitch, m) => ({ pitch, startStep: m * qPerBar, durationSteps: qPerBar }));
+    const page = assemblePieceFromVoices(measures, keyCtx, voiceRoles, [], { [cantusVoiceId]: line }, meterId, ranges);
+    const { settings: [best] } = await writeClean(page, { effort, brief: true, autoTranspose: autoTransposeCf, workerPool, shouldCancel, onPreview });
+    if (!best) return null;
+    const validation = validatePiece(best.piece, { dissonance });
+    return { piece: best.piece, validation, musicalityPenalty: computeMusicalityPenalty(best.piece, validation), fallbackTier: 'strict',
+      keyCtx: best.piece.keyCtx, cantusTranspositionSemitones: effectiveShift + best.octave, elapsedMs: Date.now() - startTimeMs };
+  }
+
   // Skeleton searches that are likely to be wanted next already run on idle helpers meanwhile.
   const searchedAhead = new Map();
   const searchAhead = (tier, shift, pitches) => {
@@ -414,7 +501,7 @@ async function solveBase({
     searchedAhead.set(`${tier}:${shift}`, { job, root: key.root, mode: key.mode });
   };
   const skeletonPlan = tier => ({
-    beamWidth: tier === 'strict' ? structureWidth : Math.round(structureWidth * 1.45),
+    beamWidth: tier === 'strict' ? structureWidth : tier === 'best_effort' ? Math.min(100, structureWidth) : Math.round(structureWidth * 1.45),
     maxSkeletons: tier === 'best_effort' ? 6 : tier === 'expanded' && !screening ? Math.min(22, Math.round(maxSkeletons * 1.4)) : maxSkeletons,
   });
   if (workerPool?.run && workerPool.size >= 3 && !isFast && !learnFrom) {
@@ -750,6 +837,7 @@ async function solveBase({
   }
 
   // Escalate to Tier 2 ('best_effort' — NEVER ABORTS!) ONLY if Tier 0 & Tier 1 produced zero complete candidates!
+  if (allCandidates.length === 0 && optional) return null;
   if (allCandidates.length === 0) {
     const fallbackCands = await runTier('best_effort', 60, 18);
     if (fallbackCands.length > 0) {

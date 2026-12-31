@@ -69,6 +69,8 @@ Bei der Berechnung beeinflusst das persönliche Profil die Rangfolge vollständi
 cd app
 npm test            # Musiktheorie-, Validator- und 4-Stimmen-Integrationstests
 node tests/test-repair.mjs # Kurzer Test der Fixierungen, Regelprofile und Dissonanzen
+npm run test:clean   # Zusage: jeder Beispiel-Cantus in jeder Besetzung ohne Rot und Gelb und mit den gewählten Notenwerten
+npm run test:clean -- unseen # dasselbe mit Melodien, auf die das Programm nie eingestellt wurde (auch variety, wild, songs, unseen-songs)
 npm run test:presets # Alle Cantus-Vorlagen mit allen Besetzungen für Spezies 1–4
 npm run test:sp5     # Spezies 5 in verschiedenen Lagen und Modi
 npm run test:melody  # Floride Vorgaben in sieben Modi und wechselnder Besetzung
@@ -105,6 +107,7 @@ node tests/repair-report.mjs $dir 190
   2. `figures.js`: *Correct-by-Construction*-Figurengrammatik für Spezies 2 & 3 (Durchgänge, Wechselnoten, Doppelwechselnoten §68, Nota Cambiata §69).
   3. `solver.js`: Gekoppelte Taktsuche + **Large Neighborhood Search (LNS)** zur globalen Politur gegen den eingefrorenen Validator.
   4. `refine.js`: Zweites Durchhören fertiger Sätze über einem Cantus firmus. Alle Begleitstimmen und inneren Akkorde sind gleichzeitig frei. Kurze Stellen werden gestört und Ton für Ton neu beruhigt, jedes Mal am ganzen Satz geprüft. Ein Ergebnis zählt nur, wenn es weniger rote oder gelbe Meldungen hat als der Ausgangssatz oder bei gleichen Meldungen besser klingt. Bleibt Gelb übrig oder kostet das Entfernen Klang, werden auch Sätze mit anderen Harmonien angehört. Lieder behalten ihre eigene Suche.
+     `rewrite.js` und `writer.js` schreiben außerdem alle Begleitstimmen gleichzeitig neu, Note für Note von vorn bis hinten, und behalten nur Anfänge ohne Rot und Gelb. Das gilt auch unter Liedern. Was schon die Liedmelodie allein gegen eine Regel hat, hält sie dabei nicht auf: Das heilt keine Begleitung, und der Befund bleibt sichtbar. Freiheiten, die der Regeltext erlaubt, kommen erst zum Zug, wenn es ohne sie nicht geht (`judge.js`). Findet sich gar kein Satz ohne Warnung, sucht der letzte Durchgang den mit den wenigsten, und die Oberfläche sagt das dazu.
 - Im Browser verteilen sich alle vier Stufen auf bis zu sechs Helfer (`src/worker/solverPool.js`). Sie starten nach dem Laden der Seite im Leerlauf, damit die erste Suche nicht auf sie wartet. Gerüste, die wahrscheinlich als Nächstes gebraucht werden, entstehen schon nebenher. Genügt bei Spezies 5 das erste Gerüst nicht, suchen die Helfer die übrigen gleichzeitig, samt den floriden Stimmen darüber.
 - Bewertung und Prüfung bestehen aus vielen kleinen Funktionen, eine je Regel. Das ist auch eine Frage der Geschwindigkeit: Sehr lange Funktionen übersetzt der Browser immer wieder neu, und das dauerte zeitweise länger als die Suche selbst. Der Suche genügt oft die Auskunft „zu teuer“: Mit `stopWhen` hört die Prüfung auf, sobald das feststeht.
 - `speciesFive.js` arbeitet floride Stimmen auf einem Achtelraster über dem Harmoniegerüst aus. Der Validator prüft dabei alle Stimmen gemeinsam.

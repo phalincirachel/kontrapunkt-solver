@@ -5,7 +5,7 @@ import { shortBars, timeBounds, barStepsFor, quartersPerMeasure } from '../theor
 import { analyzeInterval, mod12 } from '../theory/key.js';
 import { buildPiece, fitCantusToVoiceRange, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { classifyAllVoiceNotes, isChordToneAtStep, isChordTonePitch } from '../validator/nct.js';
-import { validatePiece } from '../validator/validator.js';
+import { validatePiece } from './judge.js';
 import { computeEntrySteps, getAllScalePitchesInRange, getPitchesInRangeForPcs } from './entryPlan.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { lowerIntervalMaskingCost } from './texture.js';
@@ -30,8 +30,8 @@ const VOICE_LEADING_PROFILES = {
 };
 
 /**
- * One foundation from the ordinary search, with the florid lines written over it.
- * @returns null when this plan leaves no room for the entries
+ * One foundation from the ordinary search or from the writer (`written`), with the florid lines written over it.
+ * @returns null when this plan leaves no room for the entries, or a further one (not `primary`) finds no harmonies
  */
 async function searchFoundation(plan, options, solveFoundation, { primary = false, report = () => {}, onPreview = null } = {}) {
   const { voiceRoles, effort, shouldCancel } = options;
@@ -55,11 +55,12 @@ async function searchFoundation(plan, options, solveFoundation, { primary = fals
     autoTransposeCf: false,
   };
   const foundation = await solveFoundation({
-    ...options, ...registration, voiceRoles: foundationRoles, foundation: true,
+    ...options, ...registration, voiceRoles: foundationRoles, foundation: floridIds, optional: !primary, written: Boolean(plan.written),
     effort: primary ? effort : 'fast',
     onProgress: null, onCandidate: null, finalists: null,
     onPreview: onPreview && (frame => onPreview({ ...frame, foundation: true })),
   }, plannedEntries);
+  if (!foundation) return null;
 
   let candidate = evaluate(liftToEighthGrid(foundation.piece, voiceRoles), options.dissonance);
   // Keep distinct entry plans from the dissonance pass. The greedy rhythm
@@ -97,6 +98,9 @@ export async function solveSpeciesFive(options, solveFoundation) {
       ? [['sp2', 'sp2', 'sp2', 'sp2'], ['sp2', 'sp4', 'sp2', 'sp2'], ['sp4', 'sp2', 'sp2', 'sp2'], ['sp3', 'sp2', 'sp4', 'sp2'], ['sp2', 'sp4', 'sp3', 'sp1']]
       : [['sp3', 'sp2', 'sp4', 'sp2'], ['sp2', 'sp4', 'sp3', 'sp1'], ['sp4', 'sp3', 'sp2', 'sp2'], ['sp2', 'sp2', 'sp2', 'sp2'], ['sp1', 'sp3', 'sp2', 'sp4']]);
   const attempts = plans.map(roles => ({ roles, shift: null }));
+  // Where the first foundation leaves a warning the writer lays the next ones, all voices at the same time (rewrite.js).
+  if (!options.fixedMelody) attempts.splice(1, 0, ...plans.map(roles => ({ roles, shift: null, written: true })));
+  const further = attempts.length;
   const bassId = activeIds.at(-1);
   if (!options.fixedMelody && activeIds.length >= 4 && voiceRoles[bassId] === 'sp4' && options.cantusPitches.length >= 4) {
     // §18 permits the last of the moving parts to enter in the next bar.
@@ -111,21 +115,23 @@ export async function solveSpeciesFive(options, solveFoundation) {
   // The further foundations do not depend on each other. Once the first one leaves something to be desired,
   // the helpers search them all at the same time.
   const { workerPool } = options;
-  const searchedAhead = new Map();
-  const waiting = workerPool?.run && workerPool.size >= 4 && effort !== 'fast' && !options.fixedMelody && !options.floridStarts
-    ? attempts.slice(1, plans.length) : [];
-  const searchAhead = () => {
+  const searchedAhead = new Map(), begun = new Set();
+  const isHelped = workerPool?.run && workerPool.size >= 4 && effort !== 'fast' && !options.fixedMelody && !options.floridStarts;
+  const searchAhead = plans => {
     const { cantusPitches, vocalRanges, mode, tonic, musicaFicta, autoTransposeCf, dissonance } = options;
-    for (const plan of waiting.splice(0)) {
+    for (const plan of isHelped ? plans : []) {
+      if (begun.has(plan)) continue;
       const job = workerPool.run('searchFlorid', { plan, options: { cantusPitches, voiceRoles, meter: meterId, mode, tonic,
         musicaFicta, autoTransposeCf, dissonance, effort, vocalRanges: vocalRanges === VOCAL_RANGES ? null : vocalRanges } });
       if (!job) return;
       job.catch(() => {});
+      begun.add(plan);
       searchedAhead.set(plan, job);
     }
   };
   const search = async (plan, primary, update) => {
     const job = searchedAhead.get(plan);
+    begun.add(plan);
     searchedAhead.delete(plan);
     let candidate;
     try {
@@ -133,7 +139,8 @@ export async function solveSpeciesFive(options, solveFoundation) {
     } catch {
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
     }
-    candidate ??= await searchFoundation(plan, options, solveFoundation, { primary, report: update, onPreview });
+    // null: a helper has found out already that this plan leads nowhere.
+    if (candidate === undefined) candidate = await searchFoundation(plan, options, solveFoundation, { primary, report: update, onPreview });
     if (candidate) options.onCandidate?.(candidate.validation, candidate.piece, candidate.music, candidate.cantusShift, candidate.fallbackTier);
     return candidate;
   };
@@ -148,8 +155,8 @@ export async function solveSpeciesFive(options, solveFoundation) {
     const candidate = await search(plan, attempt === 0, report);
     nextAttempt = attempt + 1;
     if (candidate && better(candidate, best)) best = candidate;
-    if (best?.validation.redCount === 0 && best.rhythmWarnings === 0 && best.floridReady && (best.validation.yellowCount === 0 || attempt + 1 >= maxCleanAttempts)) break;
-    searchAhead();
+    if (best?.validation.redCount === 0 && best.rhythmWarnings === 0 && best.floridReady && (best.validation.yellowCount === 0 || (nextAttempt >= maxCleanAttempts && !attempts[nextAttempt]?.written))) break;
+    searchAhead(attempts.slice(1, further));
   }
 
   const profile = Object.hasOwn(VOICE_LEADING_PROFILES, effort) ? VOICE_LEADING_PROFILES[effort] : VOICE_LEADING_PROFILES.standard;
@@ -163,11 +170,11 @@ export async function solveSpeciesFive(options, solveFoundation) {
     // A crossing can be locked in by the harmonic foundation, even when
     // every part has already been polished against its neighbours.
     const quiet = () => {};
-    const alternatives = attempts.slice(nextAttempt).filter(plan => plan.shift === null && !plan.delayedBass)
+    const alternatives = attempts.slice(nextAttempt).filter(plan => plan.shift === null && !plan.delayedBass && !plan.written)
       .slice(0, profile.alternateFoundations);
     const initial = best;
     let bestVoicing = originalVoicing;
-    if (alternatives.length > 1) searchAhead();
+    if (alternatives.length > 1) searchAhead(alternatives);
     for (const [index, plan] of alternatives.entries()) {
       if (shouldCancel?.()) throw new Error('Abgebrochen.');
       report('lns', 99, `Spezies 5 · Alternatives Harmoniegerüst ${index + 1} von ${alternatives.length} …`);

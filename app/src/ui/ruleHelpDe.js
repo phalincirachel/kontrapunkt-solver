@@ -77,7 +77,11 @@ export const RULE_HELP_DE = {
   },
   'R17_RHYTHM': {
     title: 'Notenwerte, Anfangspause und Schlusston',
-    text: 'Im 4/4-Takt hat die erste Spezies eine Ganze, die zweite zwei Halbe und die dritte vier Viertel. In der vierten bindest du die zweite Halbe in den nächsten Takt. Bei einem Cantus beginnen die bewegten Stimmen nach einer Pause. Danach laufen sie bis zum Schluss durch. Der letzte Ton füllt im Regelfall den ganzen Takt.',
+    text: 'Im 4/4-Takt hat die erste Spezies eine Ganze, die zweite zwei Halbe und die dritte vier Viertel. In der vierten bindest du die zweite Halbe in den nächsten Takt. Bei einem Cantus beginnen die bewegten Stimmen nach einer Pause. Danach laufen sie bis zum Schluss durch. Eine Stimme „wie Cantus“ schlägt mit jedem Ton der gegebenen Stimme neu an und hält so lange wie dieser. Der letzte Ton füllt im Regelfall den ganzen Takt.',
+  },
+  'Y17_DIVIDED': {
+    title: 'Geteilte Ganze unter einem Lied',
+    text: 'Die erste Spezies singt auch unter einem Lied einen Ton je Takt. Manche Lieder verlangen in einem Takt zwei Akkorde, die keinen passenden Ton gemeinsam haben. Nur dort darf sich die Ganze teilen, und zwar genau dort, wo der neue Akkord beginnt.',
   },
   'Y17_SYNC_BREAK': {
     title: 'Eine unterbrochene Synkope',
@@ -203,9 +207,17 @@ export const RULE_HELP_DE = {
     title: 'Derselbe Ton zweimal hintereinander',
     text: 'Ein neuer Anschlag auf derselben Höhe unterbricht den melodischen Fluss. Eine Bindung lässt dagegen einen Ton weiterklingen. Achte besonders auf den Cantus. In der ersten Spezies, bei einer Vorwegnahme des Schlusstons und im choralmäßigen Liedsatz gelten Ausnahmen.',
   },
-  'Y31_SP1_REPEAT': {
-    title: 'Wiederholung und vorweggenommener Schlusston',
-    text: 'In der ersten Spezies darf ein ganztaktiger Ton einmal in zehn Tönen wiederholt oder gebunden werden. Ab drei Stimmen kann der Schlusston schon im vorletzten Takt als Viertel oder Halbe erscheinen und am Anfang des letzten Takts wiederkehren. Die Vorwegnahme darf höchstens so lang sein wie ihr Vorgänger.',
+  'Y31_SP1_REPEAT.single': {
+    title: 'Ein ganztaktiger Ton erklingt zweimal',
+    text: 'In der ersten Spezies darf ein ganztaktiger Ton einmal in zehn Tönen wiederholt werden, solange nicht alle Stimmen zugleich stehen bleiben. Die Linie ruht dabei für einen Takt. Führt ein Schritt ebenso gut weiter, ist er meist lebendiger.',
+  },
+  'Y31_SP1_REPEAT.other': {
+    title: 'Weitere Wiederholungen in der ersten Spezies',
+    text: 'Zähle zehn aufeinanderfolgende ganztaktige Töne. Wird darin mehr als ein Ton wiederholt, kommt die Linie kaum voran. Ersetze eine der Wiederholungen durch einen Schritt oder einen kleinen Sprung in einen anderen Akkordton.',
+  },
+  'Y31_SP1_REPEAT.anticipation': {
+    title: 'Der Schlusston erklingt schon vorher',
+    text: 'Ab drei Stimmen kann der Schlusston schon im vorletzten Takt als Viertel oder Halbe erscheinen und am Anfang des letzten Takts wiederkehren. Die Vorwegnahme darf höchstens so lang sein wie ihr Vorgänger.',
   },
   'R32_MOTIF_RED.repeat': {
     title: 'Sofortige Wiederholung zweier Töne',
@@ -243,9 +255,13 @@ export const RULE_HELP_DE = {
     title: 'Der höchste Ton einer weiteren Stimme kehrt wieder',
     text: 'Betrachte den Verlauf dieser Stimme für sich. Erreicht sie ihren höchsten Ton mehrmals, kannst du einen der Bögen kleiner gestalten. Das hilft besonders bei frei bewegten Stimmen der fünften Spezies. Der Cantus ist ausgenommen.',
   },
-  'Y35_MEL_MINOR': {
+  'Y35_MEL_MINOR.chordTone': {
     title: 'Die sechste und siebte Stufe in melodisch Moll',
-    text: 'In a-Moll führt die erhöhte sechste Stufe Fis als Akkordton aufwärts, etwa E–Fis–Gis–A. Das natürliche G führt abwärts, etwa A–G–F–E. Vermeide die direkte Folge Fis–G auch dann, wenn einer der Töne nur durchgeht.',
+    text: 'In a-Moll führt die erhöhte sechste Stufe Fis als Akkordton am schönsten aufwärts, etwa E–Fis–Gis–A. Das natürliche G führt abwärts, etwa A–G–F–E. Eine andere Fortsetzung ist möglich, klingt aber weniger zwingend.',
+  },
+  'Y35_MEL_MINOR.relation': {
+    title: 'Beide Formen einer Stufe stehen dicht beieinander',
+    text: 'Vermeide in a-Moll die direkte Folge Fis–G, auch wenn einer der Töne nur durchgeht. Ebenso sollten F und Fis oder G und Gis nicht kurz nacheinander in derselben Stimme oder in verschiedenen Stimmen auftreten. Trenne sie durch andere Töne, einen weiteren Akkord oder einen ganzen Takt.',
   },
   'R36_CHROM_RED': {
     title: 'Zwei Formen derselben Tonstufe',
@@ -295,9 +311,13 @@ export const RULE_HELP_DE = {
     title: 'Verdeckte Quinte oder Oktave mit Schritt oben',
     text: 'Auch ein kleiner Schritt der Oberstimme kann eine verdeckte Quinte ergeben. Steigt der Bass von C nach F und die Oberstimme von H nach C, treffen sie sich auf einer Quinte. Eine gleichgerichtet erreichte Oktave ist auf dem ersten Schlag des Schlusstakts erlaubt.',
   },
-  'Y44_UPBEAT_OUT': {
-    title: 'Verdeckte Intervalle auf leichter Zeit oder mit Innenstimme',
-    text: 'Erreichen die Außenstimmen beim Akkordwechsel gleichgerichtet eine Quinte oder Oktave, prüfe auch die leichten Zählzeiten. Mit einer Innenstimme ist diese Bewegung eher möglich. Springen beide Stimmen, sollte wenigstens einer der Zieltöne schon zum vorigen Akkord gehören.',
+  'Y44_UPBEAT_OUT.outer': {
+    title: 'Verdeckte Intervalle der Außenstimmen auf leichter Zeit',
+    text: 'Erreichen die Außenstimmen beim Akkordwechsel gleichgerichtet eine Quinte oder Oktave, fällt das auch auf leichten Zählzeiten auf. Führe eine der beiden Stimmen in Gegenbewegung oder lass sie liegen.',
+  },
+  'Y44_UPBEAT_OUT.inner': {
+    title: 'Zwei Stimmen springen in eine Quinte oder Oktave',
+    text: 'Mit einer Innenstimme darf ein Stimmpaar gleichgerichtet in eine Quinte oder Oktave gehen. Am unauffälligsten ist das, wenn eine der Stimmen schreitet oder wenn beim Sprung beider Stimmen einer der Zieltöne schon zum vorigen Akkord gehört.',
   },
   'Y46_DISS_MOTION': {
     title: 'Sekunden, Septimen oder Nonen hintereinander',
@@ -327,6 +347,10 @@ export const RULE_HELP_DE = {
     title: 'Derselbe Leitton in zwei Stimmen',
     text: 'In C-Dur drängt das H zum C. Verdoppelst du es, drohen bei der Auflösung parallele Oktaven. Vermeide die Verdopplung am Akkordbeginn, außer in der ersten Spezies. Bleiben beide Leittöne bis zum Wechsel, führe einen aufwärts und einen schrittweise abwärts. Ab fünf Stimmen ist die Verdopplung ohne Bass eher möglich.',
   },
+  'R52_DOUBLING.upper': {
+    title: 'Der Leitton in zwei Oberstimmen',
+    text: 'Ab fünf Stimmen ist der doppelte Leitton erlaubt, solange er nicht im Bass liegt. Achte auf seine Fortsetzung. Gehen beide Stimmen zum Grundton, entstehen parallele Oktaven. Eine von ihnen weicht deshalb besser nach unten aus.',
+  },
   'R52_DOUBLING.suspension': {
     title: 'Ein Vorhalt in zwei Stimmen',
     text: 'Der Vorhalt hält einen Ton des alten Akkords fest, bis er sich in den neuen Akkord auflöst. Singt eine zweite Stimme gleichzeitig denselben Ton, auch eine Oktave höher oder tiefer, verdoppelt sie diese Spannung. Gib ihr stattdessen einen anderen Ton des neuen Akkords.',
@@ -347,9 +371,21 @@ export const RULE_HELP_DE = {
     title: 'Der Weg zum Einklang',
     text: 'Lass die Stimmen möglichst von oben und unten auf denselben Ton zugehen. Bleibt eine Stimme liegen, darf die andere zum Einklang springen. Gehen beide in dieselbe Richtung, ist der erste Schlag des letzten Takts eine Ausnahme, wenn die höhere Stimme den Zielton schrittweise erreicht.',
   },
-  'Y53_UNISON_4V': {
-    title: 'Einklang in tieferen Stimmen oder bei gehaltenem Ton',
-    text: 'Ein Einklang der beiden tiefsten Stimmen im vierstimmigen Satz kann auf dem ersten Schlag sinnvoll sein, wenn er die Linien flüssig hält. Hält eine Stimme ihren Ton, darf die andere ausnahmsweise aus einer großen Sekunde hinzutreten. Aus einer kleinen Sekunde ist dieser Schritt zu eng.',
+  'Y53_UNISON_4V.downbeat': {
+    title: 'Nachbarstimmen treffen sich auf dem ersten Schlag',
+    text: 'Singen zwei Nachbarstimmen am Taktanfang denselben Ton, klingt der Satz für einen Moment um eine Stimme ärmer. Im Inneren eines drei- oder vierstimmigen Satzes versetzt du den Einklang besser auf eine leichtere Zählzeit oder gibst einer der Stimmen einen anderen Akkordton.',
+  },
+  'Y53_UNISON_4V.allowed': {
+    title: 'Erlaubter Einklang auf dem ersten Schlag',
+    text: 'In vier Stimmen dürfen sich die beiden tiefsten am Taktanfang treffen, wenn es ihre Linien flüssig hält. Ab fünf Stimmen gilt das für alle Nachbarn. Setze den Einklang sparsam ein, denn er nimmt dem Satz für diesen Moment eine Stimme.',
+  },
+  'Y53_UNISON_4V.similar': {
+    title: 'Beide Stimmen gehen in denselben Einklang',
+    text: 'Steigen oder fallen zwei Stimmen gemeinsam auf denselben Ton, verlieren sie auch auf leichter Zählzeit ihre Eigenständigkeit. Lass sie besser von oben und unten aufeinander zugehen oder halte eine der Stimmen fest.',
+  },
+  'Y53_UNISON_4V.oblique': {
+    title: 'Ein Schritt in den Einklang',
+    text: 'Hält eine Stimme ihren Ton, darf die andere in schwierigen Fällen aus einer großen Sekunde hinzutreten. Aus einer kleinen Sekunde ist dieser Schritt zu eng. Meist wirkt ein Sprung in den Einklang klarer.',
   },
   'R54_FOURTH': {
     title: 'Die Quarte über dem Bass',

@@ -17,6 +17,25 @@ const variants = {
     ['penult','57B','Vorletzter Akkord und Leitton','Penultimate harmony and leading tone'],
     ['split','57','Zeitpunkt des zweiten Akkords','Timing of the second chord'],
   ],
+  Y31_SP1_REPEAT: [
+    ['single','31','Ganztaktiger Ton einmal in zehn Tönen wiederholt','Full-bar note repeated once within ten notes'],
+    ['other','31','Weitere Wiederholung in der ersten Spezies','Further repetition in species 1'],
+    ['anticipation','31','Vorweggenommener Schlusston','Anticipation of the final note'],
+  ],
+  Y35_MEL_MINOR: [
+    ['chordTone','35','Akkordton VI# oder VII♮ außerhalb der Stufenbewegung','Chord tone VI# or VII♮ outside stepwise motion'],
+    ['relation','34/§36','VI# neben VII♮ oder zwei Formen einer Stufe dicht beieinander','VI# beside VII♮ or two forms of one degree close together'],
+  ],
+  Y44_UPBEAT_OUT: [
+    ['outer','44','Verdeckte Quinte/Oktave der Außenstimmen auf leichter Zeit','Hidden fifth/octave of the outer voices on a weak beat'],
+    ['inner','45','Sprung beider Stimmen in eine Quinte/Oktave mit einer Innenstimme','Both voices leaping into a fifth/octave with an inner voice'],
+  ],
+  Y53_UNISON_4V: [
+    ['downbeat','53A','Einklang von Nachbarstimmen auf dem ersten Schlag','Downbeat unison of neighbouring voices'],
+    ['allowed','53A','Einklang der zwei tiefsten von vier Stimmen oder ab fünf Stimmen','Unison of the two lowest of four voices, or from five voices on'],
+    ['similar','53B','Gleichgerichtete Bewegung in den Einklang auf leichter Zeit','Similar motion into a unison on a weak beat'],
+    ['oblique','53B','Schritt aus einer großen Sekunde in den Einklang','Step from a major second into the unison'],
+  ],
   Y32_MELODY: [
     ['repeat','32A','Wiederholung einer Tongruppe','Repeated group of notes'],
     ['frequency','32B','Fünf gleiche Töne unter neun','Five occurrences in nine notes'],
@@ -99,6 +118,7 @@ const variants = {
     ['leading','52','Verdopplung des Leittons','Doubled leading tone'],
     ['suspension','52','Verdopplung eines Vorhaltstons','Doubled suspension tone'],
     ['nct','52','Verdopplung eines harmoniefremden Tons','Doubled non-chord tone'],
+    ['upper','52','Leitton in zwei Oberstimmen ab fünf Stimmen','Leading tone in two upper voices from five voices on'],
   ],
   R64_SUS_RES: [
     ['similar','64','Vorhaltsauflösung durch gerade Bewegung verdoppelt','Suspension resolution doubled by similar motion'],
@@ -147,6 +167,10 @@ export function normalizeProfile(raw) {
     ['Y57_MOD_CAD','Y57_MOD_CAD.mod'],
     ['Y59_HARM_RHYTHM','Y59_HARM_RHYTHM.repeat'],
     ['G58_FULL_TRIAD','G58_FULL_TRIAD.root'],
+    ['Y31_SP1_REPEAT','Y31_SP1_REPEAT.other'],
+    ['Y35_MEL_MINOR','Y35_MEL_MINOR.relation'],
+    ['Y44_UPBEAT_OUT','Y44_UPBEAT_OUT.outer'],
+    ['Y53_UNISON_4V','Y53_UNISON_4V.downbeat'],
   ]) {
     if (Object.hasOwn(settings,legacy)) {
       if (!Object.hasOwn(settings,updated)) settings[updated]=settings[legacy];

@@ -16,12 +16,14 @@ const piece = (measures, chords, voices) => buildPiece({ measures, keyCtx, harmo
   voices: Object.fromEntries(Object.entries(voices).map(([id, [role, notes]]) => [id, { role, notes: line(notes) }])) });
 const found = (score, code) => validatePiece(score).violations.filter(issue => issue.code === code);
 
-// §17 The whole note of species 1 lasts as long as its chord.
+// §17 The whole note of species 1 divides only where the song brings a new chord, and not without a word.
 {
   const chords = [['I', 4], ['IV', 2], ['V', 2], ['I', 4]];
   const song = ['melody', [[64, 2], [67, 2], [69, 2], [67, 2], [67, 4]]];
   const divided = [[48, 4], [53, 2], [55, 2], [48, 4]];
-  assert.deepEqual(found(piece(3, chords, { 0: song, 3: ['sp1', divided] }), 'R17_RHYTHM'), []);
+  const underSong = piece(3, chords, { 0: song, 3: ['sp1', divided] });
+  assert.deepEqual(found(underSong, 'R17_RHYTHM'), []);
+  assert.deepEqual(found(underSong, 'Y17_DIVIDED').map(issue => [issue.severity, issue.step]), [['yellow', 6]]);
   assert.ok(found(piece(3, [['I', 4], ['IV', 4], ['I', 4]], { 0: song, 3: ['sp1', divided] }), 'R17_RHYTHM').length > 0,
     'without a new chord the whole note stays whole');
   assert.ok(found(piece(3, chords, { 0: ['cantus', [[64, 4], [69, 4], [67, 4]]], 3: ['sp1', divided] }), 'R17_RHYTHM').length > 0,
@@ -30,7 +32,7 @@ const found = (score, code) => validatePiece(score).violations.filter(issue => i
 
 // §17 A second broken syncopation within ten bars is reported in yellow, as the rule says; the first one is green.
 {
-  const measures = 7;
+  const measures = 9;
   // Half notes tied over every barline, struck again at the given bars.
   const score = (...struckAgain) => {
     const notes = [{ pitch: 72, startStep: 2, durationSteps: 2 }];
@@ -44,9 +46,10 @@ const found = (score, code) => validatePiece(score).violations.filter(issue => i
     return buildPiece({ measures, keyCtx, harmonies: harmonies(Array.from({ length: measures }, () => ['I', 4])),
       voices: { 0: { role: 'sp4', notes }, 3: { role: 'cantus', notes: line(Array.from({ length: measures }, () => [48, 4])) } } });
   };
-  assert.ok(found(score(2, 4), 'Y17_SYNC_SERIES').every(issue => issue.severity === 'yellow'));
-  assert.ok(found(score(2, 4), 'Y17_SYNC_SERIES').length > 0);
-  assert.equal(found(score(2), 'Y17_SYNC_SERIES').length, 0);
+  const series = (...bars) => found(score(...bars), 'Y17_SYNC_SERIES').map(issue => issue.severity);
+  assert.deepEqual(series(2), []);
+  assert.deepEqual(series(2, 4), ['yellow']);
+  assert.deepEqual(series(2, 4, 6), ['yellow', 'yellow']);
 }
 
 // §69 The Renaissance cambiata: a light dissonance left by a third to a chord tone, then a step back.

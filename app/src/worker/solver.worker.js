@@ -7,6 +7,7 @@ import { recompose } from '../solver/recompose.js';
 import { solveCounterpoint, runElaborateSkeletonTask, runFloridTask, runPolishTask, runSkeletonTask } from '../solver/solver.js';
 import { createFixedMeasureWorkerContext, runFixedMeasureGroupTask } from '../solver/fixedMelody.js';
 import { runRefineTask } from '../solver/refine.js';
+import { runWriteTask } from '../solver/rewrite.js';
 import { WorkerPool, attachHelperPort } from './solverPool.js';
 
 let cancelCurrent = false;
@@ -18,6 +19,7 @@ const HELPER_HANDLERS = {
   elaborateSkeleton: (task) => runElaborateSkeletonTask(task),
   polishScore: (task) => runPolishTask(task),
   refineScore: (task) => runRefineTask(task),
+  writeScore: (task, shouldCancel) => runWriteTask(task, shouldCancel),
   searchFlorid: (task, shouldCancel) => runFloridTask(task, shouldCancel),
   initFixedContext: (init) => {
     fixedWorkerContexts.set(init.ctxId, createFixedMeasureWorkerContext(init));

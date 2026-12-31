@@ -53,7 +53,8 @@ const iso = await solve({ 0: 'melody', 1: 'iso', 2: 'iso', 3: 'iso' });
   assert.equal(restored.validation.redCount, 0);
 }
 
-// The browser spreads the search over helper workers. They must judge every bar like the main thread.
+// The browser spreads the search over helper workers. They must judge every bar like the main thread. `donor` keeps to the
+// search for songs itself: what the writer brings afterwards depends on how many helpers write at the same time.
 {
   const contexts = new Map();
   const handlers = {
@@ -74,7 +75,7 @@ const iso = await solve({ 0: 'melody', 1: 'iso', 2: 'iso', 3: 'iso' });
   };
   try {
     for (const voices of [{ 0: 'melody', 1: 'sp2', 2: 'sp2', 3: 'sp2' }, { 0: 'melody', 1: 'sp5', 3: 'sp2' }]) {
-      const [direct, shared] = [await timed(voices), await timed(voices, { workerPool })];
+      const [direct, shared] = [await timed(voices, { donor: true }), await timed(voices, { donor: true, workerPool })];
       assert.deepEqual(chords(shared.piece), chords(direct.piece));
       assert.deepEqual(notes(shared.piece), notes(direct.piece));
     }

@@ -179,11 +179,12 @@ Allowed rhythm inside each measure per species & time signature (`[YELLOW-BG]` =
 - `*` [YELLOW] This time signature is not recommended for this species (use 4/4 instead of 2/2 for species 3; use 2/2 instead of 4/4 for species 4; use 6/4 instead of 3/2 for species 3; use species 2 instead of species 3 for time signatures 2/4 and 3/4).
 - `**` [YELLOW] This combination of species with time signature is used rarely in scholar counterpoint.
 - **Species 1.** [RED] One note against one note. Counterpoint is written using full measure notes (e.g. whole note in time signature 4/4).
-  - **Exception:** [GREEN-BG] Under a song (a supplied melody that is not a cantus firmus in whole measure notes) the note lasts as long as its chord: where the harmony changes inside the measure, the full measure note may divide at the start of the new chord. A tone that belongs to both chords may be held.
+  - **Exception:** [YELLOW] Under a song (a supplied melody that is not a cantus firmus in whole measure notes) the full measure note may divide at the start of a new chord, but only where the song needs two chords in this measure and no suitable tone belongs to both. Everywhere else it keeps its value.
 - **Species 2.** [RED] Two or three notes against one note. In time signature 2/2 counterpoint is written using half notes and starts with half note rest. [GREEN-BG] For more counterpoint endings diversity, suspension is allowed in penultimate measure if it resolves to a leading tone.
 - **Species 3.** [RED] Four or more notes against one note. Counterpoint in time signature 4/4 is written using quarter notes and starts with a quarter note rest.
 - **Species 4.** [RED] Syncopations should be used in this counterpoint species. In time signature 4/4 counterpoint is written using tied half notes and starts with a half note rest. [GREEN-BG] In difficult cases, one syncopation can be interrupted per 10 consecutive measures. [YELLOW] More interruptions of syncopation per 10 consecutive measures is not allowed.
 - **Species 5.** Counterpoint in free rhythm. This counterpoint can use all rhythms of previous species, and also some additional rhythms (see §§21–23). [YELLOW] Please pay attention that not any rhythm is allowed, but only rhythm described in these paragraphs.
+- **Voices in the rhythm of the given line** ("like the cantus"). [RED] Every note begins together with a note of the given line and lasts until the next one begins.
 
 - [GRAY] Starting from three parts and above, only one part must obey rhythmic rules of species 2, 3 or 4. Other parts should use only notes of full measure length.
 - [GRAY] In species 5, on the contrary, only cantus firmus uses full-measure notes.
@@ -355,7 +356,7 @@ See §18.
 - **Exception:** [GREEN-BG] Full measure length notes can be repeated or tied in first species, [YELLOW] but it should be used as seldom as possible (one repeat within 10 consecutive notes is allowed). Notes should not be simultaneously repeated in all parts.
 - **Exception:** [YELLOW-BG] Starting from three voices, a half note or quarter note can be repeated between penultimate and last measure^15. First note is called "anticipation" and can be non-harmonic even if it is approached by a leap. Second note (repeated note) is called "anticipation resolution". Anticipation should not be longer than half note and should not be longer than note before anticipation.
 - ^15 [YELLOW-BG] Anticipation can be allowed in two voices, but this is not recommended to make educational process more gradual.
-- **Exception (chorale setting of a song):** [GREEN-BG] A chorale setting of a song is a supplied melody (not a cantus firmus in whole measure notes) accompanied by at least two voices that are all in species 2 or in the rhythm of the song. These chord parts may repeat or hold a common tone, as long as the same pitch does not last longer than one measure [YELLOW]. A held tone keeps to the beats of species 2 and crosses a barline only together with a tied note of the song. All parts may repeat together while the melody repeats its note over the same chord.
+- **Exception (chorale setting of a song):** [GREEN-BG] A chorale setting of a song is a supplied melody (not a cantus firmus in whole measure notes) accompanied by at least two voices that are all in species 2 or in the rhythm of the song. These chord parts may repeat a common tone, as long as the same pitch does not last longer than one measure [YELLOW]. The tone is struck again and not held: every voice keeps the note values of its species (§17). All parts may repeat together while the melody repeats its note over the same chord.
 
 ### §32. Melody organization
 Melody should develop permanently without symmetry or repeats. The following should be avoided:
@@ -592,7 +593,7 @@ Allowed.
 - ^37 **Exception:** [GREEN-BG] The first measure can be harmonized with any chord if there is no cantus firmus.
 - ^38 **Exception:** [GREEN-BG] Even if voice starts without syncopation, first note can be degree III in difficult cases. The chord parts of a chorale setting of a song (see §31) may begin on degree III.
 - ^39 **Exception:** [GREEN-BG] Even outer voices can end with degree III or V in difficult cases.
-- ^40 **Exception:** [GREEN-BG] Leading tone can be omitted if note V in bass in penultimate chord resolves into note I in bass in the last chord.
+- ^40 **Exception:** [GREEN-BG] Leading tone can be omitted if note V in bass in penultimate chord resolves into note I in bass in the last chord. In melodic minor the added voices do not sing VII natural in its place.
 
 ### §58. Incomplete chords
 - [RED] Any chord should have at least one chord tone starting on the first beat of this chord (not tied with the previous chord and not passing downbeat dissonance)^41. If not, this chord is considered ambiguous.

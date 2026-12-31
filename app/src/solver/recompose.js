@@ -4,7 +4,7 @@ import { repairScore } from './repair.js';
 import { timeBounds } from '../theory/meter.js';
 import { buildPiece } from '../theory/score.js';
 import { assertLocks, lockSteps } from '../theory/locks.js';
-import { validatePiece } from '../validator/validator.js';
+import { validatePiece } from './judge.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { textureIssues } from './texture.js';
@@ -279,5 +279,7 @@ export async function recompose({piece,locks,profile,effort='standard',shouldCan
   for (const [i,{c,dissonance}] of polish.entries()) await improve(c,dissonance,i,polish.length+1);
   if (best?.rank[2]) await improve(best,true,polish.length,polish.length+1);
   if (shouldCancel?.()) throw new Error("Cancelled");
-  return best ?? alternateBest;
+  const found=best ?? alternateBest;
+  // The search was sparing; what is shown follows the rule text.
+  return found && {...found,reference:validatePiece(found.piece,{dissonance:true,sparing:false})};
 }

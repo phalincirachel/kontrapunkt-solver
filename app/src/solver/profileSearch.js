@@ -1,6 +1,6 @@
 import { scorePreview } from './preview.js';
 import { normalizeProfile, evaluateProfile } from '../validator/ruleProfile.js';
-import { validatePiece } from '../validator/validator.js';
+import { validatePiece } from './judge.js';
 import { buildPiece } from '../theory/score.js';
 import { VOCAL_RANGES } from '../theory/constants.js';
 import { GREEN_COST_WEIGHT, computeMusicalityPenalty } from './musicality.js';

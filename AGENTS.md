@@ -10,17 +10,25 @@
 ## Counterpoint Rules & Source of Truth
 - Sole rule reference: `Artinfuser_Counterpoint_rules.md` (§§1–71, severities, exceptions, footnotes).
 - Keep `app/src/validator/` faithful to the rules — never weaken validator checks to hide solver bugs.
+- **Never loosen a rule to make a search succeed.** Loosening (red→yellow, yellow→green, a new exception) needs the user's explicit consent for that very rule, with its text quoted. Never change rule text, validator, search and sound measure together: then no test notices what was lost. This is how carols once came out in note values nobody had chosen.
+- The wording of the rule file decides in both directions. `tests/test-rule-text.mjs` quotes it; a new check gets a quoted case there.
 
 ## Commands (run from `app/`)
 - `npm test` — full unit/integration suite
 - `npm run test:rules` — Artinfuser rule validator tests
 - `npm run test:presets` — `PRESET_CANTUS_FIRMI` matrix
+- `npm run test:clean` — the promise below, case by case; other groups: `-- variety`, `unseen`, `wild`, `songs`, `unseen-songs` (usage in `tests/clean-matrix.mjs`)
 - `npm run benchmark` — 110-case multi-mode/species benchmark
 - `npm run quality` — extended quality & musicality matrix
 - `npm run loop` — 20-case quick diagnostic (`tests/smart-loop.mjs`)
 - `npm run bundle` — rebuild `app/standalone.html` once at the end whenever `app/src/` or `app/index.html` changed
 
 ## Solver & Validator Guardrails
+- **The promise**: every example cantus comes out in every ensemble of the interface with 0 red and 0 yellow findings and in the note values that were chosen. One failing case is a failure; averages do not count. `tests/fixtures/open-cases.json` may only get shorter and never holds a cantus of the interface. Songs come second.
+- **No narrow optimizing**: never tune to single melodies. A solver change has to hold on melodies the program was never tuned on (`test:clean -- unseen`, `wild`, `unseen-songs`), old against new.
+- **Independent referee**: `tests/note-values.mjs` checks the chosen note values without asking the validator. Do not import program logic there and do not adapt it to results.
+- **Freedoms last**: the search counts the freedoms of the rule text (`SPARED` in `validator.js`) as warnings (`solver/judge.js`) and uses them only where nothing else is left. The interface judges by the rule text (`sparing: false`).
+- **The writer** (`solver/writer.js`, `rewrite.js`) composes all voices at once and has quick rules of its own. They may only say earlier what the validator says anyway: change them together with the validator and run `node tests/test-writer.mjs`.
 - **Validation gate**: Never optimize against `smart-loop.mjs` alone; run both `npm run benchmark` and `npm run test:presets` before/after solver or validator changes, and verify `PRESET_CANTUS_FIRMI` data integrity.
 - **RED rule 1-to-1 alignment**: When hardening a validator RED rule (`validator.js`, `nct.js`), update Stage 1 (`skeleton.js`) and Stage 2 (`solver.js`, `figures.js`) in the same change.
 - **YELLOW rules stay soft**: Never hard-reject YELLOW-only rules in `expanded` (`allowSoftFallback = true`) or `figures.js` — soft-penalize them so `expanded` remains a 0-RED rescue tier.

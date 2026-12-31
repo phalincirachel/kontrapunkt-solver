@@ -5,8 +5,10 @@ import { analyzeInterval, buildKeyContext, detectKeyFromMelody, expectedTritoneR
 import { shortBars, timeBounds } from '../theory/meter.js';
 import { buildPiece, buildVoiceTrack, fitMelodyToVoiceRange, replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { isChordToneAtStep } from '../validator/nct.js';
-import { validatePiece } from '../validator/validator.js';
-import { followsHeldNotes, isChoraleSong, isPlainSong, isSongLine, notesHeldOverBars, songChordColorCost, upbeatChordCost } from '../theory/phrase.js';
+import { validatePiece } from './judge.js';
+import {
+  followsHeldNotes, isChoraleSong, isPlainSong, isSongLine, notesHeldOverBars, phraseCadenceCost, phraseEndNotes, songChordColorCost, stressedToneCost, upbeatChordCost,
+} from '../theory/phrase.js';
 import { computeEntrySteps, computeMelodyEntrySteps, getAllScalePitchesInRange, getPitchesInRangeForPcs,
   hasRegisterDisbalance, isLegalMelodicStepOrLeap, pitchRegisterCost } from './entryPlan.js';
 import { createMelodyHarmonyEvaluator, melodyHarmonyPlans } from './melodyHarmony.js';
@@ -251,6 +253,8 @@ function createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRo
     pitchDomains,
     evaluateHarmony: createMelodyHarmonyEvaluator(track, measures, QUARTER, keyCtx, bassId, meterId, timing, { anyDeparture: freeChordChoice }),
     songLine, heldBars, tieOffsets, foundation,
+    // These notes are only the framework of a florid line: their values are not heard in the end.
+    isFramework: VOICE_IDS.reduce((is, id) => { is[id] = Boolean(foundation) && foundation.includes(id); return is; }, []),
     choraleSong: !foundation && isChoraleSong(songLine, companionRoles),
     floridSong: songLine && companionRoles.some(role => ['sp1', 'sp3', 'sp4', 'sp5'].includes(role)),
     // In a plain setting the chords are the music: they lead the search, and the parts follow.
@@ -446,6 +450,31 @@ function scoreMelodyHarmonyProgression(prevChord, prevChord2, chord, m, context,
     }
   }
   return cost;
+}
+
+/**
+ * What a chord costs the ear at its place in a finished song setting, given the two chords before it. For a
+ * search that chooses its own chords; `slot` is { startStep, endStep }. Null when the score has another time grid.
+ */
+export function songHarmonyCost(piece) {
+  const melodyId = piece.activeVoiceIds.find(id => piece.voices[id].role === 'melody'), meterId = piece.meter || '4/4';
+  if (melodyId == null || (piece.stepsPerQuarter ?? 1) !== QUARTER) return null;
+  const { measures, keyCtx } = piece, track = piece.voices[melodyId], voiceRoles = Object.fromEntries(piece.activeVoiceIds.map(id => [id, piece.voices[id].role]));
+  const timing = { ...(piece.pickupSteps ? { pickupSteps: piece.pickupSteps } : {}), ...(piece.finalSteps ? { finalSteps: piece.finalSteps } : {}) };
+  const context = createSearchContext({ track, keyCtx, measures, meterId, timing, voiceRoles, melodyId, ranges: piece.vocalRanges || VOCAL_RANGES,
+    harmonicRhythm: piece.harmonicRhythm, entrySteps: {}, foundation: false, dissonance: true });
+  const { barSteps, bounds } = context, ends = new Set(phraseEndNotes(track.notes, barSteps, QUARTER).map(note => note.startStep));
+  return (chord, slot, prev, prev2) => {
+    const measure = Math.floor(slot.startStep / barSteps), within = slot.startStep % barSteps !== 0 && slot.startStep !== bounds.start;
+    let cost = scoreMelodyHarmonyProgression(prev, prev2, chord, measure, context, within);
+    if (!prev) {
+      cost += context.hasPickup && context.songLine ? upbeatChordCost(chord) : chord.rootDeg === 0 && chord.inversion === 0 ? -150 : 90;
+    } else if (measure === 1 && context.tonicFitsBar1 && !within) cost += chord.rootDeg === 0 && chord.inversion === 0 ? -140 : 0;
+    if (within && measure < measures - 1) cost += splitPlanPenalty({ harmonies: [{ startStep: measure * barSteps, chord: prev }, { startStep: slot.startStep, chord }] }, measure, context);
+    if (measure < measures - 2) for (const step of ends) if (step >= slot.startStep && step < slot.endStep) cost += phraseCadenceCost(chord, keyCtx);
+    if (context.harmonyLeads) cost += stressedToneCost({ chord, startStep: slot.startStep, endStep: slot.endStep }, track.atStep, barSteps, QUARTER);
+    return cost;
+  };
 }
 
 function splitPlanPenalty(plan, measure, context) {
@@ -844,7 +873,7 @@ function searchMeasure(context, measure, plan, states, tier, width) {
     const harmony = plan.harmonies.find(item => step < item.endStep);
     return { step, duration: (activeSteps[index + 1] ?? Math.min(end,context.bounds.end)) - step, offset: step - start, measure, harmony,
       atHarmonyStart: harmony.startStep === step || step===context.bounds.start, final, finalSplitOffset, fixed: track.atStep[step],
-      midBarHarmony: plan.harmonies.find(item => start + HALF < item.endStep) };
+      midBarHarmony: plan.harmonies.find(item => start + HALF < item.endStep), following: plan.harmonies };
   });
   let beam = pruneStates(states, width);
   for (const event of events) {
@@ -978,27 +1007,30 @@ function expandEvent(context, state, event, tier, arrivals) {
   combine(0, 0);
 }
 
-function isoDurationAt(track, step, harmony, barEnd) {
-  const limit = Math.min(harmony.endStep, barEnd);
-  const fixed = track.atStep[step];
-  const scanFrom = (fixed && fixed.isOnset && fixed.span.endStep < limit) ? fixed.span.endStep : step + 1;
-  for (let t = scanFrom; t < limit; t++) {
-    if (track.atStep[t]?.isOnset) return t - step;
-  }
-  return Math.max(1, limit - step);
+/** "Like the cantus": a note lasts until the given line strikes the next one, over a barline too. */
+function isoDurationAt(track, step, end) {
+  let t = step + 1;
+  while (t < end && !track.atStep[t]?.isOnset) t++;
+  return t - step;
 }
+
+const DIVIDED_WHOLE = 400; // a whole note divided under a song, where no tone fits both chords of the bar
 
 function voiceOptions(context, last, id, index, event, tier, prevHarmony = null) {
   const { keyCtx, voiceRoles, entrySteps, pitchDomains, scalePitches, barSteps, qPerBar, ranges, measures, track } = context;
-  const { step, offset, measure, harmony, atHarmonyStart, final } = event;
+  const { step, offset, measure, harmony, atHarmonyStart, final, following } = event;
   const role = voiceRoles[id];
   const { chord } = harmony;
   const entry = entrySteps[id];
   const strict = tier !== 'best_effort';
   const isThreeFour = qPerBar === 3;
   if (step < entry) return [{ line: last, pitch: null, onset: false, cost: 0 }];
+  const belongsTo = (next, pitch) => next.pcsSet.has(mod12(pitch)) && (tier !== 'strict' || id !== context.bassId || mod12(pitch) === next.bassPc);
   if (last && last.endStep > step) {
-    return [{ line: last, pitch: last.pitch, onset: false, cost: 0 }];
+    // A note that lies on while the chord changes belongs to both chords.
+    const foreign = atHarmonyStart && (role === 'sp1' || role === 'iso') && !belongsTo(chord, last.pitch);
+    if (foreign && strict) return [];
+    return [{ line: last, pitch: last.pitch, onset: false, cost: foreign ? 2000 : 0 }];
   }
 
   const syncStep = isThreeFour ? QUARTER : HALF;
@@ -1022,13 +1054,13 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
     if (tier === 'strict' && options.length) return options;
   }
   const isSongFinalSplit = final && event.finalSplitOffset > 0;
-  // The whole note of species 1 lasts as long as its chord: under a song it may divide with the bar's harmony.
-  const chordLong = role === 'sp1' && !final && context.songLine;
-  let unit = isIso ? isoDurationAt(track, step, harmony, barEnd)
+  // The whole note of species 1 fills its bar. Under a song it may divide with the chord if need be (§17).
+  const mayDivide = role === 'sp1' && !final && context.songLine, isFramework = context.isFramework[id];
+  let unit = isIso ? isoDurationAt(track, step, context.bounds.end)
     : isPickupEntry ? context.timing.pickupSteps
     : isSongFinalSplit
       ? (offset === 0 ? event.finalSplitOffset : (offset === event.finalSplitOffset ? finalBarLen - event.finalSplitOffset : finalBarLen))
-      : chordLong ? Math.min(harmony.endStep, barEnd) - step
+      : mayDivide ? (isFramework ? Math.min(harmony.endStep, barEnd) : barEnd) - step
       : (role === 'sp1' || final ? finalBarLen
         : role === 'sp3' || (isThreeFour && (role === 'sp2' || role === 'sp4')) ? QUARTER : HALF);
   if (!isIso && !isPickupEntry && isThreeFour && role === 'sp4' && !final && measure === measures - 2 && offset === QUARTER) {
@@ -1043,23 +1075,24 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
         return [{ line: last, pitch: last?.pitch ?? null, onset: false, cost: 0 }];
       }
     } else {
-      if (chordLong ? !atHarmonyStart && offset !== 0 : (role === 'sp1' || final) && offset !== 0) {
+      if (mayDivide ? !atHarmonyStart && offset !== 0 : (role === 'sp1' || final) && offset !== 0) {
         return [{ line: last, pitch: last?.pitch ?? null, onset: false, cost: 0 }];
       }
-      if (!isThreeFour && !chordLong && offset % unit !== 0) {
+      if (!isThreeFour && !mayDivide && offset % unit !== 0) {
         return [{ line: last, pitch: last?.pitch ?? null, onset: false, cost: 0 }];
       }
     }
   }
 
-  // Homophonic parts wait with the tied melody note, and chord parts hold a tone rather than repeat it.
-  const holds = last && last.endStep === step && chord.pcsSet.has(mod12(last.pitch))
-    && (isIso ? event.chordContinues : (context.choraleSong || chordLong) && !final && (offset > 0 || event.chordContinues))
-    && (isIso || step + unit - soundingSince(last) <= barSteps);
+  // Chords that begin while the note lasts.
+  const later = role === 'sp1' || isIso ? following.filter(next => next.startStep > step && next.startStep < step + unit) : [];
+  const divided = mayDivide && later.length ? later[0].startStep : null;
+  // The framework of a florid line holds a tone rather than repeat it, and lies with a tied note of the song.
+  const holds = isFramework && mayDivide && last?.endStep === step && chord.pcsSet.has(mod12(last.pitch))
+    && (offset > 0 || event.chordContinues) && step + unit - soundingSince(last) <= barSteps;
   if (holds) {
     const cost = event.chordContinues ? 0 : (id === context.bassId ? 40 : 8) * unit / QUARTER / (isThreeFour ? 1 : 2);
     options.push({ line: { ...last, endStep: step + unit }, pitch: last.pitch, onset: false, cost });
-    if (isIso) return options;
   }
 
   const heldSuspension = role === 'sp4' && offset === resOffset && last?.startStep < step - syncStep
@@ -1072,7 +1105,7 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
     const isCT = chord.pcsSet.has(mod12(pitch));
     let cost = pitchRegisterCost(id, pitch, !last, ranges) * unit / HALF;
     if (continuesSyncopation) cost += 380;
-    if (event.chordContinues) cost += id === context.bassId ? 120 : 60; // the parts lie with the tied note
+    if (isFramework && event.chordContinues) cost += id === context.bassId ? 120 : 60;
     if (!last && chord.rootDeg === 0 && mod12(pitch) === chord.thirdPc) cost += 180;
     if ((final && (!isIso || isFinalIsoLastNote)) && (id === context.activeIds[0] || id === context.bassId) && mod12(pitch) !== keyCtx.root) cost += 450;
     if (last) {
@@ -1187,7 +1220,10 @@ function voiceOptions(context, last, id, index, event, tier, prevHarmony = null)
       }
       if (!isCT) cost += 8;
     }
-    options.push({ line: { pitch, startStep: step, endStep: step + unit, previous: last, isChordTone: isCT, onRoot: mod12(pitch) === chord.rootPc }, pitch, onset: true, cost });
+    const lasting = (endStep, extra) => options.push({ line: { pitch, startStep: step, endStep, previous: last, isChordTone: isCT, onRoot: mod12(pitch) === chord.rootPc }, pitch, onset: true, cost: cost + extra });
+    const fits = later.every(next => belongsTo(next.chord, pitch));
+    if (fits || !strict) lasting(step + unit, fits ? 0 : 2000);
+    if (divided !== null) lasting(divided, DIVIDED_WHOLE);
   }
   return options.sort((a, b) => a.cost - b.cost);
 }
@@ -1653,7 +1689,7 @@ function pruneStates(states, width, keepHarmonyPrefixes = false) {
   for (const state of states) {
     const recent = state.plans.slice(-2).map(plan => plan.key).join('/');
     const motion = state.lines.map(note => note
-      ? `${note.pitch}@${note.startStep}-${note.resPitch ?? '_'}-${note.previous?.pitch ?? '_'}-${note.previous?.previous?.pitch ?? '_'}` : '_').join(',');
+      ? `${note.pitch}@${note.startStep}-${note.endStep}-${note.resPitch ?? '_'}-${note.previous?.pitch ?? '_'}-${note.previous?.previous?.pitch ?? '_'}` : '_').join(',');
     const signature = `${recent}/${motion}/${state.barOpening?.join(',') ?? ''}`;
     if (seen.has(signature)) continue;
     seen.add(signature);
@@ -1721,8 +1757,8 @@ function materialize(context, state, prebuiltMelodyTrack = null) {
       const spans = [];
       for (let note = state.lines[index]; note; note = note.previous) {
         if (timing.finalSteps && note.startStep >= bounds.end) continue;
-        const dur = timing.finalSteps ? Math.min(note.endStep - note.startStep, bounds.end - note.startStep) : note.endStep - note.startStep;
-        spans.push({ pitch: note.pitch, startStep: note.startStep, durationSteps: dur });
+        const noteEnd = Math.min(note.endStep, end, timing.finalSteps ? bounds.end : end); // it may go on into a bar not written yet
+        spans.push({ pitch: note.pitch, startStep: note.startStep, durationSteps: noteEnd - note.startStep });
       }
       spans.reverse();
       voiceTracks[id] = buildVoiceTrack(id, voiceRoles[id], spans, measures, QUARTER, meterId);
@@ -1758,7 +1794,7 @@ function materialize(context, state, prebuiltMelodyTrack = null) {
   for (const [index, id] of companionIds.entries()) {
     const spans = [];
     for (let note = state.lines[index]; note; note = note.previous) {
-      spans.push({ pitch: note.pitch, startStep: note.startStep, durationSteps: note.endStep - note.startStep });
+      spans.push({ pitch: note.pitch, startStep: note.startStep, durationSteps: Math.min(note.endStep, end) - note.startStep });
     }
     voices[id] = { role: voiceRoles[id], notes: spans.reverse() };
   }
@@ -1960,20 +1996,6 @@ async function polishMelodyAccompaniment(initial, passes, checkCancelled, onPrev
       .map(issue => Math.max(1, Math.min(measures - 2, issue.measure - 1))));
     for (const measure of bars) {
       await rewriteBars(measure, [best.plans[measure], ...otherPlans(measure).slice(0, 4).map(item => item.plan)]);
-    }
-  }
-  // Single changes leave tones struck twice that may as well lie.
-  if (context.choraleSong) {
-    for (const id of companionIds) {
-      for (let i = best.piece.voices[id].notes.length - 1; i > 0; i--) {
-        const notes = best.piece.voices[id].notes;
-        if (!notes[i] || notes[i].pitch !== notes[i - 1].pitch
-          || (notes[i].startStep % barSteps === 0 && !context.heldBars[notes[i].startStep / barSteps])
-          || track.atStep[notes[i].startStep]?.isOnset) continue;
-        const joined = { ...notes[i - 1], durationSteps: notes[i - 1].durationSteps + notes[i].durationSteps };
-        attemptPiece(replaceVoiceInPiece(best.piece, id, [...notes.slice(0, i - 1), joined, ...notes.slice(i + 1)]),
-          best.plans, Math.floor(joined.startStep / barSteps));
-      }
     }
   }
   return best;

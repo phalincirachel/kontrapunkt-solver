@@ -19,9 +19,9 @@ import { barStepsFor } from '../theory/meter.js';
 import { diatonicPos, isPitchAllowedForChord, mod12 } from '../theory/key.js';
 import { replaceVoiceInPiece, replaceVoicesInPiece } from '../theory/score.js';
 import { isSongLine } from '../theory/phrase.js';
-import { validatePiece } from '../validator/validator.js';
+import { validatePiece } from './judge.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT, GREEN_EMPHASIS } from './musicality.js';
-import { roughMoments } from './ear.js';
+import { earCost, roughMoments } from './ear.js';
 import { generateVoiceMeasureFigures } from './figures.js';
 import { textureIssues } from './texture.js';
 import { scorePreview } from './preview.js';
@@ -30,7 +30,7 @@ import { scorePreview } from './preview.js';
 // step may be at the start, PAIR how often a standing warning is tackled with two notes at once.
 const RED = 9000, YELLOW = 10, HEAT = 90, PAIR = 0.35;
 // A clean setting is left alone when a whole round of walks has gained less than this.
-const WORTHWHILE = 60;
+export const WORTHWHILE = 60;
 
 const given = track => track.role === 'cantus' || track.role === 'melody';
 
@@ -73,16 +73,31 @@ const quick = { dissonance: true, includeStrictNotes: false, includeInputWarning
 const greenEnergy = v => (v.greenCost + v.emphasisCost) * GREEN_COST_WEIGHT;
 const ruleEnergy = v => v.redCount * RED + v.yellowCost * YELLOW + greenEnergy(v);
 
+/** The musical index. In the search for songs it leaves out the roughness (ear.js); between finished settings that counts too. */
+const musicOf = (piece, v) => computeMusicalityPenalty(piece, v) + (piece.activeVoiceIds.some(id => piece.voices[id].role === 'melody') ? earCost(piece, v.nctMap) : 0);
+
+/** Free notes of a song (§67) that the strict style avoids. With two chords in a bar they weigh little, as in the search for songs. */
+const freedoms = (piece, v) => { const n = v.styleExceptions?.length ?? 0, light = piece.harmonicRhythm === 'half-bars'; return { hard: light ? 0 : n, soft: light ? n * 55 : 0 }; };
+
 /** Everything by which two finished scores are compared. */
-function standing(piece) {
-  const v = validatePiece(piece, { ...quick, collectViolations: true });
-  const overlaps = textureIssues(piece, v), music = computeMusicalityPenalty(piece, v);
-  return { v, red: v.redCount, exceptions: v.styleExceptions?.length ?? 0, yellow: v.yellowCost, yellows: v.yellowCount,
+function standing(piece, sparing = true) {
+  const v = validatePiece(piece, { ...quick, sparing, collectViolations: true });
+  const overlaps = textureIssues(piece, v), { hard, soft } = freedoms(piece, v), music = musicOf(piece, v) + soft;
+  return { v, red: v.redCount, exceptions: hard, yellow: v.yellowCost, yellows: v.yellowCount,
     style: greenEnergy(v) + music, plain: v.greenCost * GREEN_COST_WEIGHT + music,
     overlaps: overlaps.length, clashes: overlaps.reduce((n, x) => n + x.cost, 0) };
 }
 
 const compare = (a, b) => a.red - b.red || a.exceptions - b.exceptions || a.yellow - b.yellow || a.style - b.style;
+
+/** How a setting sounds as a whole. All choices between finished settings go by this measure. */
+export const styleOf = (piece, sparing = true) => standing(piece, sparing).style;
+
+/** Whether setting `a` is better than `b`: fewer warnings come first, then the sound. */
+export function surpasses(a, b, sparing = true) {
+  const x = standing(a, sparing), y = standing(b, sparing);
+  return (x.red - y.red || x.yellows - y.yellows || compare(x, y)) < 0;
+}
 
 /**
  * At no point worse than the setting `first` the search began with. Unless a warning goes for it, that
@@ -97,8 +112,8 @@ const improves = (a, b, first) => compare(a, b) < 0 && holds(a, first);
  * One walk from one setting.
  * @returns {Promise<{ piece, changed, evaluated }>} the best score found within `budgetMs`
  */
-export async function refineScore(piece, { budgetMs = 1500, patience = null, seed = 1, limits = null, shouldCancel, onPreview } = {}) {
-  if (!canRefine(piece)) return { piece, changed: false, evaluated: 0 };
+export async function refineScore(piece, { budgetMs = 1500, patience = null, seed = 1, limits = null, sparing = true, songs = false, shouldCancel, onPreview } = {}) {
+  if (!songs && !canRefine(piece)) return { piece, changed: false, evaluated: 0 };
   const preview = scorePreview(onPreview, 'repair');
   const random = generator(seed);
   const pick = list => list[Math.floor(random() * list.length)];
@@ -122,7 +137,7 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
   const failsInPassage = (base, candidate, note) => {
     if (passageBase !== base) { passageBase = base; passages = new Map(); }
     const from = Math.floor(note.startStep / bar), to = Math.floor((note.endStep - 1) / bar);
-    const window = { ...quick, fromStep: Math.max(0, from - 1) * bar, scoreFromStep: Math.max(0, from - 1) * bar, throughStep: Math.min(measures, to + 2) * bar };
+    const window = { ...quick, sparing, fromStep: Math.max(0, from - 1) * bar, scoreFromStep: Math.max(0, from - 1) * bar, throughStep: Math.min(measures, to + 2) * bar };
     let before = passages.get(from * 1000 + to);
     if (!before) {
       const v = validatePiece(base, window);
@@ -145,16 +160,16 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
     const maxRedCount = limit === Infinity ? Infinity : Math.floor((limit + 2000) / RED);
     // One changed passage hardly moves the musical index by more than this: do not listen in vain.
     const tooDear = tally => ruleEnergy(tally) + music - 450 > limit;
-    const v = validatePiece(candidate, { ...quick, maxRedCount, stopWhen: limit === Infinity ? null : tooDear });
-    const styleExceptions = v.styleExceptions?.length ?? 0;
-    const rules = ruleEnergy(v) + styleExceptions * RED;
+    const v = validatePiece(candidate, { ...quick, sparing, maxRedCount, stopWhen: limit === Infinity ? null : tooDear });
+    const { hard, soft } = freedoms(piece, v);
+    const rules = ruleEnergy(v) + hard * RED + soft;
     let result;
     if (v.aborted || rules + music - 450 > limit) {
       result = { energy: v.redCount > maxRedCount ? Infinity : rules + music - 450, exact: false };
     } else {
-      const sound = computeMusicalityPenalty(candidate, v);
-      result = { energy: rules + sound, exact: true, red: v.redCount, yellow: v.yellowCost, exceptions: styleExceptions,
-        style: greenEnergy(v) + sound, music: sound };
+      const sound = musicOf(candidate, v);
+      result = { energy: rules + sound, exact: true, red: v.redCount, yellow: v.yellowCost, exceptions: hard,
+        style: greenEnergy(v) + sound + soft, music: sound };
     }
     if (memo.size > 60000) memo.clear();
     memo.set(key, result);
@@ -162,12 +177,12 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
   };
 
   let current = { piece, ...judge(piece) };
-  const first = limits ?? standing(piece);
-  let best = current, bestHolds = holds(standing(piece), first), lastGain = 0;
+  const first = limits ?? standing(piece, sparing);
+  let best = current, bestHolds = holds(standing(piece, sparing), first), lastGain = 0;
   const offerBest = state => {
     if (bestHolds && compare(state, best) >= 0) return;
     // A rival may begin with more warnings than the winner. Any progress counts until it has caught up.
-    const good = holds(standing(state.piece), first);
+    const good = holds(standing(state.piece, sparing), first);
     if (good === bestHolds ? compare(state, best) >= 0 : !good) return;
     best = state;
     bestHolds = good;
@@ -483,7 +498,7 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
   const started = Date.now(), deadline = started + budgetMs;
   let targets = [], warnings = [];
   const listen = state => {
-    const { v } = standing(state.piece);
+    const { v } = standing(state.piece, sparing);
     warnings = v.violations.filter(f => f.severity === 'yellow' || f.severity === 'red');
     targets = [];
     const add = (step, weight) => { if (step != null) targets.push({ m: Math.max(0, Math.min(measures - 1, Math.floor(step / bar))), weight }); };
@@ -545,8 +560,8 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
 }
 
 /** Entry point of a helper worker. Only pitches, rhythm and chord names travel back. */
-export async function runRefineTask({ piece, budgetMs, seed, limits }) {
-  const { changed, piece: found } = await refineScore(piece, { budgetMs, seed, limits });
+export async function runRefineTask({ piece, budgetMs, seed, limits, sparing, songs }) {
+  const { changed, piece: found } = await refineScore(piece, { budgetMs, seed, limits, sparing, songs });
   if (!changed) return null;
   return {
     notes: Object.fromEntries(found.activeVoiceIds.filter(id => !given(found.voices[id])).map(id =>
@@ -577,12 +592,13 @@ const CALM = { rounds: [{ walks: 2, from: 12, ms: 200 }, { walks: 1, from: 3, ms
 /**
  * Hears the winner of the search and its rivals once more and returns the best score, or null when
  * the winner stays what it is. `followed`: remaining warnings will be tackled with other harmonies, so
- * no further rounds are spent on them here.
+ * no further rounds are spent on them here. `sparing`: whether the freedoms of SPARED (validator.js) count as warnings.
+ * `songs`: song settings too. Their own search does without it, but what the writer writes under a song needs it.
  */
-export async function refineFinalists(winner, rivals, { effort, workerPool = null, followed = false, shouldCancel, onProgress, onPreview } = {}) {
-  if (!canRefine(winner)) return null;
+export async function refineFinalists(winner, rivals, { effort, workerPool = null, followed = false, sparing = true, songs = false, shouldCancel, onProgress, onPreview } = {}) {
+  if (!songs && !canRefine(winner)) return null;
   const plan = HEARINGS[effort] ?? HEARINGS.standard;
-  const first = standing(winner);
+  const first = standing(winner, sparing);
   const ids = winner.activeVoiceIds;
   const field = new Map([[soundOf(winner, ids), { piece: winner, ...first }]]);
   const fixed = ids.filter(id => given(winner.voices[id]));
@@ -590,7 +606,7 @@ export async function refineFinalists(winner, rivals, { effort, workerPool = nul
   for (const piece of rivals) {
     const key = soundOf(piece, ids);
     if (field.has(key) || line(piece) !== line(winner)) continue;
-    const entry = { piece, ...standing(piece) };
+    const entry = { piece, ...standing(piece, sparing) };
     if (entry.red <= first.red) field.set(key, entry);
   }
   for (const [i, entry] of [...field.values()].entries()) entry.origin = i;
@@ -614,13 +630,13 @@ export async function refineFinalists(winner, rivals, { effort, workerPool = nul
     const leaders = ranking.filter(entry => !origins.has(entry.origin) && origins.add(entry.origin));
     const starts = leaders.slice(0, from);
     const walks = Array.from({ length: Math.max(1, helpers) * perHelper }, (_, i) => ({ start: starts[i % starts.length], seed: round * 100 + i + 1 }));
-    const own = ms => refineScore(starts[0].piece, { budgetMs: ms, seed: round * 100 + 99, limits, shouldCancel, onPreview });
+    const own = ms => refineScore(starts[0].piece, { budgetMs: ms, seed: round * 100 + 99, limits, sparing, songs, shouldCancel, onPreview });
     let found;
     if (helpers) {
       // While the helpers search, this thread would only wait. It walks along and shows what that looks like.
       const shown = onPreview ? own(budgetMs * perHelper) : null;
       shown?.catch(() => {});
-      const results = await workerPool.map(walks, 'refineScore', ({ start, seed }) => ({ piece: start.piece, budgetMs, seed, limits }), {
+      const results = await workerPool.map(walks, 'refineScore', ({ start, seed }) => ({ piece: start.piece, budgetMs, seed, limits, sparing, songs }), {
         shouldCancel, onItemDone: (_result, _index, done, total) => report(done / total),
       });
       found = results.map((result, i) => result && rebuild(walks[i].start.piece, result));
@@ -633,7 +649,7 @@ export async function refineFinalists(winner, rivals, { effort, workerPool = nul
       if (!piece) continue;
       const key = soundOf(piece, ids);
       if (field.has(key)) continue;
-      const entry = { piece, ...standing(piece), origin: walks[i].start.origin };
+      const entry = { piece, ...standing(piece, sparing), origin: walks[i].start.origin };
       field.set(key, entry);
       if (improves(entry, best, first)) best = entry;
     }

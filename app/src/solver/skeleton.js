@@ -158,7 +158,7 @@ export function solveStructuralSkeletons({
 
   for (let m = 1; m < measures; m++) {
     let nextBeam = [];
-    let compactAt = 24000;
+    let compactAt = COMPACT_AFTER;
     const cfPitch = cantusPitches[m];
     const isLast = m === measures - 1;
     const isPenult = m === measures - 2;
@@ -200,7 +200,8 @@ export function solveStructuralSkeletons({
         for (const exp of expansions) nextBeam.push(exp);
         if (!isLast && nextBeam.length >= compactAt) {
           nextBeam = compactEquivalentStates(nextBeam, activeVoiceIds);
-          compactAt = nextBeam.length + 24000;
+          if (nextBeam.length > MOST_STATES) nextBeam = cheapestStates(nextBeam);
+          compactAt = nextBeam.length + COMPACT_AFTER;
         }
       }
       state.steps = null;
@@ -1984,6 +1985,18 @@ function leapCost(vId, prevP, currP, isRepeat, hist, isLast = false, isTopVoice 
 }
 
 const MAX_IDENTICAL_ENDINGS = 2;
+const COMPACT_AFTER = 24000;
+const MOST_STATES = 40000; // the makeshift tier refuses nothing: only there a bar can have more beginnings than that
+
+/** The cheapest half of too many states (sorted by cost), with no chord crowding out the others. */
+function cheapestStates(states) {
+  const keep = MOST_STATES / 2, count = new Map();
+  return states.filter(({ chord }) => {
+    const seen = count.get(chord) ?? 0;
+    count.set(chord, seen + 1);
+    return seen < keep / 4;
+  }).slice(0, keep);
+}
 
 // Keep the first two in stable cost order only when ALL diversity keys
 // agree. These states consume the same chord, structural, prefix and

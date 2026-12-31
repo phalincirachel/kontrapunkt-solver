@@ -3,7 +3,7 @@ import { buildVoiceTrack, buildPiece } from '../theory/score.js';
 import { VOCAL_RANGES } from '../theory/constants.js';
 import { isPitchAllowedForChord, mod12 } from '../theory/key.js';
 import { assertLocks, intersects, lockWindow } from '../theory/locks.js';
-import { validatePiece } from '../validator/validator.js';
+import { validatePiece } from './judge.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
 import { computeMusicalityPenalty, GREEN_COST_WEIGHT } from './musicality.js';
 import { textureIssues } from './texture.js';
@@ -149,6 +149,7 @@ function* reharmonizations(state,locks,preview) {
 
 // Rhythm-preserving repair operates directly on the displayed score. There
 // is no regeneration, octave retry, or fallback that can bypass the locks.
+// By hand (`manual`) the findings are reported by the rule text, as everywhere in the interface; the search is sparing.
 export async function repairScore(piece,{dissonance,reference=validatePiece(piece,{dissonance}),profile=null,locks=[],
   manual=true,budget=1500,shouldCancel,onProgress,onPreview}={}) {
   const preview = scorePreview(onPreview, 'repair');
@@ -234,5 +235,9 @@ export async function repairScore(piece,{dissonance,reference=validatePiece(piec
     const fullRef=validatePiece(best.piece,{dissonance});
     best={...best,reference:fullRef,validation:evaluateProfile(fullRef,profile)};
   }
-  return {...best,changed:best!==before,tested,before};
+  const shown=state=>{
+    const byText=validatePiece(state.piece,{dissonance,sparing:false});
+    return {...state,reference:byText,validation:evaluateProfile(byText,profile)};
+  };
+  return manual ? {...shown(best),changed:best!==before,tested,before:shown(before)} : {...best,changed:best!==before,tested,before};
 }

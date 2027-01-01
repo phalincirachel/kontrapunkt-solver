@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildKeyContext } from '../src/theory/key.js';
-import { buildPiece } from '../src/theory/score.js';
+import { buildPiece, replaceVoiceInPiece } from '../src/theory/score.js';
 import { SPARED, SUBRULE_OVERRIDES, validatePiece } from '../src/validator/validator.js';
 
 const text = readFileSync(new URL('../../Artinfuser_Counterpoint_rules.md', import.meta.url), 'utf8').replace(/\[(?:RED|YELLOW|GREEN|GRAY)(?:-BG)?\] /g, '').replace(/\*\*/g, '');
@@ -39,6 +39,17 @@ says(36, 'All tones that cannot be considered to be non-chord tones due to being
   // D, a whole note between C and E, over F–A–C: nobody else is dissonant with it, and still it is foreign.
   const foreign = score(['i', 'VI', 'i', 'i'], { 0: ['cantus', whole(72, 74, 76, 76)], 3: ['sp1', whole(57, 53, 57, 57)] }, minor);
   assert.deepEqual(found(foreign, 'R06_NCT'), ['2 red']);
+}
+
+// §18 A rest within a voice: yellow where the user has asked for it, and no excuse for any other gap
+says(18, 'No more rests are allowed in counterpoint voices other than this starting rest.');
+{
+  const bars = ['I', 'IV', 'I', 'V', 'I', 'V', 'I'], bass = ['cantus', whole(48, 53, 52, 55, 48, 55, 48)];
+  const piece = score(bars, { 0: ['sp2', [[72, 2], [76, 2], [77, 2], [81, 2], [79, 2], [76, 2], [74, 2], [71, 2], [72, 2], [76, 2], [74, 2], [71, 2], [72, 4]]], 3: bass });
+  const gap = replaceVoiceInPiece(piece, 0, piece.voices[0].notes.filter(note => note.startStep !== 10)), rest = { voice: 0, startStep: 10, endStep: 12 };
+  const judged = plannedRest => ['Y18_REST', 'R17_RHYTHM'].map(code => found({ ...gap, plannedRest }, code).filter(entry => entry.startsWith('3')));
+  assert.deepEqual(judged(rest), [['3 yellow'], []]);
+  for (const other of [null, { ...rest, voice: 3 }, { ...rest, endStep: 13 }]) assert.deepEqual(judged(other), [[], ['3 red']]);
 }
 
 // §31 One repeated whole note

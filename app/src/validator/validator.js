@@ -66,6 +66,7 @@ export const ARTINFUSER_RULES = Object.freeze({
   Y11_DISBAL:     { sec: '§11',       severity: 'green',  cost: 24,  title: 'Register-Disbalance zwischen 1 und 1,5 Takten' },
   Y17_SYNC_BREAK: { sec: '§17',       severity: 'green',  cost: 26,  title: 'Unterbrochene Synkope in Spezies 4 (max. 1 pro 10 Takte empfohlen)' },
   Y18_SIM_START:  { sec: '§18',       severity: 'green',  cost: 24,  title: 'Gleichzeitiger Einsatz bewegter Stimmen' },
+  Y18_REST:       { sec: '§18',       severity: 'yellow', cost: 300, title: 'Binnenpause in einer Gegenstimme' },
   Y18_SP5_ENTRY:  { sec: '§18/§22',   severity: 'yellow', cost: 260, title: 'Unüblicher Einsatz einer floriden Stimme' },
   Y19_SP5_END:    { sec: '§19',       severity: 'yellow', cost: 300, title: 'Florider Schlusstakt mit verkürztem Schlusston' },
   Y21_SP5_RHYTHM: { sec: '§21',       severity: 'yellow', cost: 380, title: 'Rhythmus außerhalb der floriden Regelmuster' },
@@ -388,10 +389,18 @@ function checkRhythm(ctx) {
       continue;
     }
 
-    // §18 No interior rests after first entry, and must reach end of piece
+    // §18 No interior rests after first entry, and must reach end of piece. The text marks a further rest yellow. Only
+    // the one breath that was planned (imitation.js) counts as such; every other gap is a broken rhythm.
     for (let i = 0; i < notes.length - 1; i++) {
-      if (notes[i].endStep !== notes[i + 1].startStep) {
-        addV('R17_RHYTHM', notes[i].endStep, `${vName}: Pause innerhalb der Stimme ist verboten (§18).`, [vId]);
+      const start = notes[i].endStep, end = notes[i + 1].startStep;
+      if (start === end) continue;
+      const rest = piece.plannedRest;
+      if (rest?.voice === vId && rest.startStep === start && rest.endStep === end &&
+          role !== 'cantus' && role !== 'melody' && start >= barSteps && end < (measures - 2) * barSteps &&
+          end - start >= quarter && end - start <= barSteps && !(start % quarter) && !(end % quarter)) {
+        addV('Y18_REST', start, `${vName} pausiert vor dem Wiedereinsatz (§18).`, [vId]);
+      } else {
+        addV('R17_RHYTHM', start, `${vName}: Pause innerhalb der Stimme ist verboten (§18).`, [vId]);
       }
     }
     if (complete && notes[notes.length - 1].endStep !== actualEnd) {

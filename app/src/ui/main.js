@@ -233,6 +233,8 @@ export function initApp() {
   const melodyTransposeUp = document.getElementById('melodyTransposeUp');
   const effortSelect = document.getElementById('effortSelect');
   const autoTransposeCheck = document.getElementById('autoTransposeCheck');
+  const imitationCheck = document.getElementById('imitationCheck');
+  const internalRestsCheck = document.getElementById('internalRestsCheck');
   const musicaFictaCheck = document.getElementById('musicaFictaCheck');
   const solveBtn = document.getElementById('solveBtn');
   const playBtn = document.getElementById('playBtn');
@@ -1020,7 +1022,7 @@ export function initApp() {
 
   const inputSignature = () => JSON.stringify([editor.draft, textDirty && melodyInput.value,
     VOICE_IDS.map(id=>voiceSelects[id].value), modeSelect.value, tonicSelect.value,
-    musicaFictaCheck?.checked, autoTransposeCheck.checked, halfBarHarmony.checked,
+    musicaFictaCheck?.checked, autoTransposeCheck.checked, halfBarHarmony.checked, imitationCheck.checked, internalRestsCheck.checked,
     computeAdaptedVocalRanges(editor.draft,lastCantusVoice)]);
   let solvingInput;
   solveBtn.addEventListener('click', async () => {
@@ -1080,6 +1082,8 @@ export function initApp() {
       tonic: tonicSelect.value === 'auto' ? 'auto' : parseInt(tonicSelect.value, 10),
       musicaFicta: musicaFictaCheck ? musicaFictaCheck.checked : true,
       autoTransposeCf: autoTransposeCheck.checked,
+      ...(imitationCheck.checked ? { imitation: true } : {}),
+      ...(internalRestsCheck.checked ? { allowInternalRests: true } : {}),
       effort: effortSelect.value,
       ruleProfile: ruleMenu.current(),
       bpm: parseInt(bpmSlider.value, 10),
@@ -1196,7 +1200,7 @@ export function initApp() {
     document.getElementById('autoTransposeLabel').textContent = t('autoTransposeLabel');
     const fictaLbl = document.getElementById('musicaFictaLabel');
     if (fictaLbl) fictaLbl.textContent = t('musicaFictaLabel');
-    document.getElementById('halfBarHarmonyLabel').textContent = t('halfBarHarmonyLabel');
+    for (const key of ['halfBarHarmonyLabel', 'imitationLabel', 'internalRestsLabel']) document.getElementById(key).textContent = t(key);
     document.getElementById('effortLabel').textContent = t('effortLabel');
     for (const opt of effortSelect.options) {
       if (EFFORT_LABELS[opt.value]) opt.textContent = EFFORT_LABELS[opt.value][lang];
@@ -1309,7 +1313,7 @@ export function initApp() {
     resetTransport();
     refreshLocalizedResult(next);
   }
-  halfBarHarmony.addEventListener('change', () => refreshSketch());
+  for (const check of [halfBarHarmony, imitationCheck, internalRestsCheck]) check.addEventListener('change', () => refreshSketch());
 
   // Initial setup
   for (const id of ['badgeRed', 'badgeYellow', 'badgeGreen', 'badgeStrict']) {
@@ -1816,12 +1820,35 @@ function updateRecomposeControl(data) {
   hint.hidden = !hint.textContent;
 }
 
+/** Tells where another voice takes up the given line, or why none does (imitation.js). */
+function showEntries(piece, report) {
+  const output = document.getElementById('entryReport');
+  output.hidden = !report;
+  output.textContent = '';
+  if (!report) return;
+  const { bar } = timeBounds(piece);
+  const when = step => {
+    const label = barLabel(piece, Math.floor(step / bar), getLang()), beat = 1 + (step % bar) / (piece.stepsPerQuarter ?? 1);
+    return (piece.pickupSteps && step < bar ? label : uiText('Takt ', 'bar ') + label) + uiText(', Schlag ', ', beat ') + beat.toLocaleString(getLang());
+  };
+  const lines = report.entries.map(e => 'Imitation: ' + voiceName(e.voice) + uiText(' greift ab ', ' takes up from ') + when(e.startStep)
+    + uiText(' die ', ' the ') + e.count + uiText(' Töne auf, die im ', ' notes that begin in ') + voiceName(e.sourceVoice)
+    + uiText(' ab ', ' at ') + when(e.sourceStep) + uiText(' stehen', '') + (e.exact ? '' : uiText(' (leitereigen angepasst)', ' (adapted to the scale)')));
+  if (report.reason === 'unsafe') lines.push(uiText('Keine Imitation, weil der Satz noch rote Befunde hat.', 'No imitation, because the setting still has red findings.'));
+  if (report.reason === 'unsuitable') lines.push(uiText('Keine Imitation: Die Melodie hat kein Motiv, das man wiedererkennen würde.', 'No imitation: the melody has no motif that could be recognized.'));
+  if (report.reason === 'quality') lines.push(uiText('Keine Imitation gefunden, die den Satz nicht verschlechtert hätte.', 'No imitation found that would not have made the setting worse.'));
+  if (report.rest) lines.push(uiText('Neuer Einsatz nach einer Pause: ', 'New entry after a rest: ') + voiceName(report.rest.voice) + ', ' + when(report.rest.endStep));
+  else if (report.restsRequested) lines.push(uiText('Keine Pause eingefügt, der Satz gelang ohne sie besser.', 'No rest added, the setting came out better without one.'));
+  output.textContent = lines.join(' · ');
+}
+
 function refreshLocalizedResult(data) {
   document.getElementById('resultSection').removeAttribute('aria-busy');
   document.getElementById('repairStatus').textContent='';
   const custom = Object.keys(ruleMenu.current()).length>0;
   data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());
   const { piece, validation, elapsedMs, fallbackTier } = data;
+  showEntries(piece, data.entryReport);
   const blank = isUnwritten(data);
   document.getElementById('resultSection').toggleAttribute('data-blank', blank);
   const toggle = document.getElementById('referenceBtn');
@@ -1931,6 +1958,7 @@ function presentSolve(result) {
   const bpm=Number(document.getElementById('bpmSlider').value);
   const base=checkedResult(result.piece,result,bpm);
   base.effort = result.effort;
+  base.entryReport = result.entryReport;
   base.dissonanceRetry = result.dissonanceRetry;
   const foundDissonance = v=>v.violations.some(x=>x.code.startsWith('Y61_'));
   base.extraDissonanceCheck=!result.dissonanceRetry && foundDissonance(base.reference) && !foundDissonance(result.reference ?? result.validation);

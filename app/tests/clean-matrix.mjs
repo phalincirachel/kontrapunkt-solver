@@ -4,6 +4,8 @@
  *
  * node tests/clean-matrix.mjs [group=cantus] [effort=standard] [jobs=6] [filter] [out.jsonl]
  *   cantus, songs         the example melodies in all ensembles of the interface
+ *   imitation             like cantus, with the option "Imitation": as clean as without it. That a voice takes up the
+ *                         melody is wanted but not promised; what the report claims must be there in the notes
  *   variety               the example cantus firmi in many other ensembles: two to five voices, the cantus in any of them,
  *                         one species or several
  *   unseen, unseen-songs  melodies the program was never tuned on (tests/fixtures/unseen.mjs), in ensembles of all kinds
@@ -19,6 +21,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { fileURLToPath } from 'node:url';
 import { PRESET_CANTUS_FIRMI, PRESET_MELODIES } from '../src/io/parsers.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
+import { diatonicPos } from '../src/theory/key.js';
 import { ENSEMBLE_PRESETS } from '../src/ui/main.js';
 import { adaptedVocalRanges, detectAutoPickup, draftFromPitches, makeMelodyInput, parseMelodyDraft } from '../src/ui/melodyDraft.js';
 import { validatePiece } from '../src/validator/validator.js';
@@ -43,6 +46,7 @@ function casesOf(group) {
   const example = preset => ({ id: preset.id, text: preset.text, pitches: preset.pitches, meter: preset.meter ?? '4/4', mode: preset.suggestedMode ?? 'auto',
     tonic: preset.suggestedTonic ?? 'auto', halfBars: preset.suggestedHarmonicRhythm === 'half-bars' });
   if (group === 'cantus') return everywhere(PRESET_CANTUS_FIRMI.map(example));
+  if (group === 'imitation') return everywhere(PRESET_CANTUS_FIRMI.map(example)).map(task => ({ ...task, imitation: true }));
   if (group === 'variety') return PRESET_CANTUS_FIRMI.flatMap((preset, i) => VARIETY.map((ensemble, k) => ({ ...example(preset), ensemble: turned(ensemble, i + k) })));
   if (group === 'songs') return everywhere(PRESET_MELODIES.filter(preset => !preset.disabled).map(example));
   if (group === 'unseen-songs') return everywhere([...UNSEEN_SONGS.map(song => ({ ...song, halfBars: true })), ...PRESET_MELODIES.filter(preset => preset.disabled).map(example)]);
@@ -52,12 +56,26 @@ function casesOf(group) {
   return some.flatMap(cantus => Array.from({ length: wild ? 1 : 3 }, () => ({ ...cantus, ensemble: randomEnsemble(random, { wild }) })));
 }
 
-async function judge({ id, text, pitches, meter, mode, tonic, halfBars = false, ensemble }, effort) {
+/** Whether the reported imitations can be heard: the same steps in the same proportions, later and in another voice. */
+function falseEntries(piece, entries) {
+  const phrase = (voice, step, count) => {
+    const { notes } = piece.voices[voice], first = notes.findIndex(({ startStep }) => startStep === step), group = notes.slice(first, first + count);
+    if (first < 0 || group.length < count) return null;
+    return group.map((note, i) => [diatonicPos(note.pitch, piece.keyCtx) - diatonicPos(group[0].pitch, piece.keyCtx), (note.startStep - step) / group[0].durationSteps,
+      note.durationSteps / group[0].durationSteps, i > 0 && group[i - 1].endStep !== note.startStep]).join(';');
+  };
+  return entries.filter(({ sourceVoice, sourceStep, voice, startStep, count }) => voice === sourceVoice || startStep <= sourceStep || count < 3
+    || !phrase(voice, startStep, count) || phrase(voice, startStep, count) !== phrase(sourceVoice, sourceStep, count))
+    .map(({ voice, startStep }) => `Stimme ${voice} Schritt ${startStep}: gemeldete Imitation ist keine`);
+}
+
+async function judge({ id, text, pitches, meter, mode, tonic, halfBars = false, ensemble, imitation }, effort) {
   const voiceRoles = rolesOf(ensemble), given = Number(Object.keys(voiceRoles).find(voice => voiceRoles[voice] === 'cantus')), started = performance.now();
   const draft = detectAutoPickup(text ? parseMelodyDraft(text) : draftFromPitches(pitches, meter)), vocalRanges = adaptedVocalRanges(draft.notes, given);
-  const { piece } = await solveCounterpoint({ ...makeMelodyInput(draft, halfBars), voiceRoles, ...(vocalRanges ? { vocalRanges } : {}), mode, tonic, effort });
-  const { redCount: red, yellowCount: yellow, greenCount: green, violations } = validatePiece(piece, { dissonance: true }), { wrong, divided } = noteValues(piece);
-  return { id, ensemble, red, yellow, green, divided, wrong, seconds: Math.round((performance.now() - started) / 100) / 10,
+  const { piece, entryReport } = await solveCounterpoint({ ...makeMelodyInput(draft, halfBars), voiceRoles, ...(vocalRanges ? { vocalRanges } : {}), mode, tonic, effort, ...(imitation ? { imitation } : {}) });
+  const { redCount: red, yellowCount: yellow, greenCount: green, violations } = validatePiece(piece, { dissonance: true }), { wrong, divided } = noteValues(piece), entries = entryReport?.entries ?? [];
+  wrong.push(...falseEntries(piece, entries));
+  return { id, ensemble, red, yellow, green, divided, wrong, ...(imitation ? { entries: entries.map(({ count }) => count) } : {}), seconds: Math.round((performance.now() - started) / 100) / 10,
     findings: violations.filter(({ severity }) => severity !== 'green').map(({ code, location }) => `${code} (${location})`) };
 }
 
@@ -78,13 +96,14 @@ if (!isMainThread) {
       rows.push(row);
       if (row.error || row.red > red || row.wrong.length || row.yellow > yellow) bad.push(name);
       else if (row.red < red || row.yellow < yellow) better.push(name);
-      console.log(`${String(rows.length).padStart(3)}/${total} ${name.padEnd(42)}`, row.error ?? `rot ${row.red} gelb ${row.yellow} grün ${row.green} geteilt ${row.divided} ${row.seconds}s ${[...row.wrong, ...row.findings].join(' | ')}`);
+      console.log(`${String(rows.length).padStart(3)}/${total} ${name.padEnd(42)}`, row.error ?? `rot ${row.red} gelb ${row.yellow} grün ${row.green} geteilt ${row.divided}${row.entries ? ` imitiert ${row.entries.join('+') || 0}` : ''} ${row.seconds}s ${[...row.wrong, ...row.findings].join(' | ')}`);
       next();
     });
     next();
   })));
   if (out) writeFileSync(out, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
   console.log(`${group}: ${rows.filter(row => !row.error && !row.red && !row.yellow && !row.wrong.length).length}/${total} ohne Rot und Gelb in den gewählten Notenwerten`);
+  if (group === 'imitation') console.log(`Imitation in ${rows.filter(row => row.entries?.length).length}/${total}, davon mit mindestens vier Tönen ${rows.filter(row => row.entries?.some(count => count > 3)).length}`);
   if (better.length) console.log('Besser als in open-cases.json vermerkt (bitte dort eintragen):', better.join(', '));
   if (bad.length) { console.error('FEHLER:', bad.join(', ')); process.exit(1); }
 }

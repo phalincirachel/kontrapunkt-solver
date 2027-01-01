@@ -109,11 +109,12 @@ const holds = (a, first) => a.red < first.red
 const improves = (a, b, first) => compare(a, b) < 0 && holds(a, first);
 
 /**
- * One walk from one setting.
+ * One walk from one setting. `held`: passages { voice, startStep, endStep } that stay as they are (imitation.js).
  * @returns {Promise<{ piece, changed, evaluated }>} the best score found within `budgetMs`
  */
-export async function refineScore(piece, { budgetMs = 1500, patience = null, seed = 1, limits = null, sparing = true, songs = false, shouldCancel, onPreview } = {}) {
+export async function refineScore(piece, { budgetMs = 1500, patience = null, seed = 1, limits = null, sparing = true, songs = false, held = [], shouldCancel, onPreview } = {}) {
   if (!songs && !canRefine(piece)) return { piece, changed: false, evaluated: 0 };
+  const isHeld = (id, from, to) => held.some(({ voice, startStep, endStep }) => voice === id && startStep < to && from < endStep);
   const preview = scorePreview(onPreview, 'repair');
   const random = generator(seed);
   const pick = list => list[Math.floor(random() * list.length)];
@@ -210,7 +211,7 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
   /** What this note could be instead. `open` names a neighbour that is going to change as well. */
   const optionsFor = (p, id, n, reach = 12, open = null) => {
     const chord = p.harmonyAtStep[n.startStep]?.chord;
-    if (!chord) return [];
+    if (!chord || isHeld(id, n.startStep, n.endStep)) return [];
     const { notes } = p.voices[id];
     const before = notes[n.index - 1], after = notes[n.index + 1];
     const structural = n.startStep % bar === 0 && id === botId;
@@ -311,7 +312,7 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
   function* figuresFor(p, id, m) {
     const from = m * bar, track = p.voices[id], here = track.atStep[from], chord = p.harmonyAtStep[from]?.chord;
     if (m >= measures - 1 || !here?.isOnset || track.atStep[from + bar - 1]?.span.endStep !== from + bar || !chord
-      || p.harmonyAtStep[from + bar - 1].chord !== chord) return;
+      || p.harmonyAtStep[from + bar - 1].chord !== chord || isHeld(id, from, from + bar)) return;
     const before = track.notes[here.noteIndex - 1], next = track.atStep[from + bar];
     const nextChord = p.harmonyAtStep[from + bar]?.chord;
     const head = track.notes.slice(0, here.noteIndex), tail = track.notes.slice(track.atStep[from + bar - 1].noteIndex + 1);
@@ -404,6 +405,7 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
         const pc = mod12(n.pitch);
         if (onBar && id === botId ? pc === chord.bassPc : onBar || n.durationSteps >= 2 * quarter ? chord.pcsSet.has(pc)
           : isPitchAllowedForChord(pc, keyCtx, chord, false)) continue;
+        if (isHeld(id, n.startStep, n.endStep)) return null;
         const fits = scaleTones(id, chord, false).filter(q => onBar && id === botId ? mod12(q) === chord.bassPc : chord.pcsSet.has(mod12(q)));
         if (fits.length) changes.push({ id, index: n.index, pitch: nearest(fits, n.pitch) });
       }
@@ -433,6 +435,7 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
     const changes = [];
     for (const n of notes.slice(from, from + count)) {
       const chord = p.harmonyAtStep[n.startStep]?.chord;
+      if (isHeld(id, n.startStep, n.endStep)) return null;
       if (!chord) continue;
       const goal = diatonicPos(n.pitch, keyCtx) + steps;
       const pitch = scaleTones(id, chord, n.startStep >= last).find(q => diatonicPos(q, keyCtx) === goal);
@@ -447,6 +450,7 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
     const i = notes.findIndex(n => n.startStep < line && n.endStep > line);
     if (i < 0) return null;
     const { pitch, startStep, endStep } = notes[i];
+    if (isHeld(id, startStep, endStep)) return null;
     const halves = [{ pitch, startStep, durationSteps: line - startStep }, { pitch, startStep: line, durationSteps: endStep - line }];
     const k = random() < 0.6 ? 1 : 0, near = k ? notes[i + 1] : notes[i - 1];
     const chord = p.harmonyAtStep[halves[k].startStep]?.chord;
@@ -560,8 +564,8 @@ export async function refineScore(piece, { budgetMs = 1500, patience = null, see
 }
 
 /** Entry point of a helper worker. Only pitches, rhythm and chord names travel back. */
-export async function runRefineTask({ piece, budgetMs, seed, limits, sparing, songs }) {
-  const { changed, piece: found } = await refineScore(piece, { budgetMs, seed, limits, sparing, songs });
+export async function runRefineTask({ piece, budgetMs, seed, limits, sparing, songs, held }) {
+  const { changed, piece: found } = await refineScore(piece, { budgetMs, seed, limits, sparing, songs, held });
   if (!changed) return null;
   return {
     notes: Object.fromEntries(found.activeVoiceIds.filter(id => !given(found.voices[id])).map(id =>
@@ -570,7 +574,8 @@ export async function runRefineTask({ piece, budgetMs, seed, limits, sparing, so
   };
 }
 
-function rebuild(piece, { notes, chords }) {
+/** The setting `piece` with what a helper has found for it. */
+export function rebuild(piece, { notes, chords }) {
   const byId = new Map(piece.keyCtx.chords.map(chord => [chord.id, chord]));
   return replaceVoicesInPiece(piece, notes, piece.harmonies.map((h, i) => ({ ...h, chord: byId.get(chords[i]) ?? h.chord })));
 }

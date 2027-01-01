@@ -95,6 +95,10 @@ export const RULE_HELP_DE = {
     title: 'Gleichzeitiger Einsatz bewegter Stimmen',
     text: 'Lass die bewegten Stimmen möglichst kurz nacheinander einsetzen, damit man jede Linie einzeln wahrnimmt. Zwei Stimmen der zweiten oder vierten Spezies dürfen gemeinsam beginnen. Stimmen mit ausschließlich ganztaktigen Tönen zählen hier nicht mit.',
   },
+  'Y18_REST': {
+    title: 'Binnenpause in einer Gegenstimme',
+    text: 'Eine Gegenstimme setzt aus und beginnt danach neu. Das kann einen imitierenden Einsatz deutlicher machen. Nach §18 zählt jede Pause nach dem ersten Einsatz trotzdem als Gelb. Für durchgehende Stimmen nimm bei der nächsten Berechnung das Häkchen für die Pause heraus.',
+  },
   'Y18_SP5_ENTRY': {
     title: 'Beginn der fünften Spezies',
     text: 'Im 4/4-Takt kannst du nach einer Viertelpause drei Viertel schreiben oder nach einer halben Pause mit einer Halben einsetzen. Auch eine Bindung in den zweiten Takt ist möglich. Ohne Cantus und ohne Stimme der ersten Spezies darf eine floride Stimme gleich auf dem ersten Schlag beginnen.',

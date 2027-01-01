@@ -855,6 +855,8 @@
     #scoreComparison small { display:block; font-size:.84rem; color:var(--muted); }
     #scoreComparison label { display:flex; align-items:center; gap:6px; min-height:36px; font-size:.84rem; }
     #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
+    #entryReport { margin:.5rem 0; padding-left:10px; border-left:2px solid var(--accent); font-size:.835rem; line-height:1.45; color:var(--accent-dark) }
+    #resultSection[data-search] #entryReport { display:none }
     #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
     #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
     #repairStatus, #recomposeHint { font-size:.84rem; overflow-wrap:anywhere }
@@ -1127,6 +1129,14 @@
           <input type="checkbox" id="halfBarHarmonyCheck">
           <span id="halfBarHarmonyLabel">Allow additional chord changes on beat 3</span>
         </label>
+        <label class="check-row">
+          <input type="checkbox" id="imitationCheck">
+          <span id="imitationLabel">Imitation: another voice takes up the melody</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="internalRestsCheck">
+          <span id="internalRestsLabel">Allow one rest within a voice (counts as a yellow finding, §18)</span>
+        </label>
         <div class="run-options">
           <div>
             <label class="field-label" id="effortLabel" for="effortSelect">Effort</label>
@@ -1261,6 +1271,7 @@
       </div>
       <details id="scoreLocks" hidden></details>
       <details id="textureReview" hidden></details>
+      <p id="entryReport" role="status" hidden></p>
       <div id="scoreComparison" role="group" aria-labelledby="comparisonTitle" aria-live="polite" hidden></div>
       </div>
       <div id="searchPreview" role="region" aria-labelledby="searchPreviewTitle" hidden>

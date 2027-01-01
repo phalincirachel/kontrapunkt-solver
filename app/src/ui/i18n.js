@@ -222,6 +222,8 @@ const DICT = Object.freeze({
     autoTransposeLabel: 'Adapt cantus to voice range',
     musicaFictaLabel: 'Musica Ficta (cadential leading tones & Picardy third)',
     halfBarHarmonyLabel: 'Allow additional chord changes on beat 3',
+    imitationLabel: 'Imitation: another voice takes up the melody',
+    internalRestsLabel: 'Allow one rest within a voice (counts as a yellow finding, §18)',
     effortLabel: 'Effort',
     solveBtn: 'Generate counterpoint',
     cancelBtn: 'Cancel',
@@ -373,6 +375,8 @@ const DICT = Object.freeze({
     autoTransposeLabel: 'Vorgabe an die Stimmlage anpassen',
     musicaFictaLabel: 'Musica Ficta (Kadenz-Leittöne & Picardische Terz)',
     halfBarHarmonyLabel: 'Zusätzliche Akkordwechsel auf Schlag 3 erlauben',
+    imitationLabel: 'Imitation: Eine Gegenstimme greift die Melodie auf',
+    internalRestsLabel: 'Eine Pause innerhalb einer Stimme zulassen (zählt als Gelb, §18)',
     effortLabel: 'Gründlichkeit',
     solveBtn: 'Kontrapunkt berechnen',
     cancelBtn: 'Abbrechen',
@@ -560,6 +564,7 @@ export const ARTINFUSER_RULES_EN = Object.freeze({
   Y17_SYNC_SERIES: 'More than one broken syncopation within 10 bars (Species 4)',
   Y17_DIVIDED:     'Whole note divided where the chord changes (Species 1 under a song)',
   Y18_SIM_START:   'Simultaneous entry of moving voices',
+  Y18_REST:        'Rest within a counterpoint voice',
   Y55_TRITONE:     'Harmonic tritone in an inner voice not resolved by step',
   Y18_SP5_ENTRY:   'Unusual entry rhythm in florid voice',
   Y19_SP5_END:     'Florid final bar with shortened closing note',
@@ -839,6 +844,7 @@ const DIAGNOSTIC_RULES_EN = [
   [/1 Halbton transponiert/g, 'transposed by 1 semitone'],
   [/liegt außerhalb des Stimmumfangs/g, 'lies outside vocal range'],
   [/Stufe (\d+)/g, 'Tier $1'],
+  [/pausiert vor dem Wiedereinsatz \(§18\)/g, 'rests before re-entering (§18)'],
   [/Fertig/g, 'Done'],
 ];
 

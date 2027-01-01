@@ -36,6 +36,7 @@ import { wantsRewriting, writeClean } from './rewrite.js';
 import { chooseVariants, improvesDissonance, motifReply } from './variants.js';
 import { profileRank, searchWithProfile } from './profileSearch.js';
 import { solveFixedMelody } from './fixedMelody.js';
+import { shapeEntries } from './imitation.js';
 
 const SEARCH_PROFILES = {
   fast: { skeletons: 9, structureWidth: 175, floridWidth: 60, validateTopK: 25, probeWidth: 0, deepCount: 0 },
@@ -199,7 +200,9 @@ export async function solveCounterpoint(options, plannedEntries = null) {
     options.onProgress?.({ ...info, percent, elapsedMs: Date.now() - started });
   };
   const looksAgain = options.effort === 'deep' && !dissonance && !options.foundation && !options.donor;
-  let result = await solvePass({ ...options, looksAgain, onProgress: info => progress(info, info.percent) }, profile, dissonance);
+  // Asked for by the user only (imitation.js): it starts from the finished setting and from those that came near it.
+  const settings = (options.imitation || options.allowInternalRests) && !options.foundation && !options.donor ? [] : null;
+  let result = await solvePass({ ...options, looksAgain, onProgress: info => progress(info, info.percent) }, profile, dissonance, settings);
   if (!result) return null; // only an `optional` foundation may fail
   // The editor also judges simultaneous attacks. Preserve the normal winner
   // unless a second search removes a visible warning without other losses.
@@ -213,6 +216,10 @@ export async function solveCounterpoint(options, plannedEntries = null) {
     }
   }
   if (!options.foundation) reportByText(result, profile, asShown);
+  if (settings && !result.piece.foundation) {
+    progress({ phase: 'lns', message: 'Eine Gegenstimme greift die Melodie auf …' }, 99);
+    result = await shapeEntries(result, settings, options, profile);
+  }
   result.effort = options.effort ?? 'standard';
   result.elapsedMs=Date.now()-started;
   options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});
@@ -228,7 +235,7 @@ function reportByText(result, profile, dissonance) {
   result.score = profileRank(result.validation, result.musicalityPenalty, result.piece.harmonicRhythm === 'half-bars');
 }
 
-async function solvePass(options, profile, dissonance) {
+async function solvePass(options, profile, dissonance, settings = null) {
   const custom=Object.keys(profile).length>0;
   const finalists = [];
   const explore = !options.foundation && !options.donor;
@@ -265,6 +272,7 @@ async function solvePass(options, profile, dissonance) {
     const written = await writeAnew(result, { ...options, barred }, custom ? profile : null, dissonance, last);
     barred = written.barred;
     if (written.settings.length) sparing = written.sparing;
+    settings?.unshift(...written.settings);
     return written.settings;
   };
   const patient = options.effort !== 'fast';
@@ -297,6 +305,7 @@ async function solvePass(options, profile, dissonance) {
   } else if (explore && (wanted() || (patient && !custom && !waits && !options.inVain))) await rewrite(false);
   if (explore && wanted(false)) result.inVain = !(await rewrite(true)).length; // then a second pass need not try again
   if (explore) {
+    settings?.push(...finalists);
     chooseVariants(result, finalists, {
       profile, effort: options.effort,
       dissonance, sparing,

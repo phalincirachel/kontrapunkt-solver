@@ -47,6 +47,14 @@ MusicXML mit getrennten Stimmen enthält die meisten Informationen. Das Raster r
 
 Der Tenor steht zunächst im Violinschlüssel mit einer kleinen 8 darunter. Ein Klick auf diesen Schlüssel wechselt zum Bassschlüssel und zurück. Die Wahl gilt für beide Notenfelder und den SATB-Export. Die klingende Tonhöhe bleibt gleich.
 
+## Imitation
+
+Zwei Häkchen über der Gründlichkeit, beide zunächst aus, gelten für die nächste Berechnung.
+
+**Imitation** lässt eine Gegenstimme ein Stück der Vorgabemelodie später und in anderer Lage aufgreifen, auch in kürzeren Notenwerten. Bevorzugt wird der Anfang der Melodie mit vier bis sechs Tönen. Ab drei Stimmen kann eine zweite Stimme folgen. Der übrige Satz passt sich den imitierenden Tönen an. Eine Antwort wird nur übernommen, wenn der Satz dadurch keine zusätzliche rote oder gelbe Meldung bekommt. Unter der Partitur steht, welche Stimme wo was aufgreift, oder warum nichts Passendes gefunden wurde. Die gewählten Notenwerte bleiben erhalten. Eine Stimme in Spezies 2, 3 oder 5 kann dafür später einsetzen als sonst.
+
+**Eine Pause innerhalb einer Stimme** macht einen solchen Einsatz deutlicher. Nach §18 zählt sie als Gelb, deshalb erscheint genau diese eine Meldung.
+
 ## Einen Satz verbessern
 
 1. **Bearbeiten** öffnet die Werkzeuge. Mit **N** wechselst du zwischen Auswahl und Eingabe. Im Schreibmodus zeigt das Raster die Zählzeit, etwa **2+** für das Achtel nach Schlag 2. Beim Verlängern über einen Taktstrich entsteht ein Haltebogen.
@@ -108,6 +116,7 @@ node tests/repair-report.mjs $dir 190
   3. `solver.js`: Gekoppelte Taktsuche + **Large Neighborhood Search (LNS)** zur globalen Politur gegen den eingefrorenen Validator.
   4. `refine.js`: Zweites Durchhören fertiger Sätze über einem Cantus firmus. Alle Begleitstimmen und inneren Akkorde sind gleichzeitig frei. Kurze Stellen werden gestört und Ton für Ton neu beruhigt, jedes Mal am ganzen Satz geprüft. Ein Ergebnis zählt nur, wenn es weniger rote oder gelbe Meldungen hat als der Ausgangssatz oder bei gleichen Meldungen besser klingt. Bleibt Gelb übrig oder kostet das Entfernen Klang, werden auch Sätze mit anderen Harmonien angehört. Lieder behalten ihre eigene Suche.
      `rewrite.js` und `writer.js` schreiben außerdem alle Begleitstimmen gleichzeitig neu, Note für Note von vorn bis hinten, und behalten nur Anfänge ohne Rot und Gelb. Das gilt auch unter Liedern. Was schon die Liedmelodie allein gegen eine Regel hat, hält sie dabei nicht auf: Das heilt keine Begleitung, und der Befund bleibt sichtbar. Freiheiten, die der Regeltext erlaubt, kommen erst zum Zug, wenn es ohne sie nicht geht (`judge.js`). Findet sich gar kein Satz ohne Warnung, sucht der letzte Durchgang den mit den wenigsten, und die Oberfläche sagt das dazu.
+- `imitation.js` und `subjects.js` laufen nur mit den Häkchen für Imitation und Pause. Sie suchen Motive in der Vorgabe, setzen Antworten in den fertigen Satz ein und lassen den Rest von `refine.js` darum herum anpassen. Jede gemeldete Antwort wird an den fertigen Noten nachgeprüft.
 - Im Browser verteilen sich alle vier Stufen auf bis zu sechs Helfer (`src/worker/solverPool.js`). Sie starten nach dem Laden der Seite im Leerlauf, damit die erste Suche nicht auf sie wartet. Gerüste, die wahrscheinlich als Nächstes gebraucht werden, entstehen schon nebenher. Genügt bei Spezies 5 das erste Gerüst nicht, suchen die Helfer die übrigen gleichzeitig, samt den floriden Stimmen darüber.
 - Bewertung und Prüfung bestehen aus vielen kleinen Funktionen, eine je Regel. Das ist auch eine Frage der Geschwindigkeit: Sehr lange Funktionen übersetzt der Browser immer wieder neu, und das dauerte zeitweise länger als die Suche selbst. Der Suche genügt oft die Auskunft „zu teuer“: Mit `stopWhen` hört die Prüfung auf, sobald das feststeht.
 - `speciesFive.js` arbeitet floride Stimmen auf einem Achtelraster über dem Harmoniegerüst aus. Der Validator prüft dabei alle Stimmen gemeinsam.

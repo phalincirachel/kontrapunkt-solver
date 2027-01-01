@@ -1820,7 +1820,7 @@ function updateRecomposeControl(data) {
   hint.hidden = !hint.textContent;
 }
 
-/** Tells where another voice takes up the given line, or why none does (imitation.js). */
+/** Tells where the other voices take up the given line, and where one of them rests (imitation.js). */
 function showEntries(piece, report) {
   const output = document.getElementById('entryReport');
   output.hidden = !report;
@@ -1831,14 +1831,14 @@ function showEntries(piece, report) {
     const label = barLabel(piece, Math.floor(step / bar), getLang()), beat = 1 + (step % bar) / (piece.stepsPerQuarter ?? 1);
     return (piece.pickupSteps && step < bar ? label : uiText('Takt ', 'bar ') + label) + uiText(', Schlag ', ', beat ') + beat.toLocaleString(getLang());
   };
-  const lines = report.entries.map(e => 'Imitation: ' + voiceName(e.voice) + uiText(' greift ab ', ' takes up from ') + when(e.startStep)
-    + uiText(' die ', ' the ') + e.count + uiText(' Töne auf, die im ', ' notes that begin in ') + voiceName(e.sourceVoice)
-    + uiText(' ab ', ' at ') + when(e.sourceStep) + uiText(' stehen', '') + (e.exact ? '' : uiText(' (leitereigen angepasst)', ' (adapted to the scale)')));
-  if (report.reason === 'unsafe') lines.push(uiText('Keine Imitation, weil der Satz noch rote Befunde hat.', 'No imitation, because the setting still has red findings.'));
-  if (report.reason === 'unsuitable') lines.push(uiText('Keine Imitation: Die Melodie hat kein Motiv, das man wiedererkennen würde.', 'No imitation: the melody has no motif that could be recognized.'));
-  if (report.reason === 'quality') lines.push(uiText('Keine Imitation gefunden, die den Satz nicht verschlechtert hätte.', 'No imitation found that would not have made the setting worse.'));
+  const degrees = uiText(['derselben Stufe', 'der Sekunde', 'der Terz', 'der Quarte', 'der Quinte', 'der Sexte', 'der Septime'],
+    ['the same degree', 'the second', 'the third', 'the fourth', 'the fifth', 'the sixth', 'the seventh']);
+  const lines = report.entries.map(e => 'Imitation: ' + voiceName(e.voice) + uiText(' ab ', ' from ') + when(e.startStep) + ', ' + e.count + uiText(' Töne auf ', ' notes on ') + degrees[e.degree]
+    + (e.from ? uiText(', nach der Melodie ab ', ', after the melody from ') + when(e.sourceStep) : '')
+    + (e.inverted ? uiText(', in der Umkehrung', ', in contrary motion') : e.tonal ? uiText(', Quinte und Quarte getauscht', ', fifth and fourth exchanged') : ''));
+  if (report.added) lines.push(uiText(`Dafür singt die Melodie ${report.added} Takte weiter`, `The melody sings on for ${report.added} bars to make room`));
+  if (report.missing) lines.push(uiText('Mit diesen Stimmen ließ sich keine Imitation schreiben', 'No imitation could be written for these voices'));
   if (report.rest) lines.push(uiText('Neuer Einsatz nach einer Pause: ', 'New entry after a rest: ') + voiceName(report.rest.voice) + ', ' + when(report.rest.endStep));
-  else if (report.restsRequested) lines.push(uiText('Keine Pause eingefügt, der Satz gelang ohne sie besser.', 'No rest added, the setting came out better without one.'));
   output.textContent = lines.join(' · ');
 }
 
@@ -1877,7 +1877,7 @@ function refreshLocalizedResult(data) {
   }
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
-  else if (!checked && !custom && validation.yellowCount) summary.push(t('statusFewest'));
+  else if (!checked && !custom && validation.yellowCount > (data.entryReport?.rest ? 1 : 0)) summary.push(t('statusFewest')); // the rest was asked for
   if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
   if (blank) document.getElementById('statusBanner').hidden = true;
   else setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length ? 'warn' : 'success');

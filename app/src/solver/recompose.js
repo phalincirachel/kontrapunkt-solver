@@ -2,7 +2,7 @@ import { solveCounterpoint } from './solver.js';
 import { composeAround } from './composeAround.js';
 import { repairScore } from './repair.js';
 import { timeBounds } from '../theory/meter.js';
-import { buildPiece } from '../theory/score.js';
+import { buildPiece, plannedAt } from '../theory/score.js';
 import { assertLocks, lockSteps } from '../theory/locks.js';
 import { validatePiece } from './judge.js';
 import { evaluateProfile } from '../validator/ruleProfile.js';
@@ -56,7 +56,7 @@ export function combineScores(piece, donor, locks) {
       spliceEvents(notes,scaled(donor.voices[id].notes,b),windows(id))};
   }
   const harmonies=spliceEvents(scaled(piece.harmonies,a),scaled(donor.harmonies,b),windows('chord'));
-  const result=buildPiece({...piece,voices,harmonies,stepsPerQuarter,
+  const result=buildPiece({...piece,...plannedAt(piece,step=>step*a),voices,harmonies,stepsPerQuarter,
     pickupSteps:piece.pickupSteps*a||0,finalSteps:piece.finalSteps*a||0});
   assertLocks(piece,result,locks);
   return result;

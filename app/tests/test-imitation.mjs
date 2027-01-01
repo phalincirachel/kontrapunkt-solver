@@ -1,148 +1,119 @@
+/** Imitation and the rest within a voice: what counts as an answer, what the solver delivers, what edits leave of it. */
 import assert from 'node:assert/strict';
 import { PRESET_CANTUS_FIRMI } from '../src/io/parsers.js';
 import { exportMidiBytes, exportMusicXML } from '../src/io/musicxml.js';
 import { importMusicXML } from '../src/io/musicxmlImport.js';
 import { importMidi } from '../src/io/timedImport.js';
-import { buildKeyContext } from '../src/theory/key.js';
-import { buildPiece, replaceVoiceInPiece } from '../src/theory/score.js';
+import { VOCAL_RANGES } from '../src/theory/constants.js';
+import { buildKeyContext, diatonicPos } from '../src/theory/key.js';
+import { replaceVoiceInPiece } from '../src/theory/score.js';
 import { timeBounds } from '../src/theory/meter.js';
-import { checkedResult, reviseScore } from '../src/theory/checkedScore.js';
-import { cantusSubjects, identifyEntry, planAnswers } from '../src/solver/subjects.js';
-import { shapeEntries } from '../src/solver/imitation.js';
+import { checkedResult, reviseScore, spliceBars } from '../src/theory/checkedScore.js';
+import { continuationsOf, followsSubject, shapesOf, subjectOf } from '../src/theory/soggetto.js';
+import { identifyAnswer, shapeEntries } from '../src/solver/imitation.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { validatePiece } from '../src/validator/validator.js';
+import { noteValues } from './note-values.mjs';
 
-const keyCtx = buildKeyContext(0, 'major');
-function line(pitches, startStep, lengths) {
-  return pitches.map((pitch, i) => {
-    const n = { pitch, startStep, durationSteps: lengths[i] };
-    startStep += lengths[i];
-    return n;
-  });
-}
-const given = line([62,65,64,62], 0, [2,2,2,2]);
-const reply = line([72,76,74,72], 6, [1,1,1,1]);
-const fixture = (source = given, answer = reply) => buildPiece({ keyCtx, measures: 8, meter: '3/4',
-  voices: { 3: { role: 'melody', notes: source }, 0: { role: 'sp3', notes: answer } } });
-const subject = cantusSubjects(fixture())[0];
-assert.equal(subject.phrase.length, 4);
-const match = identifyEntry(fixture(), subject, 0, 6);
-assert.equal(match.ratio, .5);
-assert.equal(match.exact, false);
-assert.equal(match.firstEntry, true);
-assert.equal(identifyEntry(fixture(), subject, 3, 0), null);
-assert.equal(identifyEntry(fixture(given, line([72,76,74,72], 0, [1,1,1,1])), subject, 0, 0), null);
-for (const changes of [{ pitch: 75, spelling: {step:'D',octave:5,alter:1} }, { startStep: 8 }, { durationSteps: 2 }]) {
-  const wrong = reply.map((n,i) => i === 1 ? {...n, ...changes} : n);
-  assert.equal(identifyEntry(fixture(given, wrong), subject, 0, 6), null);
-}
-assert.equal(cantusSubjects(fixture(given.map((n,i) => i < 2 ? n : { ...n, startStep:n.startStep+1 }))).length, 0);
-assert.equal(cantusSubjects(fixture(line([60,60,60,60],0,[1,1,1,1]))).length, 0);
-assert.equal(cantusSubjects(fixture(line([60,62,64],0,[1,1,1]))).length, 0);
-assert.equal(cantusSubjects(fixture(given.slice(0,3)))[0].phrase.length, 3);
-const strong = line([62,65,64,62,67], 6, [2,2,2,2,2]);
-const late = fixture([...line([60,60,60],0,[2,1,1]),...strong]);
-assert.equal(cantusSubjects(late)[0].phrase[0].startStep, 6);
-const narrow = { ...fixture(), vocalRanges:{0:{min:74,max:74}} };
-assert.equal(planAnswers(narrow, [subject]).length, 0);
+const major = buildKeyContext(0, 'major'), dorian = buildKeyContext(2, 'dorian');
+const line = (pitches, length = 4) => pitches.map((pitch, i) => ({ pitch, startStep: i * length, durationSteps: length }));
 
-// A frozen setting makes the two staggered entries independent of timing
-// and the randomly chosen finalists of the ordinary solver.
-function setting(key, chords, parts) {
-  const voices = {};
-  for (const [id,role,start,unit,pitches] of parts) {
-    voices[id] = { role, notes: line(pitches,start,pitches.map((_,i)=>i === pitches.length-1 ? 4 : unit)) };
+// --- what counts as the beginning of a melody, and as an answer to it
+{
+  const { notes, merged } = subjectOf([...line([60, 60, 64, 62], 1), { pitch: 65, startStep: 5, durationSteps: 1 }]);
+  assert.deepEqual([notes.map(({ pitch }) => pitch), merged], [[60, 64, 62], true], 'repeated tones count once, a rest ends it');
+  const follow = (subject, keyCtx, free) => { const shapes = shapesOf(subjectOf(line(subject)), keyCtx, free); return pitches => followsSubject(line(pitches, 2), shapes, keyCtx); };
+
+  const fux = [62, 65, 64, 62, 67, 65], answer = follow(fux, dorian);
+  assert.deepEqual([[69, 72, 71, 69], [67, 71, 69, 67, 72], [57, 60, 59, 57, 62, 60]].map(pitches => answer(pitches).count), [4, 5, 6], 'on any degree, an octave away as well');
+  assert.equal(answer([69, 72, 71, 72]).count, 3);
+  assert.equal(answer([69, 66, 67, 69]).count, 1, 'contrary motion is no answer by itself');
+  assert.deepEqual(['inverted', 'from'].map(key => follow(fux, dorian, true)([69, 65, 67, 69]).shape[key]), [true, 0], 'but a shape one may look for');
+
+  // The fifth between the final and its dominant may be answered with a fourth, no other leap may.
+  const fifth = follow([60, 67, 65, 64, 62], major);
+  assert.deepEqual([fifth([67, 74, 72, 71, 69]).count, fifth([67, 72, 71, 69, 67]).count, fifth([67, 72, 71, 69, 67]).shape.tonal], [5, 5, true]);
+  assert.equal(fifth([65, 70, 69, 67]).count, 1, 'only from the dominant');
+  assert.equal(follow([62, 69, 67, 65], major)([69, 74, 72, 71]).count, 1);
+}
+
+// --- ways for the given line to sing on: in its scale, without a leap too wide, home by step
+for (const { id, pitches, suggestedMode } of PRESET_CANTUS_FIRMI) {
+  const keyCtx = buildKeyContext(pitches.at(-1) % 12, suggestedMode, { musicaFicta: true });
+  for (const bars of [2, 3, 5, 8]) for (const way of continuationsOf(line(pitches), bars, keyCtx, VOCAL_RANGES[0]).slice(0, 3)) {
+    const places = [pitches.at(-1), ...way].map(pitch => diatonicPos(pitch, keyCtx)), moves = places.slice(1).map((place, i) => place - places[i]);
+    assert.equal(way.length, bars, id);
+    assert.ok(way.at(-1) % 12 === keyCtx.root && Math.abs(moves.at(-1)) === 1 && moves.every(move => move && Math.abs(move) <= 4), `${id}: ${way}`);
   }
-  const piece = buildPiece({ keyCtx: key, measures: chords.length, voices,
-    harmonies: chords.map((id,i)=>({startStep:4*i,endStep:4*i+4,chord:key.chords.find(c=>c.id===id)})) });
-  const validation = validatePiece(piece,{dissonance:true});
-  assert.equal(validation.redCount,0);
-  return {piece,validation};
 }
-const quartet = setting(keyCtx,[0,3,4,2,8,11,7,0,2,9,0],[
-  [0,'cantus',0,4,[72,74,76,77,79,76,81,79,77,74,72]],
-  [1,'sp2',2,2,[67,65,69,71,72,74,72,71,67,69,67,65,60,67,64,62,65,67,65,64]],
-  [2,'sp3',3,1,[60,57,55,57,53,55,57,55,67,62,60,62,65,62,60,57,59,60,62,64,62,60,59,57,65,64,62,60,59,57,55,59,57,55,57,59,62,64]],
-  [3,'sp1',0,4,[48,53,52,50,43,48,45,48,50,47,48]],
-]);
-const pair = await shapeEntries(quartet,[],{imitation:true,effort:'fast'});
-assert.deepEqual(pair.entryReport.entries.map(e=>[e.voice,e.startStep,e.count]),[[1,6,4],[2,18,5]]);
-assert.ok(pair.entryReport.entries[0].firstEntry);
-assert.equal(pair.validation.redCount + pair.validation.yellowCount,0);
-assert.equal(quartet.piece.voices[1].firstOnsetStep,2);
-const trio = setting(buildKeyContext(7,'major'),[0,2,4,11,6,1,12,9,0],[
-  [0,'sp3',3,1,[74,72,71,69,64,62,64,66,62,64,67,69,71,67,66,64,66,67,71,69,71,72,71,69,72,74,76,74,69,67]],
-  [2,'sp2',2,2,[62,57,55,54,50,55,54,52,55,50,52,54,55,57,50,55]],
-  [3,'cantus',0,4,[43,45,47,43,48,47,45,42,43]],
-]);
-const reentry = await shapeEntries(trio,[],{imitation:true,allowInternalRests:true,effort:'fast'});
-assert.ok(reentry.entryReport.rest);
-assert.equal(reentry.entryReport.rest.voice,reentry.entryReport.entries[0].voice);
-assert.equal(reentry.entryReport.rest.endStep,reentry.entryReport.entries[0].startStep);
-assert.equal(reentry.validation.redCount,0);
-assert.equal(reentry.validation.yellowCount,1);
 
-const cf = PRESET_CANTUS_FIRMI.find(c => c.id === 'fux_d_dorian');
-const args = { cantusPitches:cf.pitches, mode:cf.suggestedMode, voiceRoles:{0:'sp3',3:'cantus'}, effort:'fast' };
-const sound = p => p.activeVoiceIds.map(id => p.voices[id].notes.map(n =>
-  [n.pitch,n.startStep/(p.stepsPerQuarter ?? 1),n.durationSteps/(p.stepsPerQuarter ?? 1)]));
+// --- the solver: whoever asks for imitation gets it, in every voice, clean and in the values that were chosen
+const cf = PRESET_CANTUS_FIRMI.find(({ id }) => id === 'fux_d_dorian');
+const ask = (voiceRoles, options) => solveCounterpoint({ cantusPitches: cf.pitches, mode: cf.suggestedMode, effort: 'fast', voiceRoles, ...options });
+const lineIn = piece => piece.activeVoiceIds.find(id => ['cantus', 'melody'].includes(piece.voices[id].role));
+const yellow = piece => validatePiece(piece, { dissonance: true }).violations.filter(({ severity }) => severity === 'yellow').map(({ code }) => code);
+const results = {};
+for (const [name, voiceRoles] of Object.entries({ iso: { 0: 'cantus', 1: 'iso' }, whole: { 0: 'cantus', 2: 'sp1' }, melange: { 0: 'cantus', 1: 'sp2', 2: 'sp3', 3: 'sp1' }, tied: { 0: 'sp4', 2: 'cantus' }, florid: { 0: 'sp5', 3: 'cantus' } })) {
+  const { piece, entryReport: { entries, added, missing }, validation, cantusTranspositionSemitones: by = 0 } = results[name] = await ask(voiceRoles, { imitation: true }), given = lineIn(piece);
+  assert.equal(missing, undefined, name);
+  assert.deepEqual(entries.map(({ voice }) => voice).sort(), piece.activeVoiceIds.filter(id => id !== given), `${name}: every voice answers`);
+  assert.deepEqual([validation.redCount, yellow(piece), noteValues(piece).wrong], [0, [], []], name);
+  const { notes } = piece.voices[given], { bar } = timeBounds(piece);
+  assert.deepEqual(notes.slice(0, cf.pitches.length).map(({ pitch }) => pitch - by), cf.pitches, `${name}: the melody stays`);
+  assert.equal(piece.measures, cf.pitches.length + added);
+  for (const entry of entries) {
+    assert.deepEqual(identifyAnswer(piece, entry.voice, entry.startStep), entry);
+    assert.ok(entry.count >= 4 && entry.startStep > entry.sourceStep && entry.endStep <= (piece.measures - 1) * bar, name);
+    if (['whole', 'iso'].includes(name)) assert.equal(piece.voices[entry.voice].notes[0].startStep, entry.startStep, 'silent until then');
+  }
+  assert.equal(new Set(entries.map(({ startStep }) => startStep)).size, entries.length, 'one after the other');
+}
 
-async function run(options) {
+// --- §18: such a rest is allowed for the answer only, also after the score was edited
+{
+  const result = checkedResult(results.whole.piece), isRed = ({ piece }) => validatePiece(piece).violations.some(({ code }) => code === 'R17_RHYTHM');
+  const [{ startStep }] = result.piece.plannedEntries, voices = id => result.piece.voices[id].notes.map(({ pitch, startStep, durationSteps }) => ({ pitch, startStep: startStep * 2, durationSteps: durationSteps * 2 }));
+  assert.ok(!isRed(result) && startStep > 0);
+  assert.ok(isRed({ piece: { ...result.piece, plannedEntries: undefined } }));
+  const finer = reviseScore(result, { stepsPerQuarter: 2, voices: Object.fromEntries(result.piece.activeVoiceIds.map(id => [id, { role: result.piece.voices[id].role, notes: voices(id) }])),
+    harmonies: result.piece.harmonies.map(({ chord, startStep, endStep }) => ({ chord, startStep: startStep * 2, endStep: endStep * 2 })) });
+  assert.equal(finer.piece.plannedEntries[0].startStep, 2 * startStep);
+  assert.ok(!isRed(finer), 'on the finer grid of the editor as well');
+  const longer = spliceBars(result, result.piece.measures, 0, 1);
+  assert.equal(longer.piece.plannedEntries[0].startStep, startStep);
+  const notes = result.piece.voices[2].notes, other = replaceVoiceInPiece(result.piece, 2, notes.map((note, i) => i === 1 ? { ...note, pitch: note.pitch + (notes[1].pitch > notes[0].pitch ? -5 : 5) } : note));
+  assert.ok(isRed({ piece: other }), 'whoever no longer answers should have begun at once');
+}
+
+// --- one rest within a voice, by itself and before an answer
+{
+  const { piece, entryReport, validation } = await ask({ 0: 'sp3', 3: 'cantus' }, { allowInternalRests: true }), { rest } = entryReport, { bar } = timeBounds(piece);
+  assert.deepEqual([entryReport.entries, rest.voice, piece.measures], [[], 0, cf.pitches.length]);
+  assert.deepEqual([validation.redCount, yellow(piece)], [0, ['Y18_REST']]);
+  assert.ok(rest.startStep >= bar && rest.endStep - rest.startStep <= bar && rest.endStep < (piece.measures - 2) * bar);
+  const { atStep, notes } = piece.voices[0];
+  assert.ok(atStep[rest.startStep - 1] && atStep[rest.endStep].isOnset && atStep.slice(rest.startStep, rest.endStep).every(sound => sound === null));
+  const isRed = changed => validatePiece(changed).violations.some(({ code, severity }) => code === 'R17_RHYTHM' && severity === 'red');
+  for (const plannedRest of [null, { ...rest, voice: 3 }, { ...rest, endStep: rest.endStep + 1 }]) assert.ok(isRed({ ...piece, plannedRest }));
+  assert.ok(isRed(replaceVoiceInPiece(piece, 0, notes.slice(0, -1))));
+  assert.equal(reviseScore(checkedResult(piece), {}).reference.redCount, 0);
+  const sound = score => score.activeVoiceIds.map(id => score.voices[id].notes.map(({ pitch, startStep, durationSteps }) => [pitch, startStep / (score.stepsPerQuarter ?? 1), durationSteps / (score.stepsPerQuarter ?? 1)]));
+  for (const file of [await importMusicXML(exportMusicXML(piece)), await importMusicXML(exportMusicXML(piece, 'piano')), importMidi(exportMidiBytes(piece))]) assert.deepEqual(sound(file.data.piece), sound(piece));
+
+  const both = await ask({ 0: 'cantus', 1: 'sp2', 3: 'sp1' }, { imitation: true, allowInternalRests: true });
+  assert.equal(both.entryReport.entries.length, 2);
+  assert.deepEqual(yellow(both.piece), both.entryReport.rest ? ['Y18_REST'] : []);
+  if (both.entryReport.rest) assert.ok(both.entryReport.entries.some(({ voice, startStep }) => voice === both.entryReport.rest.voice && startStep === both.entryReport.rest.endStep), 'the rest announces an answer');
+}
+
+// --- without the two options nothing of this happens
+{
   const real = Date.now;
-  let tick = 0;
-  try {
-    Date.now = () => ++tick;
-    return await solveCounterpoint({ ...args, ...options });
-  } finally { Date.now = real; }
+  const run = async options => { let tick = 0; try { Date.now = () => ++tick; return await ask({ 0: 'sp3', 3: 'cantus' }, options); } finally { Date.now = real; } };
+  const ordinary = await run({}), plain = await run({ imitation: false, allowInternalRests: false }), pitches = ({ piece }) => piece.activeVoiceIds.map(id => piece.voices[id].notes.map(({ pitch, startStep }) => [pitch, startStep]));
+  assert.equal(ordinary.entryReport, undefined);
+  assert.deepEqual(pitches(plain), pitches(ordinary));
+  assert.deepEqual(plain.validation.violations, ordinary.validation.violations);
+  await assert.rejects(shapeEntries(ordinary, { imitation: true, shouldCancel: () => true }), /Abgebrochen/);
 }
-const ordinary = await run({});
-assert.equal(ordinary.entryReport, undefined);
-const original = sound(ordinary.piece);
-const plain = await run({ imitation:false, allowInternalRests:false });
-assert.deepEqual(sound(plain.piece), original);
-assert.deepEqual(plain.validation.violations, ordinary.validation.violations);
-
-const imitated = await run({ imitation:true });
-const answer = imitated.entryReport.entries[0];
-assert.ok(answer && answer.count >= 4 && answer.startStep > answer.sourceStep);
-const limit = (imitated.piece.measures - 2) * timeBounds(imitated.piece).bar;
-assert.ok(answer.endStep <= limit);
-assert.equal(imitated.piece.plannedRest, undefined);
-assert.equal(imitated.validation.redCount, 0);
-assert.equal(imitated.validation.yellowCount, 0);
-const both = await shapeEntries(ordinary, [], { ...args, imitation:true, allowInternalRests:true });
-assert.ok(both.entryReport.entries.length);
-assert.equal(validatePiece(both.piece, {dissonance:true}).redCount, 0);
-const breathing = await shapeEntries(ordinary, [], { ...args, allowInternalRests:true });
-const { piece, entryReport } = breathing;
-assert.equal(entryReport.entries.length, 0);
-assert.ok(entryReport.rest);
-const { voice, startStep, endStep } = entryReport.rest;
-assert.equal(voice, 0);
-assert.ok(startStep >= 4 && endStep < limit);
-assert.ok(piece.voices[voice].atStep[startStep - 1]);
-assert.ok(piece.voices[voice].atStep[endStep].isOnset);
-assert.ok(piece.voices[voice].atStep.slice(startStep, endStep).every(n => n === null));
-const check = checkedResult(piece);
-assert.equal(check.reference.redCount, 0);
-assert.deepEqual(check.reference.violations.filter(v=>v.severity==='yellow').map(v=>v.code), ['Y18_REST']);
-assert.equal(reviseScore(check,{}).reference.redCount, 0);
-const redRhythm = p => validatePiece(p).violations.some(v => v.code === 'R17_RHYTHM' && v.severity === 'red');
-assert.ok(redRhythm({...piece,plannedRest:null}));
-assert.ok(redRhythm({...piece,plannedRest:{...piece.plannedRest,voice:3}}));
-assert.ok(redRhythm({...piece,plannedRest:{...piece.plannedRest,endStep:endStep+1}}));
-assert.ok(redRhythm(replaceVoiceInPiece(piece,0,piece.voices[0].notes.slice(0,-1))));
-assert.ok(redRhythm(replaceVoiceInPiece(piece,3,piece.voices[3].notes.filter(n=>n.index!==2))));
-const strict = await shapeEntries(ordinary, [], { ...args, allowInternalRests:true }, {Y18_REST:{severity:'red',cost:10000}});
-assert.equal(strict.piece.plannedRest, undefined);
-const reimported = [await importMusicXML(exportMusicXML(piece)), await importMusicXML(exportMusicXML(piece,'piano')),
-  importMidi(exportMidiBytes(piece))];
-for (const file of reimported) assert.deepEqual(sound(file.data.piece), sound(piece));
-for (const score of [imitated, breathing, both]) {
-  assert.deepEqual(score.piece.voices[3].notes, ordinary.piece.voices[3].notes);
-  assert.deepEqual(score.piece.voices[3].notes.map(n=>n.pitch-score.cantusTranspositionSemitones), cf.pitches);
-  assert.deepEqual(validatePiece(score.piece,{dissonance:true}).violations,score.validation.violations);
-}
-assert.deepEqual(sound(ordinary.piece),original);
-await assert.rejects(shapeEntries(ordinary, [], {imitation:true,shouldCancel:()=>true}),/Abgebrochen/);
-console.log('PASS: test-imitation.mjs (subject, generation, §18, profile, editor, MusicXML and MIDI)');
+console.log('PASS: test-imitation.mjs (subject, answers, added bars, §18, rest, editor, MusicXML and MIDI)');

@@ -18,6 +18,7 @@ import { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expe
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole, knownVoice } from './nct.js';
 import { heldPastBar, isChoraleSong, isSongLine, notesHeldOverBars, phraseEndNotes } from '../theory/phrase.js';
 import { createDissonanceJudge, movesAsOne } from '../theory/dissonance.js';
+import { entersWithSubject } from '../theory/soggetto.js';
 
 // Rules that already report a vertical clash; Y61 stays silent on the same step.
 const VERTICAL_CLASH_RULES = new Set(['R06_NCT', 'R47_SIM_2ND', 'R54_FOURTH', 'R55_TRITONE', 'R67_VERT_DISS',
@@ -431,7 +432,9 @@ function checkRhythm(ctx) {
     const hasPickup = Boolean(piece.pickupSteps);
     const isPickupSpan = sp => hasPickup && sp.startStep === actualStart && sp.endStep === barSteps;
     if (role === 'cantus' || role === 'sp1') {
-      if (hasCantus && first.startStep !== actualStart && !(hasPickup && first.startStep === barSteps)) {
+      // Where imitation was asked for, a voice in whole notes may rest until it enters with the subject (§18, exception).
+      const answers = role === 'sp1' && first.startStep % barSteps === 0 && entersWithSubject(piece, vId, complete);
+      if (hasCantus && first.startStep !== actualStart && !(hasPickup && first.startStep === barSteps) && !answers) {
         addV('R17_RHYTHM', actualStart, `${vName} (${role}): muss ohne Pause auf Takt 1 Schlag 1 beginnen (§18).`, [vId]);
       }
       for (const sp of notes) {

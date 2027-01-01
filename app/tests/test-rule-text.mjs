@@ -52,6 +52,23 @@ says(18, 'No more rests are allowed in counterpoint voices other than this start
   for (const other of [null, { ...rest, voice: 3 }, { ...rest, endStep: 13 }]) assert.deepEqual(judged(other), [[], ['3 red']]);
 }
 
+// §18 A voice in whole notes begins at once. Agreed with the user on 2027-01-01: where imitation was asked for, it may rest
+// until it enters with the beginning of the given line.
+says(18, 'Counterpoint voice should always start with a rest, except for species 1.');
+{
+  const bars = ['I', 'V', 'I', 'IV', 'V', 'I', 'V', 'I'], line = ['cantus', whole(60, 62, 64, 65, 67, 64, 62, 60)];
+  const late = (...pitches) => { const piece = score(bars, { 0: ['sp1', whole(67, 67, 67, 69, 71, 72, 71, 72)], 3: line }); return replaceVoiceInPiece(piece, 0, pitches.map((pitch, i) => ({ pitch, startStep: (bars.length - pitches.length + i) * 4, durationSteps: 4 }))); };
+  const judged = (piece, startStep = piece.voices[0].notes[0].startStep, voice = 0) => found({ ...piece, plannedEntries: [{ voice, startStep }] }, 'R17_RHYTHM');
+  const answer = late(67, 69, 71, 72, 71, 72);
+  assert.deepEqual(found(answer, 'R17_RHYTHM'), ['1 red'], 'without imitation there is no such rest');
+  assert.deepEqual(judged(answer), []);
+  assert.deepEqual([judged(answer, 12), judged(answer, 8, 3)], [['1 red'], ['1 red']], 'only where it was planned');
+  assert.deepEqual(judged(late(67, 69, 71, 74, 71, 72)), ['1 red'], 'three notes are no answer');
+  assert.deepEqual(judged(late(72, 71, 69, 67, 71, 72)), ['1 red'], 'nor is the inversion');
+  const gap = replaceVoiceInPiece(answer, 0, answer.voices[0].notes.filter(note => note.startStep !== 24));
+  assert.deepEqual(judged(gap), ['7 red'], 'and a rest later on stays what it was');
+}
+
 // §31 One repeated whole note
 says(31, 'Full measure length notes can be repeated or tied in first species, but it should be used as seldom as possible (one repeat within 10 consecutive notes is allowed).');
 {

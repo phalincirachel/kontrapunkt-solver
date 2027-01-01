@@ -1,4 +1,4 @@
-import { buildPiece } from './score.js';
+import { buildPiece, plannedAt } from './score.js';
 import { timeBounds } from './meter.js';
 import { intersects, lockWindow, spliceLocks, spliceSpan } from './locks.js';
 import { validatePiece } from '../validator/validator.js';
@@ -23,7 +23,9 @@ export function checkedResult(piece, metadata = {}, bpm = 96, reference = valida
 }
 
 export function reviseScore(result, changes, bpm = 96, refreshEstimates = false) {
+  const grid = score => score.stepsPerQuarter ?? 1;
   const next = { ...result.piece, ...changes };
+  if (grid(next) !== grid(result.piece)) Object.assign(next, plannedAt(result.piece, step => step * grid(next) / grid(result.piece)));
   const {start,end} = timeBounds(next);
   for (const id of next.activeVoiceIds) {
     let cursor = start;
@@ -86,7 +88,8 @@ export function spliceBars(result, at, removed, inserted, bpm = 96) {
   }
   const after = {...piece,measures,pickupSteps,finalSteps};
   const locks = spliceLocks(piece,after,result.locks ?? [],at,removed,inserted);
-  return reviseScore({...result,locks,piece},{voices,harmonies,measures,pickupSteps,finalSteps},bpm);
+  const plans = plannedAt(piece, step => step < at*bar ? step : Math.max(at*bar, step - removed*bar) + inserted*bar);
+  return reviseScore({...result,locks,piece},{voices,harmonies,measures,pickupSteps,finalSteps,...plans},bpm);
 }
 
 // Estimate from the actual sounding pitches. Never trade a manual chord for fewer warnings.
@@ -143,7 +146,7 @@ export function rebarScore(piece, eighths) {
       ...n, startStep: shift(n.startStep), durationSteps: n.durationSteps * scale,
     })) }];
   }));
-  const base = buildPiece({...piece, stepsPerQuarter: 2, measures: Math.ceil(end/bar),
+  const base = buildPiece({...piece, ...plannedAt(piece,shift), stepsPerQuarter: 2, measures: Math.ceil(end/bar),
     pickupSteps: eighths, finalSteps: end % bar, voices, harmonies: []});
   // Estimated chords can be inferred again. Preserve file, manual and generated
   // chord changes at the original sounding instants, including across barlines.

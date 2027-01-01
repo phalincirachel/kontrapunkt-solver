@@ -200,9 +200,19 @@ export async function solveCounterpoint(options, plannedEntries = null) {
     options.onProgress?.({ ...info, percent, elapsedMs: Date.now() - started });
   };
   const looksAgain = options.effort === 'deep' && !dissonance && !options.foundation && !options.donor;
-  // Asked for by the user only (imitation.js): it starts from the finished setting and from those that came near it.
-  const settings = (options.imitation || options.allowInternalRests) && !options.foundation && !options.donor ? [] : null;
-  let result = await solvePass({ ...options, looksAgain, onProgress: info => progress(info, info.percent) }, profile, dissonance, settings);
+  const wishes = (options.imitation || options.allowInternalRests) && !options.foundation && !options.donor;
+  if (wishes && options.imitation) {
+    // All voices are written anew around their answers (imitation.js). Key, register and rhythms come from a quick setting.
+    const quick = await solvePass({ ...options, effort: 'fast', looksAgain: false, onProgress: info => progress(info, info.percent * 0.4) }, profile, dissonance);
+    progress({ phase: 'lns', message: 'Alle Stimmen setzen nacheinander mit der Melodie ein …' }, 41);
+    const answered = await shapeEntries(quick, { ...options, onProgress: share => progress({ phase: 'lns', message: 'Alle Stimmen setzen nacheinander mit der Melodie ein …' }, 41 + Math.round(58 * share)) }, profile);
+    if (!answered.entryReport.missing) {
+      Object.assign(answered, { effort: options.effort ?? 'standard', elapsedMs: Date.now() - started });
+      options.onProgress?.({ phase: 'done', percent: 100, message: 'Fertig', elapsedMs: answered.elapsedMs });
+      return answered;
+    }
+  }
+  let result = await solvePass({ ...options, looksAgain, onProgress: info => progress(info, info.percent) }, profile, dissonance);
   if (!result) return null; // only an `optional` foundation may fail
   // The editor also judges simultaneous attacks. Preserve the normal winner
   // unless a second search removes a visible warning without other losses.
@@ -216,9 +226,9 @@ export async function solveCounterpoint(options, plannedEntries = null) {
     }
   }
   if (!options.foundation) reportByText(result, profile, asShown);
-  if (settings && !result.piece.foundation) {
-    progress({ phase: 'lns', message: 'Eine Gegenstimme greift die Melodie auf …' }, 99);
-    result = await shapeEntries(result, settings, options, profile);
+  if (wishes) {
+    result = await shapeEntries(result, { ...options, imitation: false }, profile);
+    if (options.imitation) result.entryReport.missing = true;
   }
   result.effort = options.effort ?? 'standard';
   result.elapsedMs=Date.now()-started;
@@ -235,7 +245,7 @@ function reportByText(result, profile, dissonance) {
   result.score = profileRank(result.validation, result.musicalityPenalty, result.piece.harmonicRhythm === 'half-bars');
 }
 
-async function solvePass(options, profile, dissonance, settings = null) {
+async function solvePass(options, profile, dissonance) {
   const custom=Object.keys(profile).length>0;
   const finalists = [];
   const explore = !options.foundation && !options.donor;
@@ -272,7 +282,6 @@ async function solvePass(options, profile, dissonance, settings = null) {
     const written = await writeAnew(result, { ...options, barred }, custom ? profile : null, dissonance, last);
     barred = written.barred;
     if (written.settings.length) sparing = written.sparing;
-    settings?.unshift(...written.settings);
     return written.settings;
   };
   const patient = options.effort !== 'fast';
@@ -305,7 +314,6 @@ async function solvePass(options, profile, dissonance, settings = null) {
   } else if (explore && (wanted() || (patient && !custom && !waits && !options.inVain))) await rewrite(false);
   if (explore && wanted(false)) result.inVain = !(await rewrite(true)).length; // then a second pass need not try again
   if (explore) {
-    settings?.push(...finalists);
     chooseVariants(result, finalists, {
       profile, effort: options.effort,
       dissonance, sparing,

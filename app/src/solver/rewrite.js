@@ -37,13 +37,13 @@ export function chordTaste(piece, weight = HARMONY) {
   };
 }
 
-const nameOf = ({ code, ruleId, step }) => `${ruleId ?? code}@${step}`;
+export const nameOf = ({ code, ruleId, step }) => `${ruleId ?? code}@${step}`;
 /**
  * What a finished setting has against the melody of a song alone, no other voice being involved. Usually no
  * accompaniment can heal this: a foreign tone from which the melody leaps, a hymn whose chords change more slowly than
  * its notes. The report shows these findings all the same.
  */
-function faultsOfMelody(piece) {
+export function faultsOfMelody(piece) {
   const id = piece.activeVoiceIds.find(id => given(piece.voices[id]));
   if (!isSongLine(piece.voices[id].notes, barStepsFor(piece.meter, piece.stepsPerQuarter ?? 1))) return [];
   return [...new Set(validatePiece(piece, judged).violations.filter(({ severity, voices, step }) => severity !== 'green' && step != null && voices?.length === 1 && voices[0] === id).map(nameOf))];
@@ -60,7 +60,7 @@ export function wantsRewriting(piece, profile = null, sparing = true) {
  * What the writer is given: the line, the roles, the plan of the harmonies. Whole notes "like the cantus" are species 1
  * for it, on the plain grid of a cantus. `shift` moves the given line by octaves.
  */
-function pageOf(piece, shift) {
+export function pageOf(piece, shift = 0) {
   const quarter = piece.stepsPerQuarter ?? 1, bar = barStepsFor(piece.meter, quarter), ids = piece.activeVoiceIds;
   const lineId = ids.find(id => given(piece.voices[id])), song = isSongLine(piece.voices[lineId].notes, bar);
   const scale = song || ids.some(id => piece.voices[id].role === 'sp5') ? 1 : 1 / quarter;
@@ -75,7 +75,7 @@ function pageOf(piece, shift) {
 }
 
 /** The way back: the new voices and chords in the roles and on the grid of the piece they were written for. */
-function fairCopy(piece, page, { notes, chords }) {
+export function fairCopy(piece, page, { notes, chords }) {
   const scale = (piece.stepsPerQuarter ?? 1) / (page.stepsPerQuarter ?? 1), byId = new Map(piece.keyCtx.chords.map(chord => [chord.id, chord]));
   const voices = Object.fromEntries(piece.activeVoiceIds.map(id => [id, { role: piece.voices[id].role,
     notes: (given(piece.voices[id]) ? page.voices[id].notes : notes[id]).map(({ pitch, spelling, startStep, durationSteps }) => ({ pitch, ...(spelling ? { spelling } : {}), startStep: startStep * scale, durationSteps: durationSteps * scale })) }]));
@@ -98,14 +98,14 @@ function generator(seed) {
  * before its time is up, it sets out once more with other luck, unless it has as good as tried everything (`exhausted`).
  * With a `licence` it uses all its time to do with fewer and fewer warnings. As long as it has nothing at all it goes on
  * for longer: there is no way after this one, and a slow computer should not end up with a worse score. In a `hurry` the
- * first find will do.
+ * first find will do. `answers`, `rest`: how the voices take up the given line (writer.js).
  */
-async function writeOnce(page, { seed = 1, width, seconds, lowest = true, licence = false, sparing = false, extra = 0, map, atMost = Infinity, hurry = false, given = [] }, { shouldCancel, onPreview, onProgress } = {}) {
+export async function writeOnce(page, { seed = 1, width, seconds, lowest = true, licence = false, sparing = false, extra = 0, map, atMost = Infinity, hurry = false, given = [], answers = null, rest = null }, { shouldCancel, onPreview, onProgress } = {}) {
   const started = Date.now();
   let best = [], reached = 0;
   for (let turn = 0, tries = width * TRIES; ; turn++) {
     const deadline = started + seconds * 1000 * (licence && !best.length && atMost === Infinity ? LAST_CHANCE : 1);
-    const writer = createWriter(page, { random: generator(seed + 1000 * turn), chordCost: chordTaste(page), lowest, licence, sparing, given });
+    const writer = createWriter(page, { random: generator(seed + 1000 * turn), chordCost: chordTaste(page), lowest, licence, sparing, given, answers, rest });
     const search = writer.writing({ width, enough: SEVERAL, extra, map, atMost: best.length ? best[0].licences - 1 : atMost, tries, deadline, onProgress, onFollow: onPreview && ((state, event) => onPreview(writer, state, event)) });
     let result = null;
     for (let since = Date.now(); !result;) {
@@ -257,7 +257,8 @@ async function writeInManyWays(piece, { effort = 'standard', last = false, brief
     cancelled();
   }
 }
-const asSetting = ({ voices, harmonies }) => ({
+const asSetting = ({ voices, harmonies, answers }) => ({
+  ...(answers ? { answers } : {}),
   notes: Object.fromEntries(Object.entries(voices).filter(([, voice]) => !given(voice)).map(([id, { notes }]) => [id, notes])),
   chords: harmonies.map(({ chord, startStep, endStep }) => [chord.id, startStep, endStep]),
 });

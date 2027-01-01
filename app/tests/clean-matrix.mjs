@@ -4,8 +4,8 @@
  *
  * node tests/clean-matrix.mjs [group=cantus] [effort=standard] [jobs=6] [filter] [out.jsonl]
  *   cantus, songs         the example melodies in all ensembles of the interface
- *   imitation             like cantus, with the option "Imitation": as clean as without it. That a voice takes up the
- *                         melody is wanted but not promised; what the report claims must be there in the notes
+ *   imitation             like cantus, with the option "Imitation": as clean as without it, and the melody is taken up. What
+ *                         the report claims must be there in the notes. All voices shall do so; how often is counted
  *   variety               the example cantus firmi in many other ensembles: two to five voices, the cantus in any of them,
  *                         one species or several
  *   unseen, unseen-songs  melodies the program was never tuned on (tests/fixtures/unseen.mjs), in ensembles of all kinds
@@ -56,17 +56,31 @@ function casesOf(group) {
   return some.flatMap(cantus => Array.from({ length: wild ? 1 : 3 }, () => ({ ...cantus, ensemble: randomEnsemble(random, { wild }) })));
 }
 
-/** Whether the reported imitations can be heard: the same steps in the same proportions, later and in another voice. */
-function falseEntries(piece, entries) {
-  const phrase = (voice, step, count) => {
-    const { notes } = piece.voices[voice], first = notes.findIndex(({ startStep }) => startStep === step), group = notes.slice(first, first + count);
-    if (first < 0 || group.length < count) return null;
-    return group.map((note, i) => [diatonicPos(note.pitch, piece.keyCtx) - diatonicPos(group[0].pitch, piece.keyCtx), (note.startStep - step) / group[0].durationSteps,
-      note.durationSteps / group[0].durationSteps, i > 0 && group[i - 1].endStep !== note.startStep]).join(';');
+/**
+ * Whether the reported imitations can be heard: the steps of the given line, later and in another voice, as they stand, in
+ * contrary motion, or with a fifth and a fourth exchanged near the beginning. The line itself must still be the one that
+ * was asked for; where it sings on, it does so in whole bars.
+ */
+function falseEntries(piece, { entries, added = 0 }, pitches) {
+  const wrong = [], line = piece.activeVoiceIds.map(id => piece.voices[id]).find(({ role }) => role === 'cantus' || role === 'melody').notes, bar = piece.totalSteps / piece.measures;
+  const tones = (notes, step, count) => { // repeated tones count once
+    const out = [];
+    for (const note of notes.filter(({ startStep }) => startStep >= step)) if (out.at(-1)?.pitch !== note.pitch) out.push(note);
+    return out.length >= count && out[0].startStep === step ? out.slice(0, count).map(({ pitch }) => diatonicPos(pitch, piece.keyCtx)) : null;
   };
-  return entries.filter(({ sourceVoice, sourceStep, voice, startStep, count }) => voice === sourceVoice || startStep <= sourceStep || count < 3
-    || !phrase(voice, startStep, count) || phrase(voice, startStep, count) !== phrase(sourceVoice, sourceStep, count))
-    .map(({ voice, startStep }) => `Stimme ${voice} Schritt ${startStep}: gemeldete Imitation ist keine`);
+  for (const { voice, startStep, sourceStep, sourceVoice, count, inverted, tonal } of entries) {
+    const answer = tones(piece.voices[voice].notes, startStep, count), source = tones(line, sourceStep, count);
+    const moves = list => list.slice(1).map((place, i) => place - list[i]), sign = inverted ? -1 : 1, name = `Stimme ${voice} Schritt ${startStep}`;
+    if (!answer || !source || voice === sourceVoice || startStep <= sourceStep || count < 4) { wrong.push(`${name}: gemeldete Imitation ist keine`); continue; }
+    const theirs = moves(source), others = moves(answer).flatMap((move, i) => move === sign * theirs[i] ? [] : [i]);
+    const isTonal = others.length === 1 && others[0] < 2 && moves(answer)[others[0]] * theirs[others[0]] === 12;
+    if (others.length && !(tonal && isTonal)) wrong.push(`${name}: gemeldete Imitation folgt der Melodie nicht`);
+  }
+  if (pitches) {
+    const by = line[0].pitch - pitches[0], same = pitches.every((pitch, i) => line[i]?.pitch === pitch + by);
+    if (!same || line.length !== pitches.length + added || piece.measures !== line.length || line.some((note, i) => note.startStep !== i * bar || note.durationSteps !== bar)) wrong.push('Die Melodie ist nicht mehr die vorgegebene');
+  }
+  return wrong;
 }
 
 async function judge({ id, text, pitches, meter, mode, tonic, halfBars = false, ensemble, imitation }, effort) {
@@ -74,8 +88,8 @@ async function judge({ id, text, pitches, meter, mode, tonic, halfBars = false, 
   const draft = detectAutoPickup(text ? parseMelodyDraft(text) : draftFromPitches(pitches, meter)), vocalRanges = adaptedVocalRanges(draft.notes, given);
   const { piece, entryReport } = await solveCounterpoint({ ...makeMelodyInput(draft, halfBars), voiceRoles, ...(vocalRanges ? { vocalRanges } : {}), mode, tonic, effort, ...(imitation ? { imitation } : {}) });
   const { redCount: red, yellowCount: yellow, greenCount: green, violations } = validatePiece(piece, { dissonance: true }), { wrong, divided } = noteValues(piece), entries = entryReport?.entries ?? [];
-  wrong.push(...falseEntries(piece, entries));
-  return { id, ensemble, red, yellow, green, divided, wrong, ...(imitation ? { entries: entries.map(({ count }) => count) } : {}), seconds: Math.round((performance.now() - started) / 100) / 10,
+  if (imitation) wrong.push(...falseEntries(piece, entryReport, pitches), ...(entries.length ? [] : ['keine Imitation']));
+  return { id, ensemble, red, yellow, green, divided, wrong, ...(imitation ? { entries: entries.map(({ count }) => count), others: piece.activeVoiceIds.length - 1, added: entryReport.added } : {}), seconds: Math.round((performance.now() - started) / 100) / 10,
     findings: violations.filter(({ severity }) => severity !== 'green').map(({ code, location }) => `${code} (${location})`) };
 }
 
@@ -96,14 +110,14 @@ if (!isMainThread) {
       rows.push(row);
       if (row.error || row.red > red || row.wrong.length || row.yellow > yellow) bad.push(name);
       else if (row.red < red || row.yellow < yellow) better.push(name);
-      console.log(`${String(rows.length).padStart(3)}/${total} ${name.padEnd(42)}`, row.error ?? `rot ${row.red} gelb ${row.yellow} grün ${row.green} geteilt ${row.divided}${row.entries ? ` imitiert ${row.entries.join('+') || 0}` : ''} ${row.seconds}s ${[...row.wrong, ...row.findings].join(' | ')}`);
+      console.log(`${String(rows.length).padStart(3)}/${total} ${name.padEnd(42)}`, row.error ?? `rot ${row.red} gelb ${row.yellow} grün ${row.green} geteilt ${row.divided}${row.entries ? ` imitiert ${row.entries.join('+') || 0}${row.entries.length < row.others ? ` (${row.entries.length} von ${row.others} Stimmen)` : ''}${row.added ? ` in ${row.added} Zusatztakten` : ''}` : ''} ${row.seconds}s ${[...row.wrong, ...row.findings].join(' | ')}`);
       next();
     });
     next();
   })));
   if (out) writeFileSync(out, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
   console.log(`${group}: ${rows.filter(row => !row.error && !row.red && !row.yellow && !row.wrong.length).length}/${total} ohne Rot und Gelb in den gewählten Notenwerten`);
-  if (group === 'imitation') console.log(`Imitation in ${rows.filter(row => row.entries?.length).length}/${total}, davon mit mindestens vier Tönen ${rows.filter(row => row.entries?.some(count => count > 3)).length}`);
+  if (group === 'imitation') console.log(`Imitation in ${rows.filter(row => row.entries?.length).length}/${total}, davon in allen Stimmen ${rows.filter(row => row.entries?.length === row.others).length}`);
   if (better.length) console.log('Besser als in open-cases.json vermerkt (bitte dort eintragen):', better.join(', '));
   if (bad.length) { console.error('FEHLER:', bad.join(', ')); process.exit(1); }
 }

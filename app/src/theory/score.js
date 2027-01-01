@@ -169,7 +169,7 @@ export function replaceVoicesInPiece(piece, updatedNotesByVoice, harmonies = nul
  * @param {Array}  params.harmonies - Array of HarmonySpan { startStep, endStep, chord } on the same grid as notes
  * @param {number} params.stepsPerQuarter - 1 for the quarter grid, 2 for the eighth grid
  */
-export function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm, foundation = false, meter = '4/4', vocalRanges = null, plannedRest = null }) {
+export function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm, foundation = false, meter = '4/4', vocalRanges = null, plannedRest = null, plannedEntries = null }) {
   const meterId = resolveMeter(meter).id;
   const totalSteps = measures * quartersPerMeasure(meterId) * stepsPerQuarter;
   const voiceTracks = {};
@@ -207,6 +207,8 @@ export function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, 
     ...(foundation ? { foundation } : {}),
     // The one rest inside a voice that the user has allowed (imitation.js), so that §18 can tell it from a gap.
     ...(plannedRest ? { plannedRest } : {}),
+    // Where imitation was asked for: the passages { voice, startStep, endStep } that take up the given line (§18).
+    ...(plannedEntries?.length ? { plannedEntries } : {}),
     ...(vocalRanges && vocalRanges !== VOCAL_RANGES ? { vocalRanges } : {}),
     keyCtx,
     voices: voiceTracks,
@@ -215,6 +217,12 @@ export function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, 
     harmonies: sortedHarmonies,
     harmonyAtStep,
   };
+}
+
+/** What was planned about the entries of the voices (§18), with its steps counted anew by `move`. */
+export function plannedAt({ plannedRest, plannedEntries }, move) {
+  const moved = ({ voice, startStep, endStep }) => ({ voice, startStep: move(startStep), endStep: move(endStep) });
+  return { plannedRest: plannedRest && moved(plannedRest), plannedEntries: plannedEntries?.map(moved) };
 }
 
 /**

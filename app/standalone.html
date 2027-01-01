@@ -1094,11 +1094,11 @@
         </label>
         <label class="check-row">
           <input type="checkbox" id="imitationCheck">
-          <span id="imitationLabel">Imitation: another voice takes up the melody</span>
+          <span id="imitationLabel">Imitation: the other voices enter one after the other with the melody (may add bars)</span>
         </label>
         <label class="check-row">
           <input type="checkbox" id="internalRestsCheck">
-          <span id="internalRestsLabel">Allow one rest within a voice (counts as a yellow finding, §18)</span>
+          <span id="internalRestsLabel">One rest within a voice (counts as a yellow finding, §18)</span>
         </label>
         <div class="run-options">
           <div>
@@ -2716,7 +2716,7 @@ function replaceVoicesInPiece(piece, updatedNotesByVoice, harmonies = null) {
  * @param {Array}  params.harmonies - Array of HarmonySpan { startStep, endStep, chord } on the same grid as notes
  * @param {number} params.stepsPerQuarter - 1 for the quarter grid, 2 for the eighth grid
  */
-function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm, foundation = false, meter = '4/4', vocalRanges = null, plannedRest = null }) {
+function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, harmonies = [], stepsPerQuarter = 1, harmonicRhythm, foundation = false, meter = '4/4', vocalRanges = null, plannedRest = null, plannedEntries = null }) {
   const meterId = resolveMeter(meter).id;
   const totalSteps = measures * quartersPerMeasure(meterId) * stepsPerQuarter;
   const voiceTracks = {};
@@ -2754,6 +2754,8 @@ function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, harmoni
     ...(foundation ? { foundation } : {}),
     // The one rest inside a voice that the user has allowed (imitation.js), so that §18 can tell it from a gap.
     ...(plannedRest ? { plannedRest } : {}),
+    // Where imitation was asked for: the passages { voice, startStep, endStep } that take up the given line (§18).
+    ...(plannedEntries?.length ? { plannedEntries } : {}),
     ...(vocalRanges && vocalRanges !== VOCAL_RANGES ? { vocalRanges } : {}),
     keyCtx,
     voices: voiceTracks,
@@ -2762,6 +2764,12 @@ function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, harmoni
     harmonies: sortedHarmonies,
     harmonyAtStep,
   };
+}
+
+/** What was planned about the entries of the voices (§18), with its steps counted anew by `move`. */
+function plannedAt({ plannedRest, plannedEntries }, move) {
+  const moved = ({ voice, startStep, endStep }) => ({ voice, startStep: move(startStep), endStep: move(endStep) });
+  return { plannedRest: plannedRest && moved(plannedRest), plannedEntries: plannedEntries?.map(moved) };
 }
 
 /**
@@ -2900,6 +2908,7 @@ __exports.buildVoiceTrack = buildVoiceTrack;
 __exports.replaceVoiceInPiece = replaceVoiceInPiece;
 __exports.replaceVoicesInPiece = replaceVoicesInPiece;
 __exports.buildPiece = buildPiece;
+__exports.plannedAt = plannedAt;
 __exports.fitCantusToVoiceRange = fitCantusToVoiceRange;
 __exports.normalizeFixedMelody = normalizeFixedMelody;
 __exports.fitMelodyToVoiceRange = fitMelodyToVoiceRange;
@@ -3122,7 +3131,7 @@ __exports.toggleLock = toggleLock;
 __exports.assertLocks = assertLocks;
 },
 "src/theory/checkedScore.js": function(__exports, __require) {
-const { buildPiece } = __require("src/theory/score.js");
+const { buildPiece, plannedAt } = __require("src/theory/score.js");
 const { timeBounds } = __require("src/theory/meter.js");
 const { intersects, lockWindow, spliceLocks, spliceSpan } = __require("src/theory/locks.js");
 const { validatePiece } = __require("src/validator/validator.js");
@@ -3145,7 +3154,9 @@ function checkedResult(piece, metadata = {}, bpm = 96, reference = validatePiece
   };
 }
 function reviseScore(result, changes, bpm = 96, refreshEstimates = false) {
+  const grid = score => score.stepsPerQuarter ?? 1;
   const next = { ...result.piece, ...changes };
+  if (grid(next) !== grid(result.piece)) Object.assign(next, plannedAt(result.piece, step => step * grid(next) / grid(result.piece)));
   const {start,end} = timeBounds(next);
   for (const id of next.activeVoiceIds) {
     let cursor = start;
@@ -3208,7 +3219,8 @@ function spliceBars(result, at, removed, inserted, bpm = 96) {
   }
   const after = {...piece,measures,pickupSteps,finalSteps};
   const locks = spliceLocks(piece,after,result.locks ?? [],at,removed,inserted);
-  return reviseScore({...result,locks,piece},{voices,harmonies,measures,pickupSteps,finalSteps},bpm);
+  const plans = plannedAt(piece, step => step < at*bar ? step : Math.max(at*bar, step - removed*bar) + inserted*bar);
+  return reviseScore({...result,locks,piece},{voices,harmonies,measures,pickupSteps,finalSteps,...plans},bpm);
 }
 
 // Estimate from the actual sounding pitches. Never trade a manual chord for fewer warnings.
@@ -3264,7 +3276,7 @@ function rebarScore(piece, eighths) {
       ...n, startStep: shift(n.startStep), durationSteps: n.durationSteps * scale,
     })) }];
   }));
-  const base = buildPiece({...piece, stepsPerQuarter: 2, measures: Math.ceil(end/bar),
+  const base = buildPiece({...piece, ...plannedAt(piece,shift), stepsPerQuarter: 2, measures: Math.ceil(end/bar),
     pickupSteps: eighths, finalSteps: end % bar, voices, harmonies: []});
   // Estimated chords can be inferred again. Preserve file, manual and generated
   // chord changes at the original sounding instants, including across barlines.
@@ -5535,6 +5547,146 @@ function importAbc(text,options={}) {
 __exports.importMidi = importMidi;
 __exports.importAbc = importAbc;
 },
+"src/theory/soggetto.js": function(__exports, __require) {
+/**
+ * The beginning of the given line as a subject (soggetto) that other voices take up, one after the other.
+ *
+ * An answer may begin on any degree. Its steps on the staff stay the same and its semitones follow the mode: Zarlino's
+ * *imitatione*. Where they stay the same as well it is a *fuga*. A leap between the final and the fifth above it may also
+ * be answered the other way round, a fifth with a fourth: what later was called a tonal answer, known from Josquin's time on.
+ */
+const { diatonicPos, mod12 } = __require("src/theory/key.js");
+const LEAST_ANSWER = 4; // with fewer notes nobody recognizes a melody
+
+/** The place of a note on the staff; its written name counts where there is one. */
+function staffPosition({ pitch, spelling }, keyCtx) {
+  if (spelling && Number.isInteger(spelling.octave) && /^[A-G]$/.test(spelling.step)) return 7 * spelling.octave + 'CDEFGAB'.indexOf(spelling.step);
+  return diatonicPos(pitch, keyCtx);
+}
+
+const degreeOf = (position, keyCtx) => ((position - diatonicPos(keyCtx.root, keyCtx)) % 7 + 7) % 7;
+const endOf = note => note.startStep + note.durationSteps;
+
+/**
+ * The notes of the given line that make up its subject: up to the first rest, every tone that is struck several times in a
+ * row counted once (`merged` tells whether there are such tones).
+ */
+function subjectOf(line) {
+  const notes = [];
+  let merged = false;
+  for (const [i, note] of line.entries()) {
+    if (i && endOf(line[i - 1]) !== note.startStep) break;
+    if (i && line[i - 1].pitch === note.pitch) { merged = true; continue; }
+    notes.push(note);
+  }
+  return { notes, merged };
+}
+
+/** Whether these staff steps can be told from a mere scale or a see-saw. */
+const isTelling = steps => {
+  const moves = steps.slice(1).map((step, i) => step - steps[i]);
+  return new Set(steps).size >= 3 && (moves.some(move => Math.abs(move) > 1) || (moves.some(move => move > 0) && moves.some(move => move < 0)));
+};
+
+/**
+ * The shapes an answer may have: staff steps counted from its first note, `from` which note of the subject on, and whether
+ * it may begin at a certain place. The first shape keeps every interval of the beginning. `tonal` answers a fifth with a
+ * fourth or the reverse. With `free` there are also those that help where a species cannot sing the beginning as it is:
+ * `inverted`, in contrary motion (syncopations cannot rise by step, but they love to fall), and telling turns from
+ * further on in the melody.
+ */
+function shapesOf(subject, keyCtx, free = false) {
+  const places = subject.notes.map(note => staffPosition(note, keyCtx)), steps = places.map(place => place - places[0]), anywhere = () => true;
+  const shapes = [{ steps, from: 0, startsAt: anywhere }];
+  for (let i = 1; i < Math.min(3, steps.length); i++) {
+    const leap = steps[i] - steps[i - 1], from = degreeOf(places[i - 1], keyCtx), to = degreeOf(places[i], keyCtx);
+    if (Math.abs(leap) !== 3 && Math.abs(leap) !== 4) continue;
+    if (!(from === 0 && to === 4) && !(from === 4 && to === 0)) break;
+    const change = Math.sign(leap) * (7 - 2 * Math.abs(leap)), before = steps[i - 1];
+    shapes.push({ steps: steps.map((step, j) => j < i ? step : step + change), from: 0, tonal: true, startsAt: place => degreeOf(place + before, keyCtx) === to });
+    break;
+  }
+  if (!free) return shapes;
+  const mirrored = list => list.map(step => 0 - step);
+  shapes.push({ steps: mirrored(steps), from: 0, inverted: true, startsAt: anywhere });
+  for (let from = 1; from + LEAST_ANSWER <= steps.length && shapes.length < 24; from++) {
+    const later = steps.slice(from).map(step => step - steps[from]);
+    if (!isTelling(later.slice(0, LEAST_ANSWER))) continue;
+    shapes.push({ steps: later, from, startsAt: anywhere }, { steps: mirrored(later), from, inverted: true, startsAt: anywhere });
+  }
+  return shapes;
+}
+
+/**
+ * Ways for a cantus to sing on for so many more whole notes when its answers need the room, the best first: the beginning
+ * of the melody once more where it joins on and closes well, else a leap that steps fill again, a step above or below the
+ * final before the end.
+ */
+function continuationsOf(line, bars, keyCtx, range) {
+  const places = new Map(), pitches = line.map(note => note.pitch), low = Math.max(range.min, Math.min(...pitches) - 2), high = Math.min(range.max, Math.max(...pitches) + 2);
+  for (let p = low; p <= high; p++) if (keyCtx.baseScalePcs.includes(mod12(p))) places.set(diatonicPos(p, keyCtx), p);
+  const shape = line.map(note => staffPosition(note, keyCtx)), last = shape.at(-1), final = diatonicPos(keyCtx.root, keyCtx), found = [];
+  const isFinal = place => (place - final) % 7 === 0;
+  const again = [[shape[0], 1], [shape[0], 0]].map(([first, skip]) => shape.slice(skip, skip + bars).map(place => place + (skip ? last - first : 0))); // joined to the last note, or after it
+  const extend = (way, cost) => {
+    const now = way.length ? way.at(-1) : last, before = way.length > 1 ? way.at(-2) : way.length ? last : shape.at(-2), rest = bars - way.length;
+    if (!rest) {
+      const isAgain = again.some(other => other.length === bars && other.every((place, i) => place === way[i]));
+      found.push({ cost: cost - (isAgain && bars > 2 ? 12 : 0), way });
+      return;
+    }
+    for (const place of places.keys()) {
+      const move = place - now, size = Math.abs(move), turned = Math.sign(now - before) !== Math.sign(move), leapt = Math.abs(now - before);
+      if (!move || size > 4 || Math.abs(places.get(place) - (places.get(now) ?? pitches.at(-1))) === 6) continue;
+      if (rest === 1 && (!isFinal(place) || (move !== -1 && !(move === 1 && keyCtx.hasLeadingTone && mod12(places.get(now)) === keyCtx.leadingTonePc)))) continue;
+      if (leapt > 2 && (size > 2 || !turned)) continue; // a leap is filled again
+      if (size > 1 && leapt > 1 && !turned) continue;
+      const earlier = way.length > 2 ? way.at(-3) : way.length === 2 ? last : shape.at(-4 + way.length);
+      if (place === before && now === earlier) continue; // no see-saw
+      extend([...way, place], cost + [0, 0, 3, 5, 6][size] + (place === before ? 6 : 0) + (rest > 1 && isFinal(place) ? 7 : 0) + (rest === 1 && move === 1 ? 3 : 0) + (turned || size === 1 ? 0 : 3));
+    }
+  };
+  if (bars <= 8) extend([], 0);
+  return found.sort((a, b) => a.cost - b.cost).map(({ way }) => way.map(place => places.get(place)));
+}
+
+/** How many notes from the first one on go along with one of the shapes; `shape` is the one that does so the longest. */
+function followsSubject(notes, shapes, keyCtx) {
+  const places = subjectOf(notes).notes.map(note => staffPosition(note, keyCtx));
+  let best = { count: 0, shape: shapes[0] };
+  for (const shape of shapes) {
+    if (!places.length || !shape.startsAt(places[0])) continue;
+    let count = 0;
+    while (count < places.length && count < shape.steps.length && places[count] - places[0] === shape.steps[count]) count++;
+    if (count > best.count) best = { count, shape };
+  }
+  return best;
+}
+
+const knownShapes = new WeakMap(); // by the notes of the given line
+
+/**
+ * §18: whether this voice, in whole notes, rests at first because it enters with the subject (`plannedEntries`, set where
+ * imitation was asked for). In an unfinished score the notes written so far have to go along with it.
+ */
+function entersWithSubject(piece, voiceId, complete = true) {
+  const entry = piece.plannedEntries?.find(({ voice }) => voice === voiceId), { notes } = piece.voices[voiceId];
+  if (!entry || entry.startStep !== notes[0]?.startStep) return false;
+  const line = piece.activeVoiceIds.map(id => piece.voices[id]).find(({ role }) => role === 'cantus' || role === 'melody');
+  if (!line || line.voiceId === voiceId || entry.startStep <= line.notes[0]?.startStep) return false;
+  if (!knownShapes.has(line.notes)) knownShapes.set(line.notes, shapesOf(subjectOf(line.notes), piece.keyCtx));
+  const { count } = followsSubject(notes.slice(0, LEAST_ANSWER), knownShapes.get(line.notes), piece.keyCtx);
+  return count >= (complete ? LEAST_ANSWER : Math.min(LEAST_ANSWER, notes.length));
+}
+
+__exports.LEAST_ANSWER = LEAST_ANSWER;
+__exports.staffPosition = staffPosition;
+__exports.subjectOf = subjectOf;
+__exports.shapesOf = shapesOf;
+__exports.continuationsOf = continuationsOf;
+__exports.followsSubject = followsSubject;
+__exports.entersWithSubject = entersWithSubject;
+},
 "src/validator/nct.js": function(__exports, __require) {
 /**
  * Non-Chord Tone (NCT) & Harmony Inference Helper for the Artinfuser Validator (§5, §6, §8, §57, §61-71)
@@ -6209,6 +6361,7 @@ const { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expec
 const { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole, knownVoice } = __require("src/validator/nct.js");
 const { heldPastBar, isChoraleSong, isSongLine, notesHeldOverBars, phraseEndNotes } = __require("src/theory/phrase.js");
 const { createDissonanceJudge, movesAsOne } = __require("src/theory/dissonance.js");
+const { entersWithSubject } = __require("src/theory/soggetto.js");
 // Rules that already report a vertical clash; Y61 stays silent on the same step.
 const VERTICAL_CLASH_RULES = new Set(['R06_NCT', 'R47_SIM_2ND', 'R54_FOURTH', 'R55_TRITONE', 'R67_VERT_DISS',
   'Y46_DISS_MOTION', 'Y66_SP5_DOWNBEAT', 'Y67_NCT_CLASH', 'Y70_PDD']);
@@ -6619,7 +6772,9 @@ function checkRhythm(ctx) {
     const hasPickup = Boolean(piece.pickupSteps);
     const isPickupSpan = sp => hasPickup && sp.startStep === actualStart && sp.endStep === barSteps;
     if (role === 'cantus' || role === 'sp1') {
-      if (hasCantus && first.startStep !== actualStart && !(hasPickup && first.startStep === barSteps)) {
+      // Where imitation was asked for, a voice in whole notes may rest until it enters with the subject (§18, exception).
+      const answers = role === 'sp1' && first.startStep % barSteps === 0 && entersWithSubject(piece, vId, complete);
+      if (hasCantus && first.startStep !== actualStart && !(hasPickup && first.startStep === barSteps) && !answers) {
         addV('R17_RHYTHM', actualStart, `${vName} (${role}): muss ohne Pause auf Takt 1 Schlag 1 beginnen (§18).`, [vId]);
       }
       for (const sp of notes) {
@@ -19714,10 +19869,11 @@ const holds = (a, first) => a.red < first.red
 const improves = (a, b, first) => compare(a, b) < 0 && holds(a, first);
 
 /**
- * One walk from one setting. `held`: passages { voice, startStep, endStep } that stay as they are (imitation.js).
+ * One walk from one setting. `held`: passages { voice, startStep, endStep } that stay as they are, by default the answers
+ * to the given line (imitation.js).
  * @returns {Promise<{ piece, changed, evaluated }>} the best score found within `budgetMs`
  */
-async function refineScore(piece, { budgetMs = 1500, patience = null, seed = 1, limits = null, sparing = true, songs = false, held = [], shouldCancel, onPreview } = {}) {
+async function refineScore(piece, { budgetMs = 1500, patience = null, seed = 1, limits = null, sparing = true, songs = false, held = piece.plannedEntries ?? [], shouldCancel, onPreview } = {}) {
   if (!songs && !canRefine(piece)) return { piece, changed: false, evaluated: 0 };
   const isHeld = (id, from, to) => held.some(({ voice, startStep, endStep }) => voice === id && startStep < to && from < endStep);
   const preview = scorePreview(onPreview, 'repair');
@@ -20370,6 +20526,7 @@ const { isLegalMelodicStepOrLeap } = __require("src/solver/entryPlan.js");
 const { validatePiece } = __require("src/validator/validator.js");
 const { classifyAllVoiceNotes } = __require("src/validator/nct.js");
 const { undecidedAt } = __require("src/solver/undecided.js");
+const { shapesOf, subjectOf } = __require("src/theory/soggetto.js");
 /**
  * With a `licence` these warnings are accepted, as few as possible: a second pause in a chain of syncopations, a divided
  * whole note under a song (§17), and from three voices on a tone struck twice in a row (§31).
@@ -20429,6 +20586,22 @@ function rhythmOf({ role, notes }, { free, quarter: q, half, bar, qPerBar, measu
   return { times, enters, waits, lengths: t => t === lastBar ? whole : t === penult - unit ? closing : plain, left: t => units(t) - (closing.length > 1 && t < penult ? 1 : 0), most: units };
 }
 
+/** How long the notes of a species are, or null where nothing but the rhythm handed in tells. */
+const valueOf = (role, { quarter: q, half, bar, qPerBar }) => role === 'iso' || role === 'sp5' ? null : role === 'sp1' || role === 'sp4' ? bar : role === 'sp3' || qPerBar === 3 ? q : half;
+
+/**
+ * A voice that answers the given line enters with it, in the values of its species: never together with that line, and
+ * early enough for the shortest answer that counts to end before the cadence begins. Species 5 and voices that are struck
+ * with the melody have no value of their own (`value` null); the former enters where the rhythm handed in begins.
+ */
+function answeringRhythm(rhythm, role, frame, { least }) {
+  if (role === 'sp5') return { rhythm, value: null, latest: Infinity };
+  const { quarter: q, half, bar, qPerBar, lastBar } = frame, three = qPerBar === 3, value = valueOf(role, frame), latest = lastBar - bar - least * (value ?? q);
+  const beats = role === 'iso' ? null : role === 'sp1' ? [0] : role === 'sp4' ? [bar - (three ? q : half)] : role === 'sp2' && !three ? [half] : three ? [q, 2 * q] : [q, 3 * q];
+  const entries = rhythm.times.filter(t => t >= bar && t <= latest && (!beats || beats.includes(t % bar)));
+  return { rhythm: { ...rhythm, enters: t => entries.includes(t), waits: t => t < (entries.at(-1) ?? -1) }, value, latest };
+}
+
 /**
  * The same under a song. Every voice keeps the values it was given: whole notes fill the bar, halves are halves,
  * "as the melody" is struck with every note of the melody. Only an upbeat and the last bar have their own length.
@@ -20469,7 +20642,7 @@ function songRhythmOf({ role }, { quarter: q, half, bar, qPerBar, lastBar, finis
 }
 
 /** Everything about the score that stays the same: voices, times at which something may happen, where chords may change. */
-function planOf(score, { slots = true, licence = false }) {
+function planOf(score, { slots = true, licence = false, answers = null, rest = null }) {
   const quarter = score.stepsPerQuarter ?? 1, half = 2 * quarter, bar = barStepsFor(score.meter, quarter), { keyCtx, measures } = score;
   const ids = score.activeVoiceIds, n = ids.length, total = score.totalSteps, ranges = score.vocalRanges || VOCAL_RANGES, qPerBar = quartersPerMeasure(score.meter);
   const melodyId = ids.find(id => score.voices[id].role === 'melody'), pickup = score.pickupSteps || 0, lastBar = (measures - 1) * bar;
@@ -20484,8 +20657,14 @@ function planOf(score, { slots = true, licence = false }) {
     onsets: sung.map(note => note.startStep), closes: closing == null ? [lastBar] : [lastBar, closing] };
   const voices = ids.map((id, v) => {
     const { role, notes } = score.voices[id], given = isGiven(role);
-    return { id, v, role, given, florid: role === 'sp5' || role === 'melody', melody: role === 'melody', range: ranges[id], isBass: v === n - 1, isTop: v === 0,
-      homophonic: chorale && role !== 'melody', roots: new Map(), rhythm: given ? null : strict && role !== 'sp5' ? songRhythmOf(score.voices[id], frame) : rhythmOf(score.voices[id], frame), notes, moves: !given && role !== 'sp1' };
+    const usual = given ? null : strict && role !== 'sp5' ? songRhythmOf(score.voices[id], frame) : rhythmOf(score.voices[id], frame);
+    const silence = rest?.voice === id ? rest : null;
+    let { rhythm, ...answer } = answers && !given && answers.by?.[id] !== null ? answeringRhythm(usual, role, frame, answers) : { rhythm: usual, latest: null };
+    // A voice with a rest begins in the first bar; while it is silent it sings no notes.
+    const skips = t => t <= silence.startStep ? Math.round((silence.endStep - silence.startStep) / valueOf(role, frame)) : 0;
+    if (silence) rhythm = { ...usual, enters: t => t < bar && usual.enters(t), waits: t => t < bar && usual.waits(t) && usual.times.some(x => x > t && x < bar && usual.enters(x)), left: t => usual.left(t) - skips(t), most: t => usual.most(t) - skips(t) };
+    return { id, v, role, given, silence, answer: answer.latest === null ? null : answer, florid: role === 'sp5' || role === 'melody', melody: role === 'melody', range: ranges[id], isBass: v === n - 1, isTop: v === 0,
+      homophonic: chorale && role !== 'melody', roots: new Map(), rhythm, notes, moves: !given && role !== 'sp1' };
   });
 
   // Where a chord may begin and how long it may last. In songs the template decides, else §57: one chord to the bar, two before the last.
@@ -20572,6 +20751,8 @@ class Note {
     this.octaves = 0; this.near = 0; this.owed = 0; this.licences = 0; // §25: octave leaps so far, leaps close by, leaps not balanced yet
     this.echo = !up ? 8 : up.pitch !== pitch ? Math.min(8, up.echo + 1) : 0; // §31: notes since the last repeated one
     this.pause = -99; this.earlier = -99; // §17: the bars at which the chain of syncopations was broken last and before that
+    // An answer: when it began, the place of its first note, the shapes it still follows (as bits), its length so far.
+    this.begun = up ? up.begun : -1; this.base = 0; this.along = 0; this.sung = 0;
   }
 }
 
@@ -20583,9 +20764,14 @@ class Note {
  * sparing: without the freedoms that the rules grant only as seldom as possible (SPARED in validator.js).
  * slots: under a song too the values come from the species, not from the notes handed in. why: an object that
  * collects how often each rule refused something.
+ * answers: { least, by } where every voice shall take up the given line with at least so many notes: when it enters, or after
+ * an `upbeat` of at most so many quarters, in one of the shapes (bits of `mask`) of shapesOf (soggetto.js). `by` tells this
+ * for each voice (null: this one does not answer); otherwise it is the beginning of the line, without an upbeat. See `singable`.
+ * rest: { voice, startStep, endStep } where a voice in whole notes, halves or quarters is silent for a while (§18). When it
+ * answers as well, it sings freely before that and comes back with its answer.
  */
-function createWriter(score, { random = generator(1), noise = 2, slots = true, chordCost = null, why = null, lowest = true, licence = false, sparing = false, given = [] } = {}) {
-  const plan = planOf(score, { slots, licence });
+function createWriter(score, { random = generator(1), noise = 2, slots = true, chordCost = null, why = null, lowest = true, licence = false, sparing = false, given = [], answers = null, rest = null } = {}) {
+  const plan = planOf(score, { slots, licence, answers, rest });
   const { quarter, half, bar, qPerBar, measures, total, finish, keyCtx, ids, n, voices, spans, events, song, chorale, hasFlorid, last, lastBar } = plan, ranges = score.vocalRanges || VOCAL_RANGES;
   const three = qPerBar === 3, iv = getIntervalLookup(keyCtx), pos = p => diatonicPos(p, keyCtx);
   const isStep = (a, b) => { const d = abs(a - b); return (d === 1 || d === 2) && iv(a, b).genericInterval === 2; };
@@ -20607,6 +20793,55 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
   let made = 0; // how many notes were made so far, for the sake of the memory
 
   const mayRepeat = plan.licence && n >= 3;
+
+  // --- answers to the given line ------------------------------------------------------------------------
+
+  const subject = answers ? subjectOf(Object.values(score.voices).find(({ role }) => isGiven(role)).notes) : null, shapes = subject ? shapesOf(subject, keyCtx, true) : [];
+  const places = subject?.notes.map(note => pos(note.pitch)) ?? [], PENDING = 1, BEGINS = 2; // what a note is for a voice that has not taken up the line yet
+  const plainShapes = shapes.reduce((bits, { from, inverted }, i) => bits | (from || inverted ? 0 : 1 << i), 0);
+  for (const voice of voices) if (voice.answer) Object.assign(voice.answer, { mask: plainShapes, upbeat: 0 }, answers.by?.[voice.id]);
+  const shapeCosts = shapes.map(({ from, tonal, inverted }) => (tonal ? TONAL_COST : 0) + (inverted ? INVERTED_COST : 0) + (from ? LATER_COST + from : 0));
+  /** The shapes (as bits) that an answer still follows when it goes on from this note to p, or those of `mask` that may begin with p at step t. */
+  function followedBy(note, p, t, mask) {
+    let bits = 0;
+    const place = pos(p);
+    for (const [i, { steps, from, startsAt }] of shapes.entries()) {
+      if (note ? (note.along >> i) & 1 && place - note.base === steps[note.sung] : (mask >> i) & 1 && startsAt(place) && t > subject.notes[from].startStep) bits |= 1 << i;
+    }
+    return bits;
+  }
+  const cheapest = bits => { let least = Infinity; for (const [i, cost] of shapeCosts.entries()) if ((bits >> i) & 1 && cost < least) least = cost; return least; };
+  const entryCost = (bits, place) => { let least = Infinity; for (const [i, cost] of shapeCosts.entries()) if ((bits >> i) & 1) least = Math.min(least, cost + ENTRY_COST[((place - places[shapes[i].from]) % 7 + 7) % 7]); return least; };
+  /** Notes how far this one answers the given line, and what that is worth. False when the answer would break off too early. */
+  function joinAnswer(voice, note, stage) {
+    const { up, pitch, start, dur } = note, { value, latest, mask } = voice.answer, fits = value === null || dur === value;
+    if (stage === PENDING) { note.cost += voice.silence ? 0 : BEFORE_ANSWER; return note.end <= (voice.silence?.startStep ?? latest); }
+    if (stage === BEGINS) {
+      note.along = fits && start <= latest ? followedBy(null, pitch, start, mask) : 0;
+      if (!note.along) return false;
+      note.begun = start; note.base = pos(pitch); note.sung = 1;
+      note.cost += entryCost(note.along, note.base);
+      return true;
+    }
+    note.base = up.base;
+    if (song && up.along && pitch === up.pitch) { note.along = up.along; note.sung = up.sung; note.cost += HELD_UP; return true; } // the melody of a song repeats tones as well
+    note.along = fits && up.along ? followedBy(up, pitch) : 0;
+    note.sung = up.sung + (note.along ? 1 : 0);
+    if (!note.along) return note.sung >= answers.least;
+    note.cost += cheapest(note.along) - cheapest(up.along);
+    if (start < subject.notes[shapes[31 - Math.clz32(note.along & -note.along)].from + note.sung - 1].startStep) note.cost += TOO_SOON; // the given line has not been there yet
+    if (note.sung > answers.least) note.cost -= GOES_ALONG;
+    return true;
+  }
+  /** What it costs to answer now: not on the heels of the voice before, nor long after it. */
+  function entryGapCost(v) {
+    let last = 0;
+    for (let w = 0; w < n; w++) { const note = w !== v && voices[w].answer ? state?.notes[w] : null; if (note && note.begun > last) last = note.begun; }
+    const gap = (ev.t - last) / bar;
+    return gap < 1 ? 6 : Math.max(0, gap - 2) * 4;
+  }
+  const tooClose = (v, t) => Boolean(state) && state.notes.some((note, w) => w !== v && note && voices[w].answer && note.begun >= 0 && t - note.begun < half);
+
   /** The first rule that this line breaks for good with its newest note, or null. */
   function lineFault(voice, note) {
     const { role, isBass, homophonic } = voice;
@@ -20840,9 +21075,9 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
     return cost;
   }
 
-  function extend(voice, up, start, dur, pitch, ct, onRoot, sameRoot, dh) {
+  function extend(voice, up, start, dur, pitch, ct, onRoot, sameRoot, dh, stage = 0) {
     const kids = up ? up.kids ??= new Map() : voice.roots;
-    const key = pitch + 128 * ((ct ? 1 : 0) + (onRoot ? 2 : 0) + (sameRoot ? 4 : 0) + 8 * dh) + 4096 * dur + (up ? 0 : 1048576 * start);
+    const key = pitch + 128 * ((ct ? 1 : 0) + (onRoot ? 2 : 0) + (sameRoot ? 4 : 0) + 8 * dh) + 4096 * dur + (up ? 0 : 1048576 * start) + 2 ** 40 * stage;
     let note = kids.get(key);
     if (note !== undefined) return note;
     note = new Note(up, start, dur, pitch, ct, onRoot, sameRoot, dh);
@@ -20858,6 +21093,7 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
       return null;
     }
     note.cost = lineCost(voice, note);
+    if (voice.answer && !joinAnswer(voice, note, stage)) { kids.set(key, null); return null; }
     note.licences = up?.licences ?? 0;
     if (plan.licence) {
       const again = up && up.pitch === pitch && !chorale && (voice.role !== 'sp1' || up.echo < 8);
@@ -20872,8 +21108,11 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
     if (voice.role === 'sp4') { const now = Math.floor(note.end / bar); sig = (sig * 131 + Math.min(10, now - note.pause) + (plan.licence ? 11 * Math.min(10, now - note.earlier) : 0)) | 0; }
     if (voice.role === 'sp1') sig = (sig * 131 + note.echo) | 0;
     if (note.owed) for (let j = 0; j < Math.min(m - 1, HISTORY - 1); j++) if (gen[j] >= 6 && balance(voice, note, j, j + 1, gen[j]) === 0) sig = (sig * 131 + j * 32 + q[j]) | 0;
+    const answering = note.along ? Math.imul(note.along + 1, 31) + note.sung : note.sung ? 0 : note.i + 1;
+    if (voice.answer && answering) sig = (sig * 131 + answering) | 0;
     note.sig = sig; note.line = Math.imul((up?.line ?? 7) ^ sig, 0x01000193) + start | 0;
     note.outline = ((pitch * 32 + (dur / quarter)) * 131 + (up ? up.pitch : 0)) * 32 + (ct ? 1 : 0) + (up?.ct ? 2 : 0) + (voice.role === 'sp4' ? 4 * Math.min(7, Math.max(0, Math.floor(note.end / bar) - note.pause - 3)) : 0);
+    if (voice.answer && answering) note.outline = (note.outline * 131 + answering) | 0;
     kids.set(key, note);
     return note;
   }
@@ -21583,11 +21822,12 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
   function scoreOf(s) {
     s.tracks ??= Object.fromEntries(voices.map(v => [v.id, v.given ? score.voices[v.id] : trackOf(v, s.notes[v.v])]));
     const { list, atStep } = writtenOut(s.harmony);
-    return { ...score, voices: s.tracks, harmonies: list, harmonyAtStep: atStep };
+    const plannedEntries = answers && voices.filter(v => v.answer && !v.silence && v.role === 'sp1' && s.notes[v.v]).map(v => ({ voice: v.id, startStep: s.notes[v.v].begun }));
+    return { ...score, voices: s.tracks, harmonies: list, harmonyAtStep: atStep, ...(plannedEntries?.length ? { plannedEntries } : {}), ...(rest ? { plannedRest: rest } : {}) };
   }
 
   const excused = new Set(given), excusedAt = new Set(given.map(fault => Number(fault.split('@')[1])));
-  const accepted = !licence && !given.length ? null : (code, sub, step, ids) => (licence && WAYS_OUT.has(code))
+  const accepted = !licence && !given.length && !rest ? null : (code, sub, step, ids) => (licence && WAYS_OUT.has(code)) || (rest && code === 'Y18_REST')
     || (ids?.length === 1 && ids[0] === singer?.id && excused.has(`${sub ? code + '.' + sub : code}@${step}`));
   /** Whether the validator finds nothing red or yellow in this beginning. */
   function isClean(s, e) {
@@ -21669,13 +21909,21 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
     const lengths = voice.rhythm.lengths(e.t, !note || e.bar + 1 - (plan.licence ? note.earlier : note.pause) >= 10);
     for (let p = voice.range.min; p <= voice.range.max; p++) {
       if (note && abs(p - note.pitch) > 12) continue;
+      const awaited = voice.answer !== null && !(note?.sung), bound = Boolean(note?.along) && note.sung < answers.least;
+      if (bound && !followedBy(note, p) && !(song && p === note.pitch)) continue;
       const inChord = has(chord, p);
       if ((!inChord && opens) || !isPitchAllowedForChord(p % 12, keyCtx, chord, e.bar === last)) continue;
       if (must && !(inChord && (note.pitch - p === 1 || note.pitch - p === 2 || p - note.pitch === 1))) continue;
       for (const dur of lengths) {
         if (duty && !pays(note, p, dur, duty)) continue;
+        if (voice.silence && e.t < voice.silence.startStep && e.t + dur > voice.silence.startStep) continue;
         if (voice.rhythm.divides && dur < bar && e.t >= plan.pickup && e.t < lastBar && e.t + dur !== until) continue;
-        const next = extend(voice, note, e.t, dur, p, inChord, p % 12 === chord.rootPc, sameRoot, dh);
+        if (awaited) {
+          const begins = inChord && (!voice.silence || e.t === voice.silence.endStep) && extend(voice, note, e.t, dur, p, inChord, p % 12 === chord.rootPc, sameRoot, dh, BEGINS);
+          if (begins) list.push(begins);
+          if (voice.silence ? e.t >= voice.silence.startStep : voice.role === 'sp1' || e.t + dur - (note ? firstOf(note) : e.t) > voice.answer.upbeat * quarter) continue;
+        }
+        const next = extend(voice, note, e.t, dur, p, inChord, p % 12 === chord.rootPc, sameRoot, dh, awaited ? PENDING : 0);
         if (next) list.push(next);
       }
     }
@@ -21696,11 +21944,11 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
       if (voice.given) { if (e.struck[v]) given = true; Q[v] = e.before[v]; continue; }
       if (!((crew >> v) & 1)) { Q[v] = 0; continue; }
       Q[v] = note ? note.pitch : 0;
-      if (note ? note.end === e.t : voice.rhythm.enters(e.t)) moving.push(v);
+      if (note ? note.end === e.t ? e.t !== voice.silence?.startStep : voice.silence?.endStep === e.t && note.end < e.t : voice.rhythm.enters(e.t)) moving.push(v);
       else if (!note && !voice.rhythm.waits(e.t)) return true;
     }
     // Somebody besides the whole notes has to begin in the first bar.
-    if (whole && plan.free && e.t === bar && plan.movers.length && !plan.movers.some(v => s.notes[v])) return true;
+    if (whole && plan.free && !answers && e.t === bar && plan.movers.length && !plan.movers.some(v => s.notes[v])) return true;
     if (!opens && !moving.length && !given) return false;
 
     for (const option of opens ? chordsAt(e, s) : SAME) {
@@ -21738,6 +21986,7 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
         if (only) list = list.filter(x => x.pitch === only.pitches[v] && x.dur === only.lengths[v]);
         const laid = rail && (slow >> v) & 1 ? rail.picked?.[v] ?? null : undefined;
         if (laid !== undefined) list = laid ? list.filter(x => x.pitch === laid.pitch && x.dur === laid.dur) : [];
+        if (voice.answer && !(note?.sung) && tooClose(v, e.t)) list = list.filter(x => x.begun < 0);
         const waits = !note && voice.rhythm.waits(e.t) && !(only && only.pitches[v]) && !laid;
         if (waits) list = [...list, null];
         if (!list.length) bad = 'KEINE ' + voice.role + (only ? ' ' + refused.get(`${voice.id}/${e.t}/${only.pitches[v]}`) : '');
@@ -21766,8 +22015,10 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
       P[v] = note.pitch; O[v] = 1; C[v] = note.ct ? 1 : 0; B[v] = note.start; E[v] = note.end;
       let fault = before && opens && !leadsOn(v) ? 'R55' : null;
       for (let w = 0; w < n && !fault; w++) if (w !== v && P[w]) fault = w < v ? pairFault(w, v) : pairFault(v, w);
+      const answers = note.begun === ev.t && voices[v].answer !== null;
+      if (answers) for (let i = 0; i < j; i++) if (chosen[moving[i]]?.begun === ev.t && voices[moving[i]].answer) fault ??= 'EINSATZ';
       if (fault) { reject(fault); if (only) only.reason = fault; continue; }
-      assign(j + 1, cost + note.cost, take, only);
+      assign(j + 1, cost + note.cost + (answers ? entryGapCost(v) : 0), take, only);
     }
     P[v] = 0; O[v] = 0; C[v] = 0; chosen[v] = null; duties = soFar;
   }
@@ -21940,6 +22191,46 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
       const left = guess(k, s, h, picked);
       return left === undefined ? undefined : left + (all.cut ? UNSEEN : HOPELESS);
     } };
+  }
+
+  /**
+   * Those of these shapes (bits) in which this voice could answer if it had nothing but the given line and the chords to
+   * care for, with an upbeat of at most so many quarters. What is impossible here is impossible altogether.
+   */
+  function singable(voiceId, bits, upbeat = 0, most = 60) {
+    const voice = voices.find(({ id }) => id === voiceId), { mask, upbeat: usual } = voice.answer;
+    let able = 0;
+    for (let i = 0; i < shapes.length; i++) {
+      if (!((bits >> i) & 1)) continue;
+      Object.assign(voice.answer, { mask: 1 << i, upbeat }); voice.roots.clear(); voice.entries = null;
+      if (canAnswer(voice.v, most)) able |= 1 << i;
+    }
+    Object.assign(voice.answer, { mask, upbeat: usual }); voice.roots.clear(); voice.entries = null;
+    return able;
+  }
+
+  /** Whether this voice, alone with the given line, gets as far as the shortest answer that counts. */
+  function canAnswer(v, most) {
+    let here = [null], reached = false;
+    crew = 1 << v; whole = false;
+    for (const e of events) {
+      const found = new Map();
+      for (const s of here) {
+        const add = (h, cost, picked) => {
+          const key = partKey(crew, EXACT, s, h, picked), old = found.get(key);
+          if (!old || cost < old.cost) found.set(key, { cost, state: makeState(s, e, h, cost, picked ?? [], duties) });
+          if (picked?.[v]?.sung >= answers.least) reached = true;
+        };
+        if (!continueState(s, e, (_, h, cost) => { if (!reached) add(h, cost, chosen.slice(0, n)); })) add(s.harmony, s.cost, null);
+        if (reached) break;
+      }
+      // Who has begun goes on first, but there are always some who wait for a better moment.
+      const list = [...found.values()].sort((x, y) => x.cost - y.cost), sings = list.filter(({ state }) => state.notes[v]), waits = list.filter(({ state }) => !state.notes[v]);
+      here = [...sings.slice(0, most), ...waits.slice(0, most / 4)].map(({ state }) => state);
+      if (reached || !here.length) break;
+    }
+    crew = -1; whole = true;
+    return reached;
   }
 
   let net = null; // what lies ahead of the slow voices, by moment and way; Infinity: nothing
@@ -22151,7 +22442,7 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
   function finished(s) {
     const { voices: tracks } = scoreOf(s);
     return { voices: Object.fromEntries(voices.map(v => [v.id, { role: v.role, notes: tracks[v.id].notes.map(({ pitch, startStep, durationSteps }) => ({ pitch, startStep, durationSteps })) }])),
-      harmonies: writtenOut(s.harmony).list.map(({ chord: ch, startStep, endStep }) => ({ chord: ch, startStep, endStep })), cost: s.cost, green: s.green, licences: s.notes.reduce((sum, note) => sum + (note?.licences ?? 0), 0) };
+      harmonies: writtenOut(s.harmony).list.map(({ chord: ch, startStep, endStep }) => ({ chord: ch, startStep, endStep })), ...(answers ? { answers: voices.filter(v => v.answer).map(v => ({ voice: v.id, startStep: s.notes[v.v].begun, count: s.notes[v.v].sung, upbeat: s.notes[v.v].begun - firstOf(s.notes[v.v]) })) } : {}), cost: s.cost, green: s.green, licences: s.notes.reduce((sum, note) => sum + (note?.licences ?? 0), 0) };
   }
 
   /** What a beginning sounds like, for a preview: the notes of every voice and the chords. */
@@ -22192,7 +22483,7 @@ function createWriter(score, { random = generator(1), noise = 2, slots = true, c
     return makeState(s, e, h, 0, picked, 0);
   }
 
-  return { write, writing, follow, sketch, plan };
+  return { write, writing, follow, sketch, plan, singable, shapes };
 }
 
 const CLOSER = 1, GROWTH = 500, SHARE = 0.4; // how the chart grows: ways compared beyond the first one, steps for one question, part of the time
@@ -22209,6 +22500,10 @@ const SPREAD = 6, CROWD = 0.3; // the same for what is followed: per beginning t
 const WAITING = 8; // beginnings that may wait at each moment, as a multiple of the width
 const MEMORY = 1.5e6; // notes that may be remembered at a time
 const LICENCE = 1e5; // keeps to the values asked for wherever that is possible
+const ENTRY_COST = [0, 16, 12, 0, 0, 12, 16]; // for an answer on this degree above the first note of the given line: octave, fourth and fifth come first
+const TONAL_COST = 5, INVERTED_COST = 30, LATER_COST = 25; // a fifth answered with a fourth; contrary motion; a turn from further on instead of the beginning
+const TOO_SOON = 3, GOES_ALONG = 10, BEFORE_ANSWER = 12, HELD_UP = 6; // a note that the given line sings only later; every note beyond the least; every free one before the answer; a tone struck again
+const firstOf = note => { while (note.up) note = note.up; return note.start; };
 const GREEN = 0.14; // what a green finding of the validator weighs beside the costs of this search
 
 /** For every pitch class the set (as bits) of those that form a false relation with it in this key (§36). */
@@ -22261,7 +22556,6 @@ function chordTaste(piece, weight = HARMONY) {
     return scoreHarmonyAndProgression({ chord: prev, prevChord2: prev2 }, chord, measure, measures, keyCtx, bassMoves) * weight;
   };
 }
-
 const nameOf = ({ code, ruleId, step }) => `${ruleId ?? code}@${step}`;
 /**
  * What a finished setting has against the melody of a song alone, no other voice being involved. Usually no
@@ -22285,7 +22579,7 @@ function wantsRewriting(piece, profile = null, sparing = true) {
  * What the writer is given: the line, the roles, the plan of the harmonies. Whole notes "like the cantus" are species 1
  * for it, on the plain grid of a cantus. `shift` moves the given line by octaves.
  */
-function pageOf(piece, shift) {
+function pageOf(piece, shift = 0) {
   const quarter = piece.stepsPerQuarter ?? 1, bar = barStepsFor(piece.meter, quarter), ids = piece.activeVoiceIds;
   const lineId = ids.find(id => given(piece.voices[id])), song = isSongLine(piece.voices[lineId].notes, bar);
   const scale = song || ids.some(id => piece.voices[id].role === 'sp5') ? 1 : 1 / quarter;
@@ -22323,14 +22617,14 @@ function generator(seed) {
  * before its time is up, it sets out once more with other luck, unless it has as good as tried everything (`exhausted`).
  * With a `licence` it uses all its time to do with fewer and fewer warnings. As long as it has nothing at all it goes on
  * for longer: there is no way after this one, and a slow computer should not end up with a worse score. In a `hurry` the
- * first find will do.
+ * first find will do. `answers`, `rest`: how the voices take up the given line (writer.js).
  */
-async function writeOnce(page, { seed = 1, width, seconds, lowest = true, licence = false, sparing = false, extra = 0, map, atMost = Infinity, hurry = false, given = [] }, { shouldCancel, onPreview, onProgress } = {}) {
+async function writeOnce(page, { seed = 1, width, seconds, lowest = true, licence = false, sparing = false, extra = 0, map, atMost = Infinity, hurry = false, given = [], answers = null, rest = null }, { shouldCancel, onPreview, onProgress } = {}) {
   const started = Date.now();
   let best = [], reached = 0;
   for (let turn = 0, tries = width * TRIES; ; turn++) {
     const deadline = started + seconds * 1000 * (licence && !best.length && atMost === Infinity ? LAST_CHANCE : 1);
-    const writer = createWriter(page, { random: generator(seed + 1000 * turn), chordCost: chordTaste(page), lowest, licence, sparing, given });
+    const writer = createWriter(page, { random: generator(seed + 1000 * turn), chordCost: chordTaste(page), lowest, licence, sparing, given, answers, rest });
     const search = writer.writing({ width, enough: SEVERAL, extra, map, atMost: best.length ? best[0].licences - 1 : atMost, tries, deadline, onProgress, onFollow: onPreview && ((state, event) => onPreview(writer, state, event)) });
     let result = null;
     for (let since = Date.now(); !result;) {
@@ -22482,242 +22776,347 @@ async function writeInManyWays(piece, { effort = 'standard', last = false, brief
     cancelled();
   }
 }
-const asSetting = ({ voices, harmonies }) => ({
+const asSetting = ({ voices, harmonies, answers }) => ({
+  ...(answers ? { answers } : {}),
   notes: Object.fromEntries(Object.entries(voices).filter(([, voice]) => !given(voice)).map(([id, { notes }]) => [id, notes])),
   chords: harmonies.map(({ chord, startStep, endStep }) => [chord.id, startStep, endStep]),
 });
 
 __exports.chordTaste = chordTaste;
+__exports.nameOf = nameOf;
+__exports.faultsOfMelody = faultsOfMelody;
 __exports.wantsRewriting = wantsRewriting;
+__exports.pageOf = pageOf;
+__exports.fairCopy = fairCopy;
+__exports.writeOnce = writeOnce;
 __exports.runWriteTask = runWriteTask;
 __exports.writeClean = writeClean;
 },
-"src/solver/subjects.js": function(__exports, __require) {
-// A subject is a single phrase of the *given* line. Staff intervals and
-// duration ratios survive octave adaptation, modal answers and diminution.
-const { VOCAL_RANGES } = __require("src/theory/constants.js");
-const { diatonicPos, isPitchAllowedForChord, mod12 } = __require("src/theory/key.js");
-const { timeBounds } = __require("src/theory/meter.js");
-const { position } = __require("src/solver/variants.js");
-function connected(notes) {
-  return notes.every((n, i) => !i || n.startStep === notes[i - 1].endStep);
-}
-function cantusSubjects(piece) {
-  const voice = piece.activeVoiceIds.find(id => ['cantus', 'melody'].includes(piece.voices[id].role));
-  if (voice == null) return [];
-  const { notes } = piece.voices[voice];
-  const { bar } = timeBounds(piece);
-  const limit = (piece.measures - 2) * bar;
-  const subjects = [];
-  for (let i = 0; i + 2 < notes.length && notes[i].startStep < limit; i++) {
-    for (let count = 6; count >= 3; count--) {
-      const phrase = notes.slice(i, i + count);
-      if (phrase.length !== count || !connected(phrase)) continue;
-      const staff = phrase.map(n => position(n, piece.keyCtx));
-      const offsets = staff.map(p => p - staff[0]);
-      const steps = staff.slice(1).map((p, j) => p - staff[j]);
-      const leap = steps.some(d => Math.abs(d) >= 2);
-      const turn = steps.some(d => d < 0) && steps.some(d => d > 0);
-      // A three-note scale, oscillation or single repeated pitch is too
-      // commonplace to count as an audible answer in a flowing upper voice.
-      if (new Set(staff).size < 3 || (count === 3 && !leap) ||
-          steps.filter(d => !d).length > 1 || steps.some(d => Math.abs(d) > 4)) continue;
-      const head = i === 0;
-      const afterRest = !head && notes[i - 1].endStep < phrase[0].startStep;
-      const value = (head ? 40 : afterRest ? 24 : Math.max(0, 15 - 3 * i)) +
-        (count === 3 ? -34 : 11 * (count - 4)) + (turn ? 9 : 0) + (leap ? 6 : 0);
-      subjects.push({ voice, phrase, offsets, staffStart: staff[0], value });
-    }
-  }
-  // Reserve space for short fallback subjects even in long, varied songs.
-  const sorted = subjects.sort((a, b) => b.value - a.value);
-  return [...sorted.filter(s => s.phrase.length > 3).slice(0, 15),
-          ...sorted.filter(s => s.phrase.length === 3).slice(0, 6)];
-}
-
-// Inspect the final sounding spans, independently of how the proposal arose.
-// Disallow cuts inside a tie, silent holes and replies in the source voice.
-function identifyEntry(piece, subject, voice, startStep) {
-  const { phrase, offsets } = subject;
-  if (voice === subject.voice || startStep <= phrase[0].startStep) return null;
-  const track = piece.voices[voice];
-  const onset = track.atStep[startStep];
-  if (!onset?.isOnset) return null;
-  const notes = track.notes.slice(onset.noteIndex, onset.noteIndex + phrase.length);
-  if (notes.length !== phrase.length || !connected(notes)) return null;
-  const base = position(notes[0], piece.keyCtx);
-  if (!notes.every((note, i) =>
-      position(note, piece.keyCtx) - base === offsets[i] &&
-      note.durationSteps * phrase[0].durationSteps === phrase[i].durationSteps * notes[0].durationSteps)) return null;
-  const semitones = notes[0].pitch - phrase[0].pitch;
-  return { sourceVoice: subject.voice, sourceStep: phrase[0].startStep, voice, startStep,
-    endStep: notes.at(-1).endStep, count: notes.length, semitones,
-    firstEntry: onset.noteIndex === 0,
-    exact: notes.every((n, i) => n.pitch - phrase[i].pitch === semitones),
-    ratio: notes[0].durationSteps / phrase[0].durationSteps };
-}
-
-function register(piece, id) {
-  const { min, max } = piece.vocalRanges?.[id] ?? VOCAL_RANGES[id];
-  const pitches = new Map();
-  for (let p = min; p <= max; p++) {
-    if (piece.keyCtx.baseScalePcs.includes(mod12(p))) pitches.set(diatonicPos(p, piece.keyCtx), p);
-  }
-  return pitches;
-}
-
-// Use the rhythm that the solver wrote. In species 5 we can also replace a
-// complete group between two attacks with a new proportional rhythm.
-function* windows(piece, id, subject, limit, bar) {
-  const { notes, role } = piece.voices[id];
-  const { phrase } = subject;
-  const maxDelay = Math.max(4 * bar, phrase.at(-1).endStep - phrase[0].startStep);
-  for (const n of notes) {
-    if (n.startStep <= phrase[0].startStep) continue;
-    if (n.startStep >= limit || n.startStep > phrase[0].startStep + maxDelay) break;
-    const durations = new Set([n.durationSteps]);
-    if (role === 'sp5') {
-      for (const factor of [1, 0.5, 0.25, 2]) durations.add(phrase[0].durationSteps * factor);
-    }
-    for (const first of durations) {
-      const ratio = first / phrase[0].durationSteps;
-      if (ratio < 0.125 || ratio > 2) continue;
-      let end = n.startStep;
-      const rhythm = phrase.map(note => {
-        const startStep = end;
-        const durationSteps = note.durationSteps * first / phrase[0].durationSteps;
-        end += durationSteps;
-        return { startStep, durationSteps };
-      });
-      if (end > limit || end <= phrase[1].startStep || (ratio < 1 && n.startStep < phrase[1].startStep) ||
-          !rhythm.every(a => Number.isInteger(a.durationSteps))) continue;
-      const next = piece.voices[id].atStep[end];
-      if (!next?.isOnset) continue;
-      const old = notes.slice(n.index, next.noteIndex);
-      if (!connected(old)) continue;
-      const same = old.length === rhythm.length && old.every((a, j) => a.durationSteps === rhythm[j].durationSteps);
-      if (!same && role !== 'sp5') continue;
-      yield { index: n.index, remove: old.length, rhythm };
-    }
-  }
-}
-
-// A late *first* entry is distinct from a rest inside a sounding part.
-// Only delay the beginning of a moving part to a normal §18 entry beat.
-function canOpenHere(piece, id, subject, start, bar) {
-  const role = piece.voices[id].role;
-  const quarter = piece.stepsPerQuarter ?? 1;
-  if (subject.phrase[0].index || piece.pickupSteps || start >= bar * 3 ||
-      !['sp2', 'sp3', 'sp5'].includes(role) || start % quarter || !(start % bar)) return false;
-  if (role === 'sp2' && bar === 4 * quarter && start % bar !== 2 * quarter) return false;
-  if (piece.numVoices === 2 && start >= bar * 2) return false;
-  for (let s = 0; s < start; s++) {
-    const remaining = piece.activeVoiceIds.filter(v => v !== id && piece.voices[v].atStep[s]);
-    if (!remaining.length || (s >= bar && piece.numVoices > 2 && remaining.length < 2)) return false;
-  }
-  return true;
-}
-
-function transpositions(piece, id, pitches, subject, window, bar) {
-  const { phrase, offsets } = subject;
-  const { index, remove, rhythm } = window;
-  const start = rhythm[0].startStep;
-  const track = piece.voices[id];
-  const previous = track.notes[index - 1], next = track.notes[index + remove];
-  const canDelay = previous && canOpenHere(piece, id, subject, start, bar);
-  const voiceOrder = piece.activeVoiceIds.indexOf(id);
-  const results = [];
-  for (const [pos, pitch] of pitches) {
-    const answer = [];
-    let cost = 0;
-    for (let j = 0; j < rhythm.length; j++) {
-      const n = rhythm[j];
-      const p = pitches.get(pos + offsets[j]);
-      const chord = piece.harmonyAtStep[n.startStep]?.chord;
-      if (p == null || !isPitchAllowedForChord(mod12(p), piece.keyCtx, chord)) break;
-      const crosses = piece.activeVoiceIds.some((v, order) => {
-        if (v === id) return false;
-        const t = piece.voices[v].atStep[n.startStep];
-        if (!t) return false;
-        return order < voiceOrder ? t.pitch < p : t.pitch > p;
-      });
-      if (crosses) break;
-      if (!chord?.pcsSet.has(mod12(p))) cost += n.startStep % bar === 0 ? 34 : 6;
-      cost += Math.abs(p - track.atStep[n.startStep].pitch);
-      answer.push({ ...n, pitch: p });
-    }
-    if (answer.length !== rhythm.length) continue;
-    const before = previous ? Math.abs(previous.pitch - pitch) : 2;
-    const after = Math.abs(next.pitch - answer.at(-1).pitch);
-    if (after > 12) continue;
-    const boundary = distance => distance === 0 ? 24 : Math.max(0, distance - 2) * 4;
-    cost += boundary(after);
-    const span = mod12(pitch - phrase[0].pitch);
-    const perfect = [0, 5, 7].includes(span);
-    const exact = answer.every((n, i) => n.pitch - pitch === phrase[i].pitch - phrase[0].pitch);
-    const delay = start - phrase[0].startStep;
-    const ratio = rhythm[0].durationSteps / phrase[0].durationSteps;
-    const value = subject.value + (perfect ? 14 : 0) + (exact ? 7 : 0) +
-      (ratio === 1 ? 12 : ratio === .5 ? 7 : 0) +
-      (index === 0 ? 25 : 0) + (delay % bar === 0 ? 8 : 0) +
-      (start < phrase.at(-1).endStep ? 7 : 0) - Math.floor(delay * 2 / bar);
-    const plan = { voice: id, subject, index, remove, answer, startStep: start, value };
-    if (before <= 12) results.push({ ...plan, estimate: value - cost - boundary(before) });
-    if (canDelay) results.push({ ...plan, delayEntry: true, value: value + 24, estimate: value + 8 - cost });
-  }
-  return results;
-}
-function planAnswers(piece, subjects) {
-  const { bar } = timeBounds(piece);
-  const limit = (piece.measures - 2) * bar;
-  const plans = [];
-  for (const id of piece.activeVoiceIds) {
-    if (['cantus', 'melody'].includes(piece.voices[id].role)) continue;
-    const pitches = register(piece, id);
-    for (const subject of subjects) {
-      for (const window of windows(piece, id, subject, limit, bar)) {
-        plans.push(...transpositions(piece, id, pitches, subject, window, bar));
-      }
-    }
-  }
-  // Keep the longest and most characteristic explanation of identical sounds.
-  const seen = new Set();
-  return plans.sort((a, b) => b.estimate - a.estimate).filter(p => {
-    const key = [p.voice, p.startStep, p.delayEntry, ...p.answer.flatMap(n => [n.pitch, n.durationSteps])].join();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-__exports.cantusSubjects = cantusSubjects;
-__exports.identifyEntry = identifyEntry;
-__exports.planAnswers = planAnswers;
-},
 "src/solver/imitation.js": function(__exports, __require) {
-// Opt-in search on complete settings. Keep the original result available
-// until an independently validated setting can take its place.
-const { replaceVoiceInPiece } = __require("src/theory/score.js");
+/**
+ * The two wishes of the user about the entries of the voices.
+ *
+ * `imitation`: every voice enters with the beginning of the given line (its soggetto, soggetto.js) and goes along with it
+ * for as long as that goes well, at least for four notes; then it sings on freely. All voices are written together around
+ * these answers (writer.js), because hardly any finished setting has room for them. Where the entries need more time, the
+ * given line sings on for some bars. Several writers set out at once, each with a length and a continuation of its own.
+ *
+ * `allowInternalRests`: one rest within a voice, a yellow finding by §18. Before an answer it lets a voice sing from the
+ * first bar on; by itself it is written into the setting in the same way, or cut out of the finished one.
+ */
+const { buildPiece, replaceVoiceInPiece } = __require("src/theory/score.js");
+const { FLORID_STEPS_PER_QUARTER, VOCAL_RANGES } = __require("src/theory/constants.js");
+const { measureRhythm } = __require("src/theory/floridRhythm.js");
 const { timeBounds } = __require("src/theory/meter.js");
-const { lockWindow } = __require("src/theory/locks.js");
+const { LEAST_ANSWER, continuationsOf, followsSubject, shapesOf, staffPosition, subjectOf } = __require("src/theory/soggetto.js");
 const { validatePiece } = __require("src/solver/judge.js");
-const { compatible, motifReply, preservesTexture, review } = __require("src/solver/variants.js");
-const { cantusSubjects, identifyEntry, planAnswers } = __require("src/solver/subjects.js");
+const { motifReply, preservesTexture, review } = __require("src/solver/variants.js");
 const { computeMusicalityPenalty } = __require("src/solver/musicality.js");
+const { scorePreview } = __require("src/solver/preview.js");
 const { profileRank } = __require("src/solver/profileSearch.js");
-const { repairScore } = __require("src/solver/repair.js");
-const { rebuild, refineScore } = __require("src/solver/refine.js");
+const { canRefine, refineFinalists, styleOf } = __require("src/solver/refine.js");
+const { fairCopy, faultsOfMelody, nameOf, pageOf, writeOnce } = __require("src/solver/rewrite.js");
+const { createWriter } = __require("src/solver/writer.js");
 const { evaluateProfile } = __require("src/validator/ruleProfile.js");
-const budgets = {
-  fast:     { settings: 2, trials: 310, repairs: 2, fits: 2, ms: 300 },
-  standard: { settings: 3, trials: 500, repairs: 4, fits: 4, ms: 500 },
-  thorough: { settings: 4, trials: 680, repairs: 6, fits: 5, ms: 700 },
-  deep:     { settings: 5, trials: 880, repairs: 9, fits: 6, ms: 900 },
-};
+const given = track => track.role === 'cantus' || track.role === 'melody';
+const lineOf = piece => piece.activeVoiceIds.find(id => given(piece.voices[id]));
+const answering = (piece, silent = []) => piece.activeVoiceIds.filter(id => !given(piece.voices[id]) && !silent.includes(id));
+const plainNote = ({ pitch, spelling, startStep, durationSteps }) => ({ pitch, ...(spelling ? { spelling } : {}), startStep, durationSteps });
 
 function checkCancel(options) {
   if (options.shouldCancel?.()) throw new Error('Abgebrochen.');
 }
+
+// --- what a helper does -----------------------------------------------------------------------------------
+
+/**
+ * How each voice shall answer, from what it could sing at all: the beginning of the line as it stands, else after an
+ * upbeat, else in contrary motion or a turn from further on. `wide`: whatever it could sing. Null when one of them cannot.
+ */
+function answersOf(page, silent, wide, rest = null) {
+  const by = Object.fromEntries(silent.map(id => [id, null])), writer = createWriter(page, { sparing: true, lowest: false, answers: { least: LEAST_ANSWER, by }, rest });
+  const plain = writer.shapes.reduce((bits, { from, inverted }, i) => bits | (from || inverted ? 0 : 1 << i), 0), others = 2 ** writer.shapes.length - 1 - plain;
+  for (const id of answering(page, silent)) {
+    const upbeats = ['sp1', 'sp4', 'sp5', 'iso'].includes(page.voices[id].role) ? 0 : UPBEAT;
+    let mask = writer.singable(id, plain), upbeat = 0;
+    if (!mask && upbeats) { mask = writer.singable(id, plain, upbeats); upbeat = upbeats; }
+    if (rest?.voice === id && !mask) return null; // no rest for anything less than the beginning itself
+    if (!mask || wide) { const more = writer.singable(id, others); if (!mask) upbeat = 0; mask |= more; }
+    if (!mask) return null;
+    by[id] = { mask, upbeat: wide ? upbeats : upbeat, isPlain: (mask & plain) > 0 };
+  }
+  return { least: LEAST_ANSWER, by };
+}
+
+/**
+ * The rhythm of a voice in species 5 that rests until it enters in this bar: first the answer in halves or in quarters,
+ * then what the voice was given for the bars that follow.
+ */
+function floridEntry(page, id, entry, value) {
+  const { bar } = timeBounds(page), scale = FLORID_STEPS_PER_QUARTER / page.stepsPerQuarter, full = bar * scale, three = full === 6;
+  const answer = three ? [[2, 2], [2, 2, 2]] : value === 4 ? [[4], [4, 4], [4, 4]] : [[2, 2, 2], [4, 4]], bars = [], notes = [];
+  for (let m = entry; m < page.measures; m++) {
+    const own = answer[m - entry], { lengths, rest, tieIn } = own ? { lengths: own } : measureRhythm(page.voices[id], m, page.stepsPerQuarter, page.meter);
+    bars.push(own || (lengths.length && !rest) ? { lengths, tieIn } : { lengths: three ? [4, 2] : [4, 4] });
+  }
+  for (const [i, { lengths, tieIn }] of bars.entries()) {
+    let at = (entry + i + 1) * full - lengths.reduce((sum, length) => sum + length, 0);
+    for (const [j, length] of lengths.entries()) {
+      if (!j && tieIn && bars[i - 1]?.lengths.at(-1) >= (three ? 2 : 4)) notes.at(-1).durationSteps += length; // tied over as before
+      else notes.push({ pitch: 60, startStep: at, durationSteps: length });
+      at += length;
+    }
+  }
+  return notes.map(({ pitch, startStep, durationSteps }) => ({ pitch, startStep: startStep / scale, durationSteps: durationSteps / scale }));
+}
+
+const withNotes = (page, notes) => buildPiece({ ...page, voices: Object.fromEntries(page.activeVoiceIds.map(id => [id, { role: page.voices[id].role, notes: notes[id] ?? page.voices[id].notes.map(plainNote) }])) });
+
+/**
+ * The places where this voice could enter in species 5, or come back after a rest: what belongs to them, and the shapes
+ * that can be sung there. `free`: it answers nothing.
+ */
+function entriesOf(page, id, { wide, rests, free, until }) {
+  const others = answering(page).filter(other => other !== id), { bar } = timeBounds(page), quarter = page.stepsPerQuarter ?? 1, found = [];
+  const consider = (start, notes, rest) => { if (found.length && Date.now() > until) return; const answers = free ? { by: { [id]: null } } : answersOf(notes ? withNotes(page, { [id]: notes }) : page, others, wide, rest); if (answers) found.push({ start, notes, rest, answer: answers.by[id] }); };
+  if (rests) {
+    // §18: at most a whole bar long, never in the cadence, and not before the voice has sung a phrase.
+    const { role } = page.voices[id], three = bar === 3 * quarter, value = free ? 0 : role === 'sp1' ? bar : role === 'sp2' && !three ? 2 * quarter : quarter, unit = role === 'sp1' ? bar : three ? quarter : 2 * quarter;
+    const phrase = role === 'sp1' ? 3 * bar : bar * 3 / 2;
+    for (let end = 2 * bar; end < (page.measures - 2) * bar && end + LEAST_ANSWER * value <= (page.measures - 2) * bar; end += unit) for (let length = unit; length <= bar; length += unit) {
+      if (end - length >= phrase) consider(end, null, { voice: id, startStep: end - length, endStep: end });
+    }
+  } else for (let entry = 1; entry + 3 < page.measures; entry++) for (const value of bar === 3 * quarter ? [2] : [4, 2]) {
+    const notes = floridEntry(page, id, entry, value);
+    consider(notes[0].startStep, notes, null);
+  }
+  const plain = found.filter(({ answer }) => answer?.isPlain);
+  return plain.length && !wide ? plain : found;
+}
+
+/** Writes one page with answers. Species 5 and a voice with a `rest` set out from several entries, one after the other. */
+async function writeAnswers(page, { silent = [], wide = false, rest = null, seconds, seed = 1, ...way }, hooks) {
+  const until = Date.now() + seconds * 1000, special = answering(page).filter(id => id === rest || (page.voices[id].role === 'sp5' && !silent.includes(id)));
+  const write = (paper, answers, more) => writeOnce(paper, { ...way, ...more, seed, answers }, hooks), left = () => Math.max(1, (until - Date.now()) / 1000), none = { settings: [], exhausted: true };
+  const usual = answersOf(page, [...silent, ...special], wide); // the other voices do not depend on the entries of these
+  if (!usual) return none;
+  if (!special.length) return write(page, usual, { seconds: left() });
+  const entries = special.map(id => entriesOf(page, id, { wide, rests: id === rest, free: silent.includes(id), until: Date.now() + seconds * 300 })), { bar } = timeBounds(page);
+  let result = none;
+  for (let turn = seed - 1; Date.now() < until && !result.settings.length && !hooks.shouldCancel?.(); turn++) {
+    const notes = {}, by = { ...usual.by }, starts = [];
+    let silence = null;
+    for (const [i, id] of special.entries()) {
+      const free = entries[i].filter(({ start }) => starts.every(other => Math.abs(other - start) >= bar / 2));
+      if (!free.length) return none;
+      const entry = free[(turn * (free.length % 7 ? 7 : 5) + 3 * i) % free.length];
+      if (entry.notes) notes[id] = entry.notes;
+      silence ??= entry.rest; by[id] = entry.answer; starts.push(entry.start);
+    }
+    for (const id of silent) by[id] = null;
+    result = await write(withNotes(page, notes), silent.length === answering(page).length ? null : { least: LEAST_ANSWER, by }, { seconds: Math.min(ONE_ENTRY, left()), rest: silence });
+    if (result.settings.length && silence) for (const setting of result.settings) setting.rest = silence;
+  }
+  return result;
+}
+
+/** Entry point of a helper worker. */
+const runAnswerTask = ({ page, options }, shouldCancel) => writeAnswers(page, options, { shouldCancel });
+
+const UPBEAT = 4; // quarters that may precede the answer where a species cannot begin with it
+const ONE_ENTRY = 2.5; // seconds for one entry of a voice in species 5 or after a rest
+
+// --- imitation ----------------------------------------------------------------------------------------------
+
+/**
+ * `piece` with a given line that sings on for these tones. Voices in species 5 keep their rhythm, the cadence moves to
+ * the new end.
+ */
+function lengthened(piece, tones) {
+  const more = tones.length, { bar } = timeBounds(piece), line = lineOf(piece);
+  if (!more) return piece;
+  const shift = ({ startStep, durationSteps }, bars) => ({ startStep: startStep + bars * bar, durationSteps });
+  const cadence = (piece.measures - 2) * bar, middle = Math.max(bar, cadence - more * bar);
+  const voices = Object.fromEntries(piece.activeVoiceIds.map(id => {
+    const { role, notes } = piece.voices[id];
+    if (id === line) return [id, { role, notes: [...notes.map(plainNote), ...tones.map((pitch, i) => ({ pitch, startStep: (piece.measures + i) * bar, durationSteps: bar }))] }];
+    if (role !== 'sp5') return [id, { role, notes: [] }];
+    // The bars before the cadence are heard twice: only their rhythm counts.
+    const early = notes.filter(({ startStep }) => startStep < cadence), again = notes.filter(({ startStep }) => startStep >= middle && startStep < cadence).map(note => ({ pitch: note.pitch, ...shift(note, (cadence - middle) / bar) }));
+    const late = notes.filter(({ startStep }) => startStep >= cadence).map(note => ({ pitch: note.pitch, ...shift(note, more) }));
+    const all = [...early.map(plainNote), ...again, ...late].sort((a, b) => a.startStep - b.startStep);
+    return [id, { role, notes: all.filter((note, i) => !all[i + 1] || note.startStep + note.durationSteps <= all[i + 1].startStep) }];
+  }));
+  const last = piece.harmonies.at(-1);
+  return buildPiece({ measures: piece.measures + more, keyCtx: piece.keyCtx, voices, stepsPerQuarter: piece.stepsPerQuarter ?? 1, meter: piece.meter || '4/4', vocalRanges: piece.vocalRanges ?? null,
+    harmonicRhythm: piece.harmonicRhythm, harmonies: [...piece.harmonies.map(({ chord, startStep, endStep }) => ({ chord, startStep, endStep })), ...tones.map((_, i) => ({ chord: last.chord, startStep: (piece.measures + i) * bar, endStep: (piece.measures + i + 1) * bar }))] });
+}
+
+/**
+ * Where a voice takes up the given line: `count` notes from `startStep` on, in the shape of its notes from `sourceStep`
+ * on. `degree`: how many steps of the scale the answer begins above it (0 to 6), `exact`: whether every interval is the
+ * same to the semitone. Null when the notes there do not follow it.
+ */
+function identifyAnswer(piece, voice, startStep) {
+  const line = lineOf(piece), notes = piece.voices[voice].notes, first = notes.findIndex(note => note.startStep === startStep);
+  if (first < 0) return null;
+  // Only what was heard before can be answered, and the beginning counts before any other turn.
+  const subject = subjectOf(piece.voices[line].notes), heard = shapesOf(subject, piece.keyCtx, true).filter(({ from }) => subject.notes[from].startStep < startStep);
+  const follow = shapes => followsSubject(notes.slice(first), shapes, piece.keyCtx), beginning = heard.length ? follow(heard.filter(({ from, inverted }) => !from && !inverted)) : { count: 0 };
+  const { count, shape } = beginning.count >= LEAST_ANSWER || !heard.length ? beginning : follow(heard);
+  if (count < LEAST_ANSWER) return null;
+  const source = subject.notes.slice(shape.from), answer = subjectOf(notes.slice(first)).notes;
+  const last = answer[count - 1], end = notes.find(note => note.startStep > last.startStep)?.startStep ?? last.startStep + last.durationSteps;
+  return { voice, startStep, endStep: end, count, sourceVoice: line, sourceStep: source[0].startStep,
+    degree: ((staffPosition(answer[0], piece.keyCtx) - staffPosition(source[0], piece.keyCtx)) % 7 + 7) % 7,
+    exact: !shape.inverted && answer.slice(0, count).every((note, i) => note.pitch - answer[0].pitch === source[i].pitch - source[0].pitch),
+    ...(shape.tonal ? { tonal: true } : {}), ...(shape.inverted ? { inverted: true } : {}), ...(shape.from ? { from: shape.from } : {}) };
+}
+
+/** What the answers of a setting lack, on the scale of styleOf: the plainer, the longer and the closer to the original, the better. */
+function shortcomings(entries, silent, more) {
+  const each = entries.map(({ count, degree, tonal, inverted, from }) => (from ? 130 : 0) + (inverted ? 170 : 0) + (tonal ? 15 : 0) + [0, 50, 35, 0, 0, 35, 50][degree] - 20 * Math.min(4, count - LEAST_ANSWER));
+  return each.reduce((sum, cost) => sum + cost, 0) + silent.length * 1000 + more * 15;
+}
+
+/**
+ * Everything the writers shall try, the most desirable first. Where not all voices can answer, any turn of the line will
+ * soon do. When it comes to the `last` voice each way gets more time, and very different lengths come first.
+ */
+function waysToAnswer(piece, silent, extendable, rests, last) {
+  const ways = [];
+  for (const more of extendable ? LENGTHS : [0]) for (let which = 0; which < (more ? CONTINUATIONS : extendable ? 1 : 3); which++) for (const wide of [false, true]) {
+    const order = last ? FAR_APART.indexOf(more) + which * 3 + (wide ? 1.5 : 0) : more * 0.7 + which * 1.5 + (wide ? (silent.length ? 1 : 4) : 0);
+    ways.push({ more, which: more ? which : 0, seed: more ? 1 : which + 1, wide, silent, rest: null, seconds: last ? LAST_TRY : TRY, order });
+  }
+  // One of the voices may sing from the first bar on and rest before its answer.
+  if (rests) ways.push(...answering(piece, silent).filter(id => isRestful(piece, id)).flatMap((rest, i) => ways.filter(({ which, wide }) => !which && !wide).map(way => ({ ...way, rest, order: way.order + 1 + i * 0.5 }))));
+  return ways.sort((a, b) => a.order - b.order);
+}
+
+/**
+ * Everything that is needed to write the setting `base` anew in many ways at once: `run` sets out on them, `best` returns
+ * the settings without a warning that came back, the best first. The rest within a voice is the one warning allowed.
+ * `furthest`: the ways that came to no end in their time, those that got furthest first.
+ */
+function workshop(base, options, profile) {
+  const { effort = 'standard', workerPool = null, shouldCancel, onPreview, onProgress } = options, patience = PATIENCE[effort] ?? 1, line = lineOf(base);
+  const papers = new Map(), continuations = new Map(), helpers = workerPool?.run && workerPool.size >= 2, found = new Map(), unfinished = [], own = faultsOfMelody(base);
+  const personal = Object.keys(profile).length ? profile : null, show = onPreview && scorePreview(onPreview, 'repair'), preview = show && ((writer, state, event) => show(writer.sketch(state), event.t));
+
+  /** The piece with so many more bars and its page for the writer; null when the line has no such continuation. */
+  function paperFor({ more, which }) {
+    const key = more + '/' + which;
+    if (!papers.has(key)) {
+      if (more && !continuations.has(more)) continuations.set(more, continuationsOf(base.voices[line].notes, more, base.keyCtx, (base.vocalRanges || VOCAL_RANGES)[line]));
+      const tones = more ? continuations.get(more)[which] : [], longer = tones && lengthened(base, tones);
+      papers.set(key, longer ? { piece: longer, page: pageOf(longer) } : null);
+    }
+    return papers.get(key);
+  }
+  /** Takes in what a writer brings back, if it is what was asked for. */
+  function accept(way, { settings }) {
+    const { piece, page } = paperFor(way), scale = (piece.stepsPerQuarter ?? 1) / (page.stepsPerQuarter ?? 1);
+    for (const setting of settings) {
+      const copy = fairCopy(piece, page, setting), key = copy.activeVoiceIds.map(id => copy.voices[id].notes.map(note => note.pitch + '/' + note.startStep).join()).join('|');
+      const entries = (setting.answers ?? []).map(({ voice, startStep }) => identifyAnswer(copy, voice, startStep * scale));
+      if (found.has(key) || entries.some(entry => !entry)) continue;
+      entries.sort((a, b) => a.startStep - b.startStep);
+      if (entries.length) copy.plannedEntries = entries.map(({ voice, startStep, endStep }) => ({ voice, startStep, endStep }));
+      if (setting.rest) copy.plannedRest = { voice: setting.rest.voice, startStep: setting.rest.startStep * scale, endStep: setting.rest.endStep * scale };
+      const isClean = sparing => {
+        const v = validatePiece(copy, { dissonance: true, sparing });
+        return (personal ? evaluateProfile(v, personal) : v).violations.every(finding => finding.severity === 'green' || (finding.code === 'Y18_REST' && finding.severity === 'yellow') || own.includes(nameOf(finding)));
+      };
+      const sparing = isClean(true);
+      if (!sparing && !isClean(false)) continue;
+      const lack = shortcomings(entries, way.silent, way.more) + (setting.rest ? REST_COST : 0);
+      found.set(key, { piece: copy, entries, sparing, lack, way, worth: styleOf(copy, sparing) + lack + (sparing ? 0 : FREEDOM_COST) });
+    }
+  }
+  /** As many ways at a time as there are helpers. Once one has arrived the others get about as much time again. */
+  async function run(wanted, seconds) {
+    const started = Date.now(), jobs = new Map(), waiting = wanted.filter(way => paperFor(way)), isLate = () => Date.now() > until;
+    let until = started + seconds * patience * 1000;
+    // Alone this thread is content with the first setting in which all voices take up the beginning as it stands.
+    const more = time => helpers ? Math.max(1500, time * 0.7) : Math.min(...[...found.values()].map(({ lack, way }) => lack - 1000 * way.silent.length)) >= 100 ? 2 * TRY * patience * 1000 : 0;
+    const arrived = (way, result) => { accept(way, result); if (result.reached && !result.exhausted) unfinished.push({ way, share: result.reached / paperFor(way).page.totalSteps }); if (found.size) until = Math.min(until, Date.now() + more(Date.now() - started)); };
+    const report = () => onProgress?.(Math.min(0.9, (Date.now() - started) / Math.max(1, until - started)));
+    const optionsOf = ({ silent, wide, seed, rest, seconds = TRY }) => ({ silent, wide, seed, rest, width: 100, seconds: seconds * patience, lowest: false, sparing: true, hurry: true, given: own });
+    const launch = () => {
+      while (waiting.length && !isLate()) {
+        const way = waiting[0], job = workerPool.run('writeAnswers', { page: paperFor(way).page, options: optionsOf(way) });
+        if (!job) return;
+        waiting.shift();
+        jobs.set(job, job.then(result => arrived(way, result), () => {}).then(() => { jobs.delete(job); launch(); }));
+      }
+    };
+    if (helpers) launch();
+    // This thread writes along and shows what that looks like.
+    while (waiting.length && !isLate() && !shouldCancel?.()) {
+      const way = waiting.shift();
+      report();
+      arrived(way, await writeAnswers(paperFor(way).page, optionsOf(way), { shouldCancel: () => shouldCancel?.() || (isLate() && found.size > 0), onPreview: preview }));
+    }
+    const everything = (async () => { while (jobs.size) await Promise.all([...jobs.values()]); })();
+    for (let ended = !jobs.size; !ended;) {
+      report();
+      ended = await Promise.race([everything.then(() => true), new Promise(resolve => setTimeout(resolve, 50, false))]);
+      if (isLate() || shouldCancel?.()) { waiting.length = 0; for (const job of jobs.keys()) job.recall(); }
+    }
+    checkCancel(options);
+  }
+  return { run, best: () => [...found.values()].sort((a, b) => a.worth - b.worth), furthest: () => unfinished.sort((a, b) => b.share - a.share).map(({ way }) => way) };
+}
+
+/** All choices of so many of these voices. */
+const choicesOf = (voices, count) => !count ? [[]] : voices.flatMap((id, i) => choicesOf(voices.slice(i + 1), count - 1).map(others => [id, ...others]));
+
+/**
+ * All voices answer the given line. Only where no such setting turns up do some of them go their usual way, as few as
+ * possible.
+ */
+async function withAnswers(base, options, profile) {
+  const { run, best, furthest } = workshop(base, options, profile), voices = answering(base), extendable = canRefine(base) && !base.pickupSteps && !base.finalSteps;
+  for (let count = 0; count < voices.length && !best().length; count++) {
+    const last = count > 0 && count === voices.length - 1, ways = choicesOf(voices, count).flatMap(silent => waysToAnswer(base, silent, extendable, options.allowInternalRests, last));
+    const alone = options.workerPool?.size >= 2 ? 1 : 2; // this thread needs more time without helpers
+    await run(ways.sort((a, b) => a.order - b.order), (last ? 45 : count ? 12 : 30) * alone);
+    // Before a voice is given up, the ways that led furthest get more time.
+    if (!count && !best().length) await run(furthest().slice(0, AGAIN).map(way => ({ ...way, seconds: LAST_TRY })), 30 * alone);
+  }
+  return best();
+}
+
+/** One voice is silent for a while, nobody has to answer anything. */
+async function withRest(base, options, profile) {
+  const { run, best } = workshop(base, options, profile), voices = answering(base);
+  await run([1, 2].flatMap(seed => voices.filter(id => isRestful(base, id)).map(rest => ({ more: 0, which: 0, seed, wide: false, silent: voices, rest }))), 10);
+  return best().filter(({ piece, sparing }) => styleOf(piece, sparing) <= styleOf(base, sparing) + REST_TOLERANCE || validatePiece(base, { dissonance: true, sparing }).yellowCount);
+}
+
+// A rest would break the chain of suspensions, and voices in mixed values have their rhythm handed in.
+const isRestful = (piece, id) => ['sp1', 'sp2', 'sp3'].includes(piece.voices[id].role) || (piece.voices[id].role === 'iso' && canRefine(piece));
+const REST_TOLERANCE = 350; // how much worse a setting with a rest may sound than the one without
+const FREEDOM_COST = 100; // what the freedoms of the rule text (SPARED in validator.js) have to be worth
+const REST_COST = 90; // what a yellow finding for the rest has to be worth
+const LENGTHS = [0, 2, 3, 4, 5, 6, 7, 8]; // whole notes the given line may sing on for
+const CONTINUATIONS = 3; // different ones of each length
+const FAR_APART = [0, 4, 8, 6, 2, 7, 3, 5]; // the same lengths in another order
+const TRY = 4, LAST_TRY = 12; // seconds for one way
+const AGAIN = 14; // ways that get a second try
+const PATIENCE = { fast: 0.7, standard: 1, thorough: 1.3, deep: 1.6 };
+
+/** The best setting with its free notes heard once more; the answers stay as they are. */
+async function polished([best, ...others], { effort, workerPool, shouldCancel, onPreview }) {
+  const rivals = others.filter(({ way, lack, sparing }) => way.more === best.way.more && way.which === best.way.which && lack <= best.lack && sparing === best.sparing).map(({ piece }) => piece);
+  const piece = await refineFinalists(best.piece, rivals, { effort, sparing: best.sparing, songs: !canRefine(best.piece), workerPool, shouldCancel, onPreview });
+  if (!piece || (piece.plannedRest && !validatePiece(piece, { dissonance: true }).violations.some(({ code }) => code === 'Y18_REST'))) return best;
+  const entries = (piece.plannedEntries ?? []).map(({ voice, startStep }) => identifyAnswer(piece, voice, startStep));
+  return entries.every(Boolean) ? { ...best, piece, entries } : best;
+}
+
+// --- one rest within a voice ------------------------------------------------------------------------------
 
 // §18 is the one requested departure. Count it in every delivered report.
 // Compare the other warnings separately to ensure that no additional
@@ -22734,197 +23133,8 @@ function withinBudget(view, original) {
     view.greenCount <= original.greenCount + 3 && view.greenCost <= original.greenCost + 85;
 }
 
-function judge(piece, plans, base, profile, sparing) {
-  const entries = plans.map(p => identifyEntry(piece, p.subject, p.voice, p.startStep));
-  if (entries.some(e => !e)) return null;
-  const state = review(piece, profile, false, sparing);
-  if (!state.views.every((v, i) => withinBudget(v, base.views[i])) || !preservesTexture(state, base)) return null;
-  const display = state.views[1];
-  if (piece.plannedRest && !display.violations.some(v => v.code === 'Y18_REST')) return null;
-  const music = computeMusicalityPenalty(piece, display);
-  if (music > base.music + 350 + Math.abs(base.music) * 0.1) return null;
-  const style = display.greenCost / 4 + music / 65;
-  const strength = plans.reduce((sum, p, i) => sum + (i ? 24 : p.value), 0);
-  // An answer has to be worth what it takes from the sound: three notes from the middle of the melody hardly ever are.
-  if (plans.length && strength < style - base.views[1].greenCost / 4 - base.music / 65) return null;
-  return { piece, plans, entries, display, validation: state.views[3], music,
-    warnings: warnings(display), personal: warnings(state.views[3]), value: strength - style };
-}
-
-function better(a, b) {
-  if (!a) return false;
-  if (!b) return true;
-  return (a.warnings.count - b.warnings.count || a.warnings.cost - b.warnings.cost ||
-          a.personal.count - b.personal.count || a.personal.cost - b.personal.cost ||
-          b.value - a.value) < 0;
-}
-
-function insertAnswer(piece, plan) {
-  const notes = piece.voices[plan.voice].notes.slice();
-  notes.splice(plan.index, plan.remove, ...plan.answer);
-  if (plan.delayEntry) notes.splice(0, plan.index);
-  return replaceVoiceInPiece(piece, plan.voice, notes);
-}
-
-// Prefer independent melodic material to a long list of minor variations
-// from the first harmony search. Keep settings with a different Cantus out.
-function startingPoints(original, alternatives, limit) {
-  const settings = [], seen = new Set();
-  for (const p of [original, ...alternatives]) {
-    if (p !== original && (!compatible(p, original) || p.foundation)) continue;
-    const key = p.activeVoiceIds.map(id => p.voices[id].notes.map(n => n.pitch + '/' + n.startStep).join()).join('|');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    settings.push(p);
-    if (settings.length === limit) break;
-  }
-  return settings;
-}
-
-// Reserve part of the budget for answers outside the head and for short
-// subjects, otherwise a perfectly singable fallback may never be tried.
-function shortlist(plans, count) {
-  const long = plans.filter(p => p.answer.length >= 4);
-  const short = plans.filter(p => p.answer.length === 3 && !p.delayEntry);
-  const head = long.filter(p => p.subject.phrase[0].index === 0 && !p.delayEntry);
-  const delayed = long.filter(p => p.delayEntry);
-  const later = long.filter(p => p.subject.phrase[0].index > 0);
-  const first = delayed.slice(0, Math.ceil(count * .18));
-  const choices = [...first, ...head.slice(0, Math.ceil(count * .55) - first.length), ...later.slice(0, Math.ceil(count * .25)),
-                   ...short.slice(0, Math.ceil(count * .20))];
-  return choices.length >= count ? choices : [...new Set([...choices, ...plans])].slice(0, count);
-}
-
-async function polish(piece, plans, options, profile, budget) {
-  const { bar, end } = timeBounds(piece);
-  const cadence = (piece.measures - 2) * bar;
-  const locks = [...piece.activeVoiceIds, 'chord'].map(id => lockWindow(piece, id, cadence, end));
-  for (const plan of plans) {
-    const last = plan.answer.at(-1);
-    locks.push(lockWindow(piece, plan.voice, plan.startStep, last.startStep + last.durationSteps));
-  }
-  const repaired = await repairScore(piece, { dissonance: true, manual: false, budget, locks,
-    shouldCancel: options.shouldCancel, profile: Object.keys(profile).length ? profile : null });
-  return repaired.changed && compatible(repaired.piece, piece) ? repaired.piece : null;
-}
-
-/**
- * Lets the other notes and the harmony adapt to the answers, which stay as they are. An answer that did not fit at
- * first may do so afterwards, and one that did sounds better. Helpers walk several ways at the same time.
- */
-async function adapt(candidates, { ms }, { workerPool, shouldCancel, onPreview }, sparing) {
-  const helpers = workerPool?.size >= 2 ? workerPool.size : 0, copies = helpers ? Math.max(1, Math.ceil(2 * helpers / candidates.length)) : 1;
-  const walks = candidates.flatMap(({ piece, plans }) => Array.from({ length: copies }, (_, i) => ({ piece, plans, seed: i + 1,
-    held: plans.map(({ voice, startStep, answer }) => ({ voice, startStep, endStep: answer.at(-1).startStep + answer.at(-1).durationSteps })) })));
-  const task = ({ piece, seed, held }) => ({ piece, budgetMs: ms, seed, limits: null, sparing, songs: true, held });
-  if (helpers) {
-    const results = await workerPool.map(walks, 'refineScore', task, { shouldCancel });
-    return results.flatMap((result, i) => result ? [{ plans: walks[i].plans, piece: rebuild(walks[i].piece, result) }] : []);
-  }
-  const found = [];
-  for (const walk of walks) {
-    const { piece, ...options } = task(walk), { changed, piece: adapted } = await refineScore(piece, { ...options, shouldCancel, onPreview });
-    if (changed) found.push({ plans: walk.plans, piece: adapted });
-  }
-  return found;
-}
-
-/** The most characteristic answers first, those that already fit before those that do not yet; at most two of the same place. */
-function worthAdapting(accepted, near, count) {
-  const strength = ({ plans: [plan], piece }) => plan.value - (accepted.some(a => a.piece === piece) ? 0 : 15), places = new Map();
-  return [...accepted, ...near.map(({ piece, plan }) => ({ piece, plans: [plan] }))].sort((a, b) => strength(b) - strength(a)).filter(({ plans: [plan] }) => {
-    const place = plan.voice + '/' + plan.startStep, used = places.get(place) ?? 0;
-    places.set(place, used + 1);
-    return used < 2;
-  }).slice(0, count);
-}
-
-async function findAnswers(base, alternatives, subjects, profile, options, sparing) {
-  const budget = budgets[options.effort] ?? budgets.standard;
-  const near = [], accepted = [];
-  const retain = (list, item, size) => {
-    list.push(item);
-    list.sort((a,b) => b.rank - a.rank);
-    if (list.length > size) list.pop();
-  };
-  let best = null, tested = 0;
-  const consider = (piece, plans) => {
-    const candidate = judge(piece, plans, base, profile, sparing);
-    if (!candidate) return;
-    if (plans.length === 1) retain(accepted, { ...candidate, rank: candidate.value }, 6);
-    if (better(candidate, best)) best = candidate;
-  };
-  const settings = startingPoints(base.piece, alternatives, budget.settings);
-  for (const setting of settings) {
-    checkCancel(options);
-    const plans = shortlist(planAnswers(setting, subjects), budget.trials);
-    for (const plan of plans) {
-      if (++tested % 64 === 0) {
-        await new Promise(resolve => setTimeout(resolve, 0));
-        checkCancel(options);
-      }
-      const piece = insertAnswer(setting, plan);
-      const screen = validatePiece(piece, { maxRedCount: 1, skipDetails: true, dissonance: true, sparing,
-        includeInputWarnings: false, includeStrictNotes: false });
-      if (screen.aborted) continue;
-      if (withinBudget(screen, base.views[1])) consider(piece, [plan]);
-      else if (plan.answer.length >= 4 && screen.yellowCount <= base.views[1].yellowCount + 1) {
-        retain(near, { piece, plan, rank: plan.estimate - 12 * screen.redCount - 5 * screen.yellowCount }, 24);
-      }
-    }
-    if (best?.entries[0].count >= 5 && best.plans[0].subject.phrase[0].index === 0 &&
-        !best.warnings.count && accepted.length >= 4) break;
-  }
-
-  const fitting = worthAdapting(accepted, near, budget.fits);
-  if (fitting.length) for (const { piece, plans } of await adapt(fitting, budget, options, sparing)) consider(piece, plans);
-
-  // A single neighbouring tone or chord can prevent an otherwise good
-  // entrance. Protect both the sung answer and the closing cadence.
-  if (!best || best.entries[0].count === 3 || best.warnings.count > 0) {
-    for (const { piece, plan } of near.slice(0, budget.repairs)) {
-      checkCancel(options);
-      const improved = await polish(piece, [plan], options, profile, 95);
-      if (improved) consider(improved, [plan]);
-    }
-  }
-
-  // A second, staggered entrance may share the same subject. Generate it
-  // against the changed score so the voices hear one another.
-  if (best && base.piece.numVoices >= 3) {
-    const one = best;
-    const first = one.plans[0];
-    const separation = timeBounds(one.piece).bar / 2;
-    // Two answers may continue differently after a shared four-note head.
-    const related = subjects.filter(s => s.phrase[0] === first.subject.phrase[0] &&
-      (s === first.subject || Math.min(first.answer.length, s.phrase.length) >= 4));
-    const more = planAnswers(one.piece, related).filter(p => p.voice !== first.voice &&
-      Math.abs(p.startStep - first.startStep) >= separation && Math.abs(p.startStep - first.startStep) <= 6 * separation);
-    for (const plan of more.slice(0, 160)) {
-      checkCancel(options);
-      const next = insertAnswer(one.piece, plan);
-      if (!validatePiece(next, { maxRedCount: 0, dissonance: true, sparing }).redCount) consider(next, [first, plan]);
-    }
-    if (best !== one) for (const { piece, plans } of await adapt([best], budget, options, sparing)) consider(piece, plans);
-  }
-  if (best?.warnings.count) {
-    const improved = await polish(best.piece, best.plans, options, profile, 100 + budget.repairs * 35);
-    if (improved) consider(improved, best.plans);
-  }
-  // A phrase break can make the approach to a preferred subject singable
-  // even when a continuous line failed. Validate the entire setting again.
-  if (options.allowInternalRests) {
-    for (const { piece, plan } of near) {
-      if (plan.delayEntry) continue;
-      const entry = identifyEntry(piece, plan.subject, plan.voice, plan.startStep);
-      if (entry) accepted.push({ piece, entries: [entry], plans: [plan], retry: true });
-    }
-  }
-  return { best, accepted };
-}
-
-function* breaths(setting) {
-  const { piece, entries } = setting;
+/** All places where a rest might stand: settled before and after, never over a suspension, never so that a voice is left alone. */
+function* breaths(piece) {
   const { bar } = timeBounds(piece);
   const quarter = piece.stepsPerQuarter ?? 1;
   const limit = (piece.measures - 2) * bar;
@@ -22933,17 +23143,13 @@ function* breaths(setting) {
     if (['cantus', 'melody', 'sp4'].includes(role)) continue;
     for (let i = 2; i < notes.length - 1; i++) {
       const after = notes[i], end = after.startStep;
-      if (end >= limit || end % quarter) continue;
-      const announces = entries.some(e => e.voice === voice && e.startStep === end);
-      if (setting.retry && !announces) continue;
-      if (!announces && end % bar) continue;
+      if (end >= limit || end % bar) continue;
       for (let j = i - 1; j > 0; j--) {
         const before = notes[j - 1], start = notes[j].startStep;
         if (start < bar || end - start > (piece.numVoices === 2 ? bar / 2 : bar)) break;
-        if (start % quarter || end - start < quarter || (end - start < bar / 2 && !announces && piece.numVoices > 2)) continue;
+        if (start % quarter || end - start < quarter || (end - start < bar / 2 && piece.numVoices > 2)) continue;
         if (before.crossesBarline || after.crossesBarline || before.pitch === after.pitch ||
             Math.abs(before.pitch - after.pitch) > 7 || notes.slice(j, i).some(n => n.crossesBarline)) continue;
-        if (entries.some(e => e.voice === voice && start < e.endStep && e.startStep < end)) continue;
         // Never interrupt a suspension, leave silence or expose a lone
         // line in a texture of three or more parts.
         let supported = true;
@@ -22958,86 +23164,62 @@ function* breaths(setting) {
         edited.splice(j, i - j);
         const trial = replaceVoiceInPiece(piece, voice, edited);
         trial.plannedRest = { voice, startStep: start, endStep: end };
-        yield { trial, announces, measured: end - start === bar / 2 };
+        yield { trial, measured: end - start === bar / 2 };
       }
     }
   }
 }
 
-function addBreath(solutions, base, profile, options, sparing) {
+/** The finished setting with a few of its notes left out for one rest, or null. */
+function withBreath(piece, options, profile, sparing) {
+  const base = review(piece, profile, false, sparing);
+  if (base.views.some(view => view.aborted || view.redCount)) return null;
+  const music = computeMusicalityPenalty(piece, base.views[1]);
   let best = null;
-  for (const setting of solutions) {
-    for (const { trial, announces, measured } of breaths(setting)) {
-      checkCancel(options);
-      if (validatePiece(trial, { maxRedCount: 0, dissonance: true, sparing }).redCount) continue;
-      const candidate = judge(trial, setting.plans, base, profile, sparing);
-      if (!candidate) continue;
-      const { voice, startStep, endStep } = trial.plannedRest;
-      const labels = candidate.display.nctMap.get(voice);
-      const spans = trial.voices[voice].atStep;
-      if (![startStep - 1, endStep].every(s => labels?.[spans[s].noteIndex]?.type === 'chord')) continue;
-      // When both options are on, prefer a rest that actually introduces
-      // the subject. Elsewhere require a real saving in existing warnings.
-      if (setting.entries.length && !announces && candidate.warnings.count >= base.views[1].yellowCount) continue;
-      candidate.value += (announces ? 24 : 0) + (measured ? 3 : 0);
-      if (better(candidate, best)) best = candidate;
-    }
+  for (const { trial, measured } of breaths(piece)) {
+    checkCancel(options);
+    if (validatePiece(trial, { maxRedCount: 0, dissonance: true, sparing }).redCount) continue;
+    const state = review(trial, profile, false, sparing), display = state.views[1];
+    if (!state.views.every((view, i) => withinBudget(view, base.views[i])) || !preservesTexture(state, base) || !display.violations.some(({ code }) => code === 'Y18_REST')) continue;
+    const { voice, startStep, endStep } = trial.plannedRest, labels = display.nctMap.get(voice), spans = trial.voices[voice].atStep;
+    if (![startStep - 1, endStep].every(step => labels?.[spans[step].noteIndex]?.type === 'chord')) continue;
+    const { count, cost } = warnings(display), sound = computeMusicalityPenalty(trial, display);
+    if (sound > music + 350 + Math.abs(music) * 0.1) continue;
+    const order = [count, cost, display.greenCost / 4 + sound / 65 - (measured ? 3 : 0)];
+    if (!best || order.map((x, i) => x - best.order[i]).find(Boolean) < 0) best = { piece: trial, order };
   }
-  return best;
-}
-
-/** One search under one reading of the rules: `sparing` does without the freedoms of SPARED (validator.js). */
-async function search(piece, alternatives, options, profile, sparing) {
-  let base = review(piece, profile, false, sparing);
-  const safe = setting => setting.views.every(v => !v.aborted && !v.redCount);
-  if (!safe(base)) {
-    // Even a custom profile that turns a red rule off cannot admit a red
-    // exercise. Try a complete, compatible finalist before falling back.
-    base = startingPoints(piece, alternatives, 8).slice(1)
-      .map(p => review(p, profile, false, sparing)).filter(safe)
-      .sort((a,b) => a.views[1].yellowCost - b.views[1].yellowCost)[0];
-    if (!base) return { reason: 'unsafe' };
-  }
-  base.music = computeMusicalityPenalty(base.piece, base.views[1]);
-  let best = null, accepted = [], reason;
-  if (options.imitation) {
-    const subjects = cantusSubjects(base.piece);
-    if (subjects.length) ({ best, accepted } = await findAnswers(base, alternatives, subjects, profile, options, sparing));
-    if (!best) reason = subjects.length ? 'quality' : 'unsuitable';
-  }
-  if (options.allowInternalRests) {
-    const solutions = best ? [best, ...accepted] : [...accepted, { piece: base.piece, entries: [], plans: [] }];
-    const breathing = addBreath(solutions, base, profile, options, sparing);
-    if (breathing && (!best || better(breathing, best))) best = breathing;
-    if (best?.entries.length) reason = undefined;
-  }
-  checkCancel(options);
-  return { base, best, reason };
+  return best?.piece ?? null;
 }
 
 /**
- * Looks for a voice that takes up a phrase of the given line (`imitation`), and for one rest inside a voice
- * (`allowInternalRests`). Where nothing suitable is found, the setting stays as it is and the report says why.
- * Like every search it begins sparingly (judge.js), unless the setting itself could not do without the freedoms: then they
- * would count as warnings that a real one might take the place of. What is reported follows the rule text.
+ * Fulfils the two wishes for a finished setting. `report.entries`: who takes up the given line where (identifyAnswer),
+ * `report.added`: how many bars it sings on for, `report.rest`: the rest within a voice.
  */
-async function shapeEntries(result, alternatives, options, profile = {}) {
+async function shapeEntries(result, options, profile = {}) {
   checkCancel(options);
-  const report = { entries: [], restsRequested: Boolean(options.allowInternalRests) };
-  const count = sparing => validatePiece(result.piece, { dissonance: true, sparing }).yellowCount, sparing = count(true) === count(false);
-  let found = await search(result.piece, alternatives, options, profile, sparing);
-  if (sparing && (found.reason === 'unsafe' || found.reason === 'quality')) found = await search(result.piece, alternatives, options, profile, false);
-  const { base, best, reason } = found;
-  if (reason) report.reason = reason;
-  if (!best && (!base || base.piece === result.piece)) return { ...result, entryReport: report };
-  const { piece, entries } = best ?? { piece: base.piece, entries: [] };
-  report.entries = entries.sort((a,b) => a.startStep - b.startStep);
+  const report = { entries: [] };
+  let { piece } = result, sparing = true;
+  if (options.imitation) {
+    const settings = await withAnswers(piece, options, profile);
+    if (settings.length) {
+      const best = await polished(settings, options);
+      checkCancel(options);
+      report.added = best.piece.measures - piece.measures;
+      ({ piece, entries: report.entries, sparing } = best);
+    } else report.missing = true;
+  }
+  if (options.allowInternalRests && !report.entries.length) {
+    const settings = await withRest(piece, options, profile), count = sparing => validatePiece(piece, { dissonance: true, sparing }).yellowCount;
+    if (settings.length) ({ piece, sparing } = await polished(settings, options));
+    else piece = withBreath(piece, options, profile, count(true) === count(false)) ?? piece;
+  }
   if (piece.plannedRest) report.rest = piece.plannedRest;
+  if (piece === result.piece) return { ...result, entryReport: report };
   const reference = validatePiece(piece, { dissonance: true, sparing: false }), validation = evaluateProfile(reference, profile);
   const music = computeMusicalityPenalty(piece, reference);
-  const next = { ...result, piece, keyCtx: piece.keyCtx, validation, musicalityPenalty: music,
-    entryReport: report, motif: motifReply(piece) };
-  if (next.fallbackTier === 'best_effort') next.fallbackTier = 'expanded';
+  const next = { ...result, piece, keyCtx: piece.keyCtx, validation, musicalityPenalty: music, entryReport: report, motif: motifReply(piece) };
+  if (report.entries.length) next.fallbackTier = sparing ? 'strict' : 'expanded';
+  else if (next.fallbackTier === 'best_effort') next.fallbackTier = 'expanded';
   if (Object.keys(profile).length) {
     next.reference = reference;
     next.score = profileRank(validation, music, piece.harmonicRhythm === 'half-bars');
@@ -23045,6 +23227,8 @@ async function shapeEntries(result, alternatives, options, profile = {}) {
   return next;
 }
 
+__exports.runAnswerTask = runAnswerTask;
+__exports.identifyAnswer = identifyAnswer;
 __exports.shapeEntries = shapeEntries;
 },
 "src/solver/solver.js": function(__exports, __require) {
@@ -23248,9 +23432,19 @@ async function solveCounterpoint(options, plannedEntries = null) {
     options.onProgress?.({ ...info, percent, elapsedMs: Date.now() - started });
   };
   const looksAgain = options.effort === 'deep' && !dissonance && !options.foundation && !options.donor;
-  // Asked for by the user only (imitation.js): it starts from the finished setting and from those that came near it.
-  const settings = (options.imitation || options.allowInternalRests) && !options.foundation && !options.donor ? [] : null;
-  let result = await solvePass({ ...options, looksAgain, onProgress: info => progress(info, info.percent) }, profile, dissonance, settings);
+  const wishes = (options.imitation || options.allowInternalRests) && !options.foundation && !options.donor;
+  if (wishes && options.imitation) {
+    // All voices are written anew around their answers (imitation.js). Key, register and rhythms come from a quick setting.
+    const quick = await solvePass({ ...options, effort: 'fast', looksAgain: false, onProgress: info => progress(info, info.percent * 0.4) }, profile, dissonance);
+    progress({ phase: 'lns', message: 'Alle Stimmen setzen nacheinander mit der Melodie ein …' }, 41);
+    const answered = await shapeEntries(quick, { ...options, onProgress: share => progress({ phase: 'lns', message: 'Alle Stimmen setzen nacheinander mit der Melodie ein …' }, 41 + Math.round(58 * share)) }, profile);
+    if (!answered.entryReport.missing) {
+      Object.assign(answered, { effort: options.effort ?? 'standard', elapsedMs: Date.now() - started });
+      options.onProgress?.({ phase: 'done', percent: 100, message: 'Fertig', elapsedMs: answered.elapsedMs });
+      return answered;
+    }
+  }
+  let result = await solvePass({ ...options, looksAgain, onProgress: info => progress(info, info.percent) }, profile, dissonance);
   if (!result) return null; // only an `optional` foundation may fail
   // The editor also judges simultaneous attacks. Preserve the normal winner
   // unless a second search removes a visible warning without other losses.
@@ -23264,9 +23458,9 @@ async function solveCounterpoint(options, plannedEntries = null) {
     }
   }
   if (!options.foundation) reportByText(result, profile, asShown);
-  if (settings && !result.piece.foundation) {
-    progress({ phase: 'lns', message: 'Eine Gegenstimme greift die Melodie auf …' }, 99);
-    result = await shapeEntries(result, settings, options, profile);
+  if (wishes) {
+    result = await shapeEntries(result, { ...options, imitation: false }, profile);
+    if (options.imitation) result.entryReport.missing = true;
   }
   result.effort = options.effort ?? 'standard';
   result.elapsedMs=Date.now()-started;
@@ -23283,7 +23477,7 @@ function reportByText(result, profile, dissonance) {
   result.score = profileRank(result.validation, result.musicalityPenalty, result.piece.harmonicRhythm === 'half-bars');
 }
 
-async function solvePass(options, profile, dissonance, settings = null) {
+async function solvePass(options, profile, dissonance) {
   const custom=Object.keys(profile).length>0;
   const finalists = [];
   const explore = !options.foundation && !options.donor;
@@ -23320,7 +23514,6 @@ async function solvePass(options, profile, dissonance, settings = null) {
     const written = await writeAnew(result, { ...options, barred }, custom ? profile : null, dissonance, last);
     barred = written.barred;
     if (written.settings.length) sparing = written.sparing;
-    settings?.unshift(...written.settings);
     return written.settings;
   };
   const patient = options.effort !== 'fast';
@@ -23353,7 +23546,6 @@ async function solvePass(options, profile, dissonance, settings = null) {
   } else if (explore && (wanted() || (patient && !custom && !waits && !options.inVain))) await rewrite(false);
   if (explore && wanted(false)) result.inVain = !(await rewrite(true)).length; // then a second pass need not try again
   if (explore) {
-    settings?.push(...finalists);
     chooseVariants(result, finalists, {
       profile, effort: options.effort,
       dissonance, sparing,
@@ -27694,7 +27886,7 @@ const { solveCounterpoint } = __require("src/solver/solver.js");
 const { composeAround } = __require("src/solver/composeAround.js");
 const { repairScore } = __require("src/solver/repair.js");
 const { timeBounds } = __require("src/theory/meter.js");
-const { buildPiece } = __require("src/theory/score.js");
+const { buildPiece, plannedAt } = __require("src/theory/score.js");
 const { assertLocks, lockSteps } = __require("src/theory/locks.js");
 const { validatePiece } = __require("src/solver/judge.js");
 const { evaluateProfile } = __require("src/validator/ruleProfile.js");
@@ -27746,7 +27938,7 @@ function combineScores(piece, donor, locks) {
       spliceEvents(notes,scaled(donor.voices[id].notes,b),windows(id))};
   }
   const harmonies=spliceEvents(scaled(piece.harmonies,a),scaled(donor.harmonies,b),windows('chord'));
-  const result=buildPiece({...piece,voices,harmonies,stepsPerQuarter,
+  const result=buildPiece({...piece,...plannedAt(piece,step=>step*a),voices,harmonies,stepsPerQuarter,
     pickupSteps:piece.pickupSteps*a||0,finalSteps:piece.finalSteps*a||0});
   assertLocks(piece,result,locks);
   return result;
@@ -28130,6 +28322,7 @@ const { recompose } = __require("src/solver/recompose.js");
 const { solveCounterpoint, runElaborateSkeletonTask, runFloridTask, runPolishTask, runSkeletonTask } = __require("src/solver/solver.js");
 const { createFixedMeasureWorkerContext, runFixedMeasureGroupTask } = __require("src/solver/fixedMelody.js");
 const { runRefineTask } = __require("src/solver/refine.js");
+const { runAnswerTask } = __require("src/solver/imitation.js");
 const { runWriteTask } = __require("src/solver/rewrite.js");
 const { WorkerPool, attachHelperPort } = __require("src/worker/solverPool.js");
 let cancelCurrent = false;
@@ -28142,6 +28335,7 @@ const HELPER_HANDLERS = {
   polishScore: (task) => runPolishTask(task),
   refineScore: (task) => runRefineTask(task),
   writeScore: (task, shouldCancel) => runWriteTask(task, shouldCancel),
+  writeAnswers: (task, shouldCancel) => runAnswerTask(task, shouldCancel),
   searchFlorid: (task, shouldCancel) => runFloridTask(task, shouldCancel),
   initFixedContext: (init) => {
     fixedWorkerContexts.set(init.ctxId, createFixedMeasureWorkerContext(init));
@@ -28433,8 +28627,8 @@ const DICT = Object.freeze({
     autoTransposeLabel: 'Adapt cantus to voice range',
     musicaFictaLabel: 'Musica Ficta (cadential leading tones & Picardy third)',
     halfBarHarmonyLabel: 'Allow additional chord changes on beat 3',
-    imitationLabel: 'Imitation: another voice takes up the melody',
-    internalRestsLabel: 'Allow one rest within a voice (counts as a yellow finding, §18)',
+    imitationLabel: 'Imitation: the other voices enter one after the other with the melody (may add bars)',
+    internalRestsLabel: 'One rest within a voice (counts as a yellow finding, §18)',
     effortLabel: 'Effort',
     solveBtn: 'Generate counterpoint',
     cancelBtn: 'Cancel',
@@ -28586,8 +28780,8 @@ const DICT = Object.freeze({
     autoTransposeLabel: 'Vorgabe an die Stimmlage anpassen',
     musicaFictaLabel: 'Musica Ficta (Kadenz-Leittöne & Picardische Terz)',
     halfBarHarmonyLabel: 'Zusätzliche Akkordwechsel auf Schlag 3 erlauben',
-    imitationLabel: 'Imitation: Eine Gegenstimme greift die Melodie auf',
-    internalRestsLabel: 'Eine Pause innerhalb einer Stimme zulassen (zählt als Gelb, §18)',
+    imitationLabel: 'Imitation: Alle Gegenstimmen setzen nacheinander mit der Melodie ein (bei Bedarf mit Zusatztakten)',
+    internalRestsLabel: 'Eine Pause innerhalb einer Stimme (zählt als Gelb, §18)',
     effortLabel: 'Gründlichkeit',
     solveBtn: 'Kontrapunkt berechnen',
     cancelBtn: 'Abbrechen',
@@ -34484,7 +34678,7 @@ const TOPICS_DE = {
   8: 'Beim Dreiklang entscheidet der Basston über die Umkehrung. Für C-Dur ergeben sich mit C, E und G im Bass Grundstellung, Sextakkord und Quartsextakkord. Vermeide übermäßige Dreiklänge und Septakkorde. Der Dominantseptakkord ist im vorletzten Takt ab vier Stimmen möglich, bei weniger Stimmen auch dann, wenn eine vorgegebene Liedmelodie selbst die Septime singt.',
   11: 'Der Stimmumfang umfasst alle erreichbaren Töne. Die Lage beschreibt, wo eine Stimme gerade innerhalb dieses Umfangs singt. Derselbe Ton kann für den Bass hoch und für den Alt tief liegen.',
   17: 'Die Taktart bestimmt, wie du die Spezies in Notenwerte übersetzt. In der zweiten Spezies stehen im 3/4-Takt drei Viertel, im 2/2-Takt zwei Halbe und im 6/4-Takt zwei punktierte Halbe. Bei einer Liedmelodie kann die erste Spezies einen Ton am Akkordwechsel innerhalb des Takts teilen.',
-  18: 'Der Cantus beginnt ohne Pause. In der zweiten und vierten Spezies beginnt die Gegenstimme im 2/2-Takt nach einer halben Pause. In der dritten Spezies ist im 4/4-Takt eine Viertelpause der übliche Anfang. Nach dem Einsatz sind keine weiteren Pausen vorgesehen. Ohne Cantus ist der Beginn freier.',
+  18: 'Der Cantus beginnt ohne Pause. In der zweiten und vierten Spezies beginnt die Gegenstimme im 2/2-Takt nach einer halben Pause. In der dritten Spezies ist im 4/4-Takt eine Viertelpause der übliche Anfang. Nach dem Einsatz sind keine weiteren Pausen vorgesehen. Ohne Cantus ist der Beginn freier. Mit dem Häkchen für Imitation darf auch eine Stimme in ganzen Noten pausieren, bis sie mit dem Anfang der Melodie einsetzt.',
   19: 'Der letzte Takt bringt auch schnell bewegte Stimmen zur Ruhe. Im 3/4-Takt dauert der Schlusston eine punktierte Halbe, im 4/4-Takt eine Ganze.',
   20: 'Bei gemischten Spezies kann zum Beispiel eine Stimme in Halben gehen, während eine andere Viertel singt. Jede Stimme behält dabei die Regeln ihrer eigenen Spezies.',
   21: 'Im 4/4-Takt kann eine Halbe von einem Viertel und zwei Achteln gefolgt werden. Stehen zwei Viertel vor einer Halben, bindest du die Halbe gewöhnlich in den nächsten Takt. Im vorletzten Takt oder wenn eine andere Stimme auf Schlag drei einsetzt, darf die Bindung fehlen.',
@@ -37485,7 +37679,7 @@ function updateRecomposeControl(data) {
   hint.hidden = !hint.textContent;
 }
 
-/** Tells where another voice takes up the given line, or why none does (imitation.js). */
+/** Tells where the other voices take up the given line, and where one of them rests (imitation.js). */
 function showEntries(piece, report) {
   const output = document.getElementById('entryReport');
   output.hidden = !report;
@@ -37496,14 +37690,14 @@ function showEntries(piece, report) {
     const label = barLabel(piece, Math.floor(step / bar), getLang()), beat = 1 + (step % bar) / (piece.stepsPerQuarter ?? 1);
     return (piece.pickupSteps && step < bar ? label : uiText('Takt ', 'bar ') + label) + uiText(', Schlag ', ', beat ') + beat.toLocaleString(getLang());
   };
-  const lines = report.entries.map(e => 'Imitation: ' + voiceName(e.voice) + uiText(' greift ab ', ' takes up from ') + when(e.startStep)
-    + uiText(' die ', ' the ') + e.count + uiText(' Töne auf, die im ', ' notes that begin in ') + voiceName(e.sourceVoice)
-    + uiText(' ab ', ' at ') + when(e.sourceStep) + uiText(' stehen', '') + (e.exact ? '' : uiText(' (leitereigen angepasst)', ' (adapted to the scale)')));
-  if (report.reason === 'unsafe') lines.push(uiText('Keine Imitation, weil der Satz noch rote Befunde hat.', 'No imitation, because the setting still has red findings.'));
-  if (report.reason === 'unsuitable') lines.push(uiText('Keine Imitation: Die Melodie hat kein Motiv, das man wiedererkennen würde.', 'No imitation: the melody has no motif that could be recognized.'));
-  if (report.reason === 'quality') lines.push(uiText('Keine Imitation gefunden, die den Satz nicht verschlechtert hätte.', 'No imitation found that would not have made the setting worse.'));
+  const degrees = uiText(['derselben Stufe', 'der Sekunde', 'der Terz', 'der Quarte', 'der Quinte', 'der Sexte', 'der Septime'],
+    ['the same degree', 'the second', 'the third', 'the fourth', 'the fifth', 'the sixth', 'the seventh']);
+  const lines = report.entries.map(e => 'Imitation: ' + voiceName(e.voice) + uiText(' ab ', ' from ') + when(e.startStep) + ', ' + e.count + uiText(' Töne auf ', ' notes on ') + degrees[e.degree]
+    + (e.from ? uiText(', nach der Melodie ab ', ', after the melody from ') + when(e.sourceStep) : '')
+    + (e.inverted ? uiText(', in der Umkehrung', ', in contrary motion') : e.tonal ? uiText(', Quinte und Quarte getauscht', ', fifth and fourth exchanged') : ''));
+  if (report.added) lines.push(uiText(`Dafür singt die Melodie ${report.added} Takte weiter`, `The melody sings on for ${report.added} bars to make room`));
+  if (report.missing) lines.push(uiText('Mit diesen Stimmen ließ sich keine Imitation schreiben', 'No imitation could be written for these voices'));
   if (report.rest) lines.push(uiText('Neuer Einsatz nach einer Pause: ', 'New entry after a rest: ') + voiceName(report.rest.voice) + ', ' + when(report.rest.endStep));
-  else if (report.restsRequested) lines.push(uiText('Keine Pause eingefügt, der Satz gelang ohne sie besser.', 'No rest added, the setting came out better without one.'));
   output.textContent = lines.join(' · ');
 }
 
@@ -37542,7 +37736,7 @@ function refreshLocalizedResult(data) {
   }
   if (checked) summary.unshift(uiText('Geprüft','Checked'));
   if (!checked && fallbackTier === 'best_effort') summary.push(t('statusBestEffort'));
-  else if (!checked && !custom && validation.yellowCount) summary.push(t('statusFewest'));
+  else if (!checked && !custom && validation.yellowCount > (data.entryReport?.rest ? 1 : 0)) summary.push(t('statusFewest')); // the rest was asked for
   if (!checked) summary.push(`${(elapsedMs / 1000).toFixed(2)} s`);
   if (blank) document.getElementById('statusBanner').hidden = true;
   else setStatus(summary.join(' · '), validation.redCount || validation.yellowCount || exceptions.length ? 'warn' : 'success');

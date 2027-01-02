@@ -23,7 +23,7 @@ export const FLORID_ENTRIES_3_4 = [
   rhythm([2], { rest: 4, tieOut: true }),
 ];
 
-const FLORID_RHYTHMS = [
+export const FLORID_RHYTHMS = [
   rhythm([4, 4]), rhythm([2, 2, 2, 2]), rhythm([4, 2, 2]),
   rhythm([6, 2]), rhythm([4, 2, 1, 1]), rhythm([6, 1, 1]),
   rhythm([2, 2, 4], { needsThirdBeat: true }), rhythm([2, 1, 1, 4], { needsThirdBeat: true }),
@@ -40,7 +40,7 @@ const FLORID_RHYTHMS = [
   rhythm([2, 1, 1, 2, 2], { tieIn: true }),
 ];
 
-const FLORID_RHYTHMS_3_4 = [
+export const FLORID_RHYTHMS_3_4 = [
   rhythm([4, 2]),
   rhythm([2, 4]),
   rhythm([2, 2, 2]),

@@ -1,190 +1,157 @@
 /**
- * The beginning of the given line as a subject (soggetto) that other voices take up, one after the other.
- *
- * An answer may begin on any degree. Its steps on the staff stay the same and its semitones follow the mode: Zarlino's
- * *imitatione*. Where they stay the same as well it is a *fuga*. A leap between the final and the fifth above it may also
- * be answered the other way round, a fifth with a fourth: what later was called a tonal answer, known from Josquin's time on.
+ * A point of imitation as Josquin wrote them: one voice after the other sings the whole subject, in its own note values, from
+ * its first note on and on the same beat, at the unison, octave, fifth or fourth. (In 148 such openings of his time, 430
+ * entries: 81 % keep every note value, 97 % stand in one of these intervals, 99 % enter in consonance with all voices.)
  */
-import { diatonicPos, mod12 } from './key.js';
+import { lockWindow } from './locks.js';
+import { VOICE_IDS } from './constants.js';
+import { diatonicPos, getIntervalLookup, mod12 } from './key.js';
 
-export const LEAST_ANSWER = 4; // with fewer notes nobody recognizes a melody
-
-/** The place of a note on the staff; its written name counts where there is one. */
-export function staffPosition({ pitch, spelling }, keyCtx) {
-  if (spelling && Number.isInteger(spelling.octave) && /^[A-G]$/.test(spelling.step)) return 7 * spelling.octave + 'CDEFGAB'.indexOf(spelling.step);
-  return diatonicPos(pitch, keyCtx);
-}
-
-const degreeOf = (position, keyCtx) => ((position - diatonicPos(keyCtx.root, keyCtx)) % 7 + 7) % 7;
 const endOf = note => note.startStep + note.durationSteps;
 
-/**
- * The notes of the given line that make up its subject: up to the first rest, every tone that is struck several times in a
- * row counted once (`merged` tells whether there are such tones).
- */
-export function subjectOf(line) {
-  const notes = [];
-  let merged = false;
-  for (const [i, note] of line.entries()) {
-    if (i && endOf(line[i - 1]) !== note.startStep) break;
-    if (i && line[i - 1].pitch === note.pitch) { merged = true; continue; }
-    notes.push(note);
-  }
-  return { notes, merged };
-}
-
-/** Whether these staff steps can be told from a mere scale or a see-saw. */
-const isTelling = steps => {
-  const moves = steps.slice(1).map((step, i) => step - steps[i]);
-  return new Set(steps).size >= 3 && (moves.some(move => Math.abs(move) > 1) || (moves.some(move => move > 0) && moves.some(move => move < 0)));
-};
-
-/**
- * The shapes an answer may have: staff steps counted from its first note, `from` which note of the subject on, and whether
- * it may begin at a certain place. The first shape keeps every interval of the beginning. `tonal` answers a fifth with a
- * fourth or the reverse. With `free` there are also those that help where a species cannot sing the beginning as it is:
- * `inverted`, in contrary motion (syncopations cannot rise by step, but they love to fall), and telling turns from
- * further on in the melody.
- */
-export function shapesOf(subject, keyCtx, free = false) {
-  const places = subject.notes.map(note => staffPosition(note, keyCtx)), steps = places.map(place => place - places[0]), anywhere = () => true;
-  const shapes = [{ steps, from: 0, startsAt: anywhere }];
-  for (let i = 1; i < Math.min(3, steps.length); i++) {
-    const leap = steps[i] - steps[i - 1], from = degreeOf(places[i - 1], keyCtx), to = degreeOf(places[i], keyCtx);
-    if (Math.abs(leap) !== 3 && Math.abs(leap) !== 4) continue;
-    if (!(from === 0 && to === 4) && !(from === 4 && to === 0)) break;
-    const change = Math.sign(leap) * (7 - 2 * Math.abs(leap)), before = steps[i - 1];
-    shapes.push({ steps: steps.map((step, j) => j < i ? step : step + change), from: 0, tonal: true, startsAt: place => degreeOf(place + before, keyCtx) === to });
-    break;
-  }
-  if (!free) return shapes;
-  const mirrored = list => list.map(step => 0 - step);
-  shapes.push({ steps: mirrored(steps), from: 0, inverted: true, startsAt: anywhere });
-  for (let from = 1; from + LEAST_ANSWER <= steps.length && shapes.length < 24; from++) {
-    const later = steps.slice(from).map(step => step - steps[from]);
-    if (!isTelling(later.slice(0, LEAST_ANSWER))) continue;
-    shapes.push({ steps: later, from, startsAt: anywhere }, { steps: mirrored(later), from, inverted: true, startsAt: anywhere });
-  }
-  return shapes;
+/** The subject so many steps of the scale higher, or null where the key has no such tone. Raised and lowered tones stay so. */
+export function movedBy(subject, steps, keyCtx) {
+  if (!steps) return subject;
+  const places = new Map();
+  for (let pitch = 0; pitch < 128; pitch++) if (keyCtx.baseScalePcs.includes(mod12(pitch))) places.set(diatonicPos(pitch, keyCtx), pitch);
+  const moved = subject.map(note => {
+    const place = diatonicPos(note.pitch, keyCtx), pitch = places.get(place + steps) + note.pitch - places.get(place);
+    return { ...note, pitch };
+  });
+  return moved.every(({ pitch }) => keyCtx.allowedPcs.has(mod12(pitch))) ? moved : null;
 }
 
 /**
- * Ways for a cantus to sing on for so many more whole notes when its answers need the room, the best first: the beginning
- * of the melody once more where it joins on and closes well, else a leap that steps fill again, a step above or below the
- * final before the end.
+ * Whether a line may take these steps: none wider than an octave, no tritone, no seventh. Repeated tones are welcome. Nor does
+ * it outline a tritone within four notes that the subject itself has not (C D F from F upwards: F G B).
  */
-export function continuationsOf(line, bars, keyCtx, range) {
-  const places = new Map(), pitches = line.map(note => note.pitch), low = Math.max(range.min, Math.min(...pitches) - 2), high = Math.min(range.max, Math.max(...pitches) + 2);
-  for (let p = low; p <= high; p++) if (keyCtx.baseScalePcs.includes(mod12(p))) places.set(diatonicPos(p, keyCtx), p);
-  const shape = line.map(note => staffPosition(note, keyCtx)), last = shape.at(-1), final = diatonicPos(keyCtx.root, keyCtx), found = [];
-  const isFinal = place => (place - final) % 7 === 0;
-  const again = [[shape[0], 1], [shape[0], 0]].map(([first, skip]) => shape.slice(skip, skip + bars).map(place => place + (skip ? last - first : 0))); // joined to the last note, or after it
-  const extend = (way, cost) => {
-    const now = way.length ? way.at(-1) : last, before = way.length > 1 ? way.at(-2) : way.length ? last : shape.at(-2), rest = bars - way.length;
-    if (!rest) {
-      const isAgain = again.some(other => other.length === bars && other.every((place, i) => place === way[i]));
-      found.push({ cost: cost - (isAgain && bars > 2 ? 12 : 0), way });
-      return;
+function isSingable(notes, keyCtx, subject = notes) {
+  const iv = getIntervalLookup(keyCtx), isTritone = (line, i, j) => Math.abs(line[i].pitch - line[j].pitch) === 6;
+  for (let i = 0; i < notes.length; i++) for (let j = i + 2; j < Math.min(notes.length, i + 4); j++) if (isTritone(notes, i, j) && !isTritone(subject, i, j)) return false;
+  return notes.every((note, i) => {
+    if (!i) return true;
+    const size = Math.abs(note.pitch - notes[i - 1].pitch), { genericInterval, isAugOrDim } = iv(notes[i - 1].pitch, note.pitch);
+    return size <= 12 && genericInterval !== 7 && !(isAugOrDim && size > 0);
+  });
+}
+
+/**
+ * Whether two voices that sing these notes agree: what they strike together is consonant, a dissonance passes by step off the
+ * half notes or is held over and resolved by step downwards, no perfect interval follows its like, and they do not meet on one
+ * tone at a barline. `isBass(t)`: whether the lower one is the lowest voice that sounds then; above it a fourth is a dissonance.
+ */
+export function agree(upper, lower, isBass, keyCtx, { quarter, bar }) {
+  const iv = getIntervalLookup(keyCtx), half = 2 * quarter, isStep = (a, b) => a !== b && Math.abs(a - b) <= 2 && iv(a, b).genericInterval === 2;
+  const at = (notes, t) => notes.findIndex(note => note.startStep <= t && endOf(note) > t), rubs = (semi, t) => [1, 2, 10, 11].includes(semi) || ((semi === 5 || semi === 6) && isBass(t));
+  const onsets = [...new Set([...upper, ...lower].map(({ startStep }) => startStep))].sort((a, b) => a - b);
+  let before = null, crossed = 0;
+  for (const t of onsets) {
+    const i = at(upper, t), j = at(lower, t);
+    if (i < 0 || j < 0) { before = null; continue; }
+    const a = upper[i], b = lower[j], semi = mod12(a.pitch - b.pitch), newA = a.startStep === t, newB = b.startStep === t;
+    if (a.pitch < b.pitch && ++crossed > 2) return false;
+    if (a.pitch === b.pitch && t % bar === 0) return false; // §53
+    if (rubs(semi, t)) {
+      if (newA && newB) return false;
+      const [notes, k, other, l] = newA ? [upper, i, lower, j] : [lower, j, upper, i], note = notes[k], held = other[l], onBeat = t % half === 0;
+      const passes = !onBeat && note.durationSteps <= quarter && k > 0 && isStep(notes[k - 1].pitch, note.pitch) && (!notes[k + 1] || isStep(note.pitch, notes[k + 1].pitch));
+      const resolves = onBeat && k > 0 && endOf(held) - t <= half && t - held.startStep >= endOf(held) - t && endOf(held) % bar !== 0 
+        // §65: into no tone that sounds already, unless in the bass far below
+        && (!other[l + 1] || (isStep(held.pitch, other[l + 1].pitch) && other[l + 1].pitch < held.pitch && (mod12(other[l + 1].pitch - note.pitch) !== 0 || (held.pitch - note.pitch > 2 && isBass(t)))));
+      if (!passes && !resolves) return false;
     }
-    for (const place of places.keys()) {
-      const move = place - now, size = Math.abs(move), turned = Math.sign(now - before) !== Math.sign(move), leapt = Math.abs(now - before);
-      if (!move || size > 4 || Math.abs(places.get(place) - (places.get(now) ?? pitches.at(-1))) === 6) continue;
-      if (rest === 1 && (!isFinal(place) || (move !== -1 && !(move === 1 && keyCtx.hasLeadingTone && mod12(places.get(now)) === keyCtx.leadingTonePc)))) continue;
-      if (leapt > 2 && (size > 2 || !turned)) continue; // a leap is filled again
-      if (size > 1 && leapt > 1 && !turned) continue;
-      const earlier = way.length > 2 ? way.at(-3) : way.length === 2 ? last : shape.at(-4 + way.length);
-      if (place === before && now === earlier) continue; // no see-saw
-      extend([...way, place], cost + [0, 0, 3, 5, 6][size] + (place === before ? 6 : 0) + (rest > 1 && isFinal(place) ? 7 : 0) + (rest === 1 && move === 1 ? 3 : 0) + (turned || size === 1 ? 0 : 3));
+    if (before && newA && newB && (semi === 0 || semi === 7)) {
+      const moved = a.pitch !== before.a && b.pitch !== before.b;
+      if (moved && mod12(before.a - before.b) === semi) return false;
+      if (moved && isBass(t) && (a.pitch > before.a) === (b.pitch > before.b) && Math.abs(a.pitch - before.a) > 2) return false;
     }
-  };
-  if (bars <= 8) extend([], 0);
-  return found.sort((a, b) => a.cost - b.cost).map(({ way }) => way.map(place => places.get(place)));
+    before = { a: a.pitch, b: b.pitch };
+  }
+  return true;
+}
+
+/** The notes up to the first rest: what comes after it cannot be imitated yet. */
+export function unbroken(notes) {
+  const gap = notes.findIndex((note, i) => i > 0 && endOf(notes[i - 1]) !== note.startStep);
+  return gap < 0 ? notes : notes.slice(0, gap);
 }
 
 /**
- * The same for a melody in mixed values. It keeps its own rhythm and sings its last bars again, or its beginning or some
- * other bars before the two of its close, the former also on other degrees. `notes`: what it adds, `sources`: the bar each new bar comes from.
+ * The ways in which all `voices` (from the highest to the lowest) can enter with the subject, the best first. `lead` begins,
+ * as it stands. Each way lists { voice, steps, notes } in the order of the entries; `cost` is low for short, even or paired
+ * distances and for answers at the octave and the fifth or fourth in turn. Subjects with a rest in them have no plan yet.
+ * line: what the lead sings when the subject is only its beginning. others: the voices that sing along without imitating.
  */
-export function returnsOf(line, bars, { bar, start, end }, keyCtx, range) {
-  const places = new Map(), pitches = line.map(note => note.pitch), low = Math.max(range.min, Math.min(...pitches) - 2), high = Math.min(range.max, Math.max(...pitches) + 2);
-  for (let p = low; p <= high; p++) if (keyCtx.baseScalePcs.includes(mod12(p))) places.set(diatonicPos(p, keyCtx), p);
-  /** What is sung from one time to another, `up` steps higher; null where the scale has no such tone. */
-  const passage = (from, to, up = 0) => {
-    if (line.some(note => note.startStep < from && endOf(note) > from)) return null; // never from the middle of a tone
-    const notes = line.filter(note => note.startStep < to && endOf(note) > from).map(note => {
-      const at = Math.max(from, note.startStep), { spelling } = note, pitch = up ? places.get(staffPosition(note, keyCtx) + up) : note.pitch;
-      return { pitch, ...(spelling && !up ? { spelling } : {}), startStep: at - from, durationSteps: Math.min(to, endOf(note)) - at };
-    });
-    const isOwn = ({ pitch }) => keyCtx.baseScalePcs.includes(mod12(pitch));
-    return !notes.length || notes.some(({ pitch }) => pitch === undefined) || (up && !line.filter(note => note.startStep < to && endOf(note) > from).every(isOwn)) ? null : { notes, from, length: to - from };
+export function entryPlans(subject, { voices, lead, ranges, keyCtx, quarter, bar, distances = [2, 1, 3], line = subject, others = [] }) {
+  if (!subject.length || unbroken(line).length < line.length || subject.some((note, i) => note !== line[i])) return [];
+  const found = [], length = endOf(subject.at(-1)) - subject[0].startStep, moved = new Map();
+  const sung = steps => { if (!moved.has(steps)) { const notes = movedBy(subject, steps, keyCtx); moved.set(steps, notes && isSingable(notes, keyCtx, subject) ? notes : null); } return moved.get(steps); };
+  const entry = (voice, steps, by) => {
+    const notes = sung(steps), { min, max } = ranges[voice];
+    return notes?.every(({ pitch }) => pitch >= min && pitch <= max) ? { voice, steps, notes: notes.map(note => ({ ...note, startStep: note.startStep + by })) } : null;
   };
-  const joined = (a, b) => {
-    const size = Math.abs(staffPosition(a, keyCtx) - staffPosition(b, keyCtx)), semitones = Math.abs(a.pitch - b.pitch);
-    return semitones === 6 || semitones > 12 || (size > 4 && size !== 7) ? Infinity : size === 7 ? 6 : [4, 0, 1, 3, 4][size];
+  const at = ({ notes }) => notes[0].startStep, place = ({ voice }) => VOICE_IDS.indexOf(voice), lowest = Math.max(-1, ...others.map(voice => place({ voice })));
+  /** Whether two entries agree, as far as `entries` tell who sings below them; `until`: from then on others may have joined. */
+  const fits = (a, b, entries, until = Infinity) => {
+    const [upper, lower] = place(a) < place(b) ? [a, b] : [b, a], below = Math.min(lowest > place(lower) ? bar : Infinity, ...entries.filter(other => place(other) > place(lower)).map(at));
+    return agree(upper.notes, lower.notes, t => t < below && t < until, keyCtx, { quarter, bar });
   };
-  const found = new Map();
-  const sing = (passages, cost) => {
-    if (passages.some(part => !part)) return;
-    const notes = [], sources = [];
-    let at = end, before = line.at(-1);
-    for (const part of passages) {
-      cost += part.notes[0].startStep ? 0 : joined(before, part.notes[0]);
-      notes.push(...part.notes.map(note => ({ ...note, startStep: at + note.startStep })));
-      for (let step = 0; step < part.length; step += bar) sources.push(Math.floor((part.from + step) / bar));
-      at += part.length; before = part.notes.at(-1);
+  const kind = steps => ((steps % 7) + 7) % 7;
+  const grow = (entries, cost) => {
+    if (entries.length === voices.length && !entries.every((a, i) => entries.every((b, j) => j <= i || fits(a, b, entries)))) return;
+    if (entries.length === voices.length) return void found.push({ entries, cost: cost + shapeCost(entries.map(at), bar) });
+    const last = entries.at(-1);
+    for (const voice of voices) if (!entries.some(other => other.voice === voice)) for (const distance of distances) for (const steps of ANSWERS) {
+      const next = entry(voice, steps, at(last) - subject[0].startStep + distance * bar);
+      if (!next || !entries.every(other => fits(other, next, [...entries, next], at(next) + Math.min(...distances) * bar))) continue;
+      const alone = distance * bar >= length ? ALONE : 0; // the voice before has finished already: no overlap
+      grow([...entries, next], cost + alone + DISTANCE_COST[distance] + (kind(steps) ? FIFTH_COST : 0) + (kind(steps) && kind(steps) === kind(last.steps) ? SAME_COST : 0) + neighbourCost(voices, entries, voice));
     }
-    const key = notes.map(note => note.pitch + '/' + note.startStep).join();
-    if (cost < Infinity && !(found.get(key)?.cost <= cost)) found.set(key, { cost, notes, sources });
   };
-  const length = bars * bar, close = 2 * bar, head = length - close;
-  if (end - length >= start) sing([passage(end - length, end)], 0);
-  if (head > 0) for (let from = start + ((end - start) % bar); from + head <= end - close; from += bar) {
-    sing([passage(from, from + head), passage(end - close, end)], from === start ? 2 : 5);
-    if (from === start) for (const up of [-4, -3, -2, -1, 1, 2, 3, 4]) sing([passage(from, from + head, up), passage(end - close, end)], 6 + Math.abs(up));
-  }
-  // Short melodies need more than they have: their head as a sequence, step by step or in thirds.
-  for (const part of [bar, 2 * bar]) if (head >= 2 * part && head % part === 0) for (const by of [-2, -1, 1, 2]) for (const first of [0, by]) {
-    sing([...Array.from({ length: head / part }, (_, i) => passage(start, start + part, first + i * by)), passage(end - close, end)], 9 + Math.abs(by));
-  }
-  return [...found.values()].sort((a, b) => a.cost - b.cost);
+  const { min, max } = ranges[lead], first = line.every(({ pitch }) => pitch >= min && pitch <= max) ? { voice: lead, steps: 0, notes: line } : null;
+  if (first) grow([first], 0);
+  return found.sort((a, b) => a.cost - b.cost);
+}
+/** Even distances are as good as pairs (a, b, a). */
+function shapeCost(starts, bar) {
+  const gaps = starts.slice(1).map((start, i) => (start - starts[i]) / bar);
+  return gaps.every(gap => gap === gaps[0]) || (gaps.length === 3 && gaps[0] === gaps[2] && gaps[1] >= gaps[0]) ? 0 : UNEVEN;
+}
+/** The voices rather enter in order, or in pairs, than jump over one another. */
+const neighbourCost = (voices, entries, voice) => entries.length > 1 && Math.abs(voices.indexOf(voice) - voices.indexOf(entries.at(-1).voice)) > 2 ? 1 : 0;
+const ANSWERS = [0, -7, 7, -14, 14, -3, -4, 3, 4, -10, -11, 10, 11]; // steps of the scale: unison and octaves, fourths and fifths
+const DISTANCE_COST = { 1: 1, 2: 0, 3: 1.5, 4: 3, 5: 4 }, ALONE = 4, FIFTH_COST = 1, SAME_COST = 2, UNEVEN = 1.5;
+
+/**
+ * The passages in which a voice of a finished point of imitation sings the subject note for note, the given one included:
+ * { voice, startStep, endStep }. Nobody else has any. They are read from the notes, so a passage that was changed is none.
+ * Any voice may hold the last tone on beyond its passage.
+ */
+export function quotedPassages(piece) {
+  const entries = piece.plannedEntries ?? [], lead = entries.find(({ voice }) => piece.voices[voice]?.role === 'melody');
+  if (!lead) return [];
+  const passage = ({ voice, startStep, endStep }) => (piece.voices[voice]?.notes ?? []).filter(note => note.startStep >= startStep && note.startStep < endStep).map(note => ({ ...note, durationSteps: Math.min(note.durationSteps, endStep - note.startStep) }));
+  const model = passage(lead), place = ({ pitch }) => diatonicPos(pitch, piece.keyCtx);
+  const isLiteral = entry => {
+    const notes = passage(entry), last = notes.length - 1;
+    return last > 0 && last < model.length && notes.every((note, i) => place(note) - place(notes[0]) === place(model[i]) - place(model[0]) && note.startStep - notes[0].startStep === model[i].startStep - model[0].startStep && note.durationSteps === model[i].durationSteps);
+  };
+  const answers = entries.filter(entry => entry !== lead && isLiteral(entry));
+  return answers.length ? [lead, ...answers] : [];
 }
 
-/** How many notes from the first one on go along with one of the shapes; `shape` is the one that does so the longest. */
-export function followsSubject(notes, shapes, keyCtx) {
-  const places = subjectOf(notes).notes.map(note => staffPosition(note, keyCtx));
-  let best = { count: 0, shape: shapes[0] };
-  for (const shape of shapes) {
-    if (!places.length || !shape.startsAt(places[0])) continue;
-    let count = 0;
-    while (count < places.length && count < shape.steps.length && places[count] - places[0] === shape.steps[count]) count++;
-    if (count > best.count) best = { count, shape };
-  }
-  return best;
+/** Locks that keep the entries of a point of imitation, with the silence before them, when a part of it is written anew. */
+export function entryLocks(piece) {
+  return (piece.plannedEntries ?? []).filter(({ voice }) => !['cantus', 'melody'].includes(piece.voices[voice]?.role)).map(({ voice, endStep }) => lockWindow(piece, voice, 0, endStep));
 }
 
 /**
  * §58: whether the given line is still alone at this step because the voices that were asked to imitate it have not begun.
- * In an unfinished score `plannedEntries` also lists those whose entry is not known yet.
+ * In an unfinished score `plannedEntries` also lists those whose entry is not known yet, in a finished one the given line too.
  */
 export function singsAlone(piece, step) {
   return Boolean(piece.plannedEntries?.length) && piece.activeVoiceIds.every(id => {
     const { role, notes } = piece.voices[id];
     return role === 'cantus' || role === 'melody' || !(notes[0]?.startStep <= step);
   });
-}
-
-const knownShapes = new WeakMap(); // by the notes of the given line
-
-/**
- * §18: whether this voice, in whole notes, rests at first because it enters with the subject (`plannedEntries`, set where
- * imitation was asked for). In an unfinished score the notes written so far have to go along with it.
- */
-export function entersWithSubject(piece, voiceId, complete = true) {
-  const entry = piece.plannedEntries?.find(({ voice }) => voice === voiceId), { notes } = piece.voices[voiceId];
-  if (!entry || entry.startStep !== notes[0]?.startStep) return false;
-  const line = piece.activeVoiceIds.map(id => piece.voices[id]).find(({ role }) => role === 'cantus' || role === 'melody');
-  if (!line || line.voiceId === voiceId || entry.startStep <= line.notes[0]?.startStep) return false;
-  if (!knownShapes.has(line.notes)) knownShapes.set(line.notes, shapesOf(subjectOf(line.notes), piece.keyCtx));
-  const { count } = followsSubject(notes.slice(0, LEAST_ANSWER), knownShapes.get(line.notes), piece.keyCtx);
-  return count >= (complete ? LEAST_ANSWER : Math.min(LEAST_ANSWER, notes.length));
 }

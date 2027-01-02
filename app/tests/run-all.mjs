@@ -19,6 +19,7 @@ for (const file of [
   'test-rule-help.mjs',
   'test-ear.mjs',
   'test-variants.mjs',
+  'test-rest.mjs',
   'test-imitation.mjs',
   'test-fixed-melody.mjs',
   'test-songs.mjs',

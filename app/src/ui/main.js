@@ -5,6 +5,7 @@
 import { barLabel, timeBounds } from '../theory/meter.js';
 import { fitMelodyToVoiceRange } from '../theory/score.js';
 import { buildVocalRange, VOCAL_RANGES, VOICE_IDS, VOICE_NAMES } from '../theory/constants.js';
+import { entryLocks } from '../theory/soggetto.js';
 import { buildKeyContext, detectKey, detectKeyFromMelody, mod12, spellPitch } from '../theory/key.js';
 import {
   PRESET_CANTUS_FIRMI,
@@ -76,7 +77,7 @@ export const ENSEMBLE_PRESETS = [
 ];
 
 const OFFERED_MELODIES = PRESET_MELODIES.filter(preset => !preset.disabled);
-const VOICE_ROLE_KEYS = ['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'iso', 'off'];
+const VOICE_ROLE_KEYS = ['cantus', 'sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'imitation', 'iso', 'off'];
 
 const player = new CounterpointAudioPlayer();
 let worker = null;
@@ -234,7 +235,6 @@ export function initApp() {
   const melodyTransposeUp = document.getElementById('melodyTransposeUp');
   const effortSelect = document.getElementById('effortSelect');
   const autoTransposeCheck = document.getElementById('autoTransposeCheck');
-  const imitationCheck = document.getElementById('imitationCheck');
   const internalRestsCheck = document.getElementById('internalRestsCheck');
   const musicaFictaCheck = document.getElementById('musicaFictaCheck');
   const solveBtn = document.getElementById('solveBtn');
@@ -261,10 +261,8 @@ export function initApp() {
   }
   const soggettoPresets = document.createElement('optgroup');
   soggettoPresets.label = t('presetGroupSoggetti');
-  for (const preset of PRESET_SOGGETTI) {
-    soggettoPresets.append(new Option(PRESET_LABELS[preset.id]?.[getLang()] || preset.name, preset.id));
-  }
-  presetSelect.append(cantusPresets, soggettoPresets, floridPresets);
+  for (const preset of PRESET_SOGGETTI) soggettoPresets.append(new Option(PRESET_LABELS[preset.id]?.[getLang()] || preset.name, preset.id));
+  presetSelect.append(cantusPresets, floridPresets, soggettoPresets);
   ensembleSelect.add(new Option(t('ensembleCustom'), ''));
   for (const preset of ENSEMBLE_PRESETS) {
     ensembleSelect.add(new Option(ENSEMBLE_PRESET_LABELS[preset.id]?.[getLang()] || preset.label, preset.id));
@@ -321,7 +319,7 @@ export function initApp() {
   });
 
   function applyPreset(id) {
-    const preset = [...OFFERED_MELODIES, ...PRESET_SOGGETTI, ...PRESET_CANTUS_FIRMI].find(item => item.id === id);
+    const soggetto = PRESET_SOGGETTI.find(item => item.id === id), preset = soggetto ?? OFFERED_MELODIES.find(item => item.id === id) ?? PRESET_CANTUS_FIRMI.find(item => item.id === id);
     if (!preset) return;
     textDirty = false;
     importedPolyphonyTracks = null;
@@ -337,6 +335,13 @@ export function initApp() {
         lastCantusVoice = 0;
         editor.setVoice(0);
       }
+    }
+    if (soggetto) { // its own voice begins, the others imitate it
+      const active = VOICE_IDS.filter(v => voiceSelects[v].value !== 'off').length > 1 ? v => voiceSelects[v].value !== 'off' : v => v !== 4;
+      for (const v of VOICE_IDS) voiceSelects[v].value = v === soggetto.lead ? 'cantus' : active(v) ? 'imitation' : 'off';
+      ensembleSelect.value = '';
+      lastCantusVoice = soggetto.lead;
+      editor.setVoice(soggetto.lead);
     }
     editor.load(preset.text ? parseMelodyDraft(preset.text) : draftFromPitches(preset.pitches, preset.meter || '4/4'));
     presetSelect.value = id;
@@ -527,9 +532,10 @@ export function initApp() {
     sel.addEventListener('change', () => {
       const previousVoice = lastCantusVoice;
       if (sel.value === 'cantus') {
+        const imitates = VOICE_IDS.some(oId => voiceSelects[oId].value === 'imitation');
         for (const oId of VOICE_IDS) {
           if (oId !== vId && voiceSelects[oId].value === 'cantus') {
-            voiceSelects[oId].value = 'sp1';
+            voiceSelects[oId].value = imitates ? 'imitation' : 'sp1';
           }
         }
         lastCantusVoice = vId;
@@ -931,7 +937,7 @@ export function initApp() {
     let job=null;
     try {
       if (full) {
-        const payload={piece:cur.piece,locks:cur.locks,effort:effortSelect.value,profile,livePreview:live};
+        const payload={piece:cur.piece,locks:[...cur.locks,...entryLocks(cur.piece)],effort:effortSelect.value,profile,livePreview:live};
         const progress=n=>{
           if (stale()) rejectJob?.(new Error('Cancelled'));
           else repairStatus.textContent=uiText('Komponiere … ','Composing … ')+n+' %';
@@ -980,7 +986,7 @@ export function initApp() {
       const { repairScore } = await import('../solver/repair.js');
       if (stopped || stale()) return;
       const r=await repairScore(cur.piece,{
-        dissonance:true,locks:cur.locks,profile,
+        dissonance:true,locks:[...cur.locks,...entryLocks(cur.piece)],profile,
         budget:({fast:500,standard:1500,thorough:3500,deep:6500})[effortSelect.value]??1500,
         shouldCancel:()=>stopped || stale(),
         onProgress:count=>{repairStatus.textContent=count+uiText(' Varianten geprüft',' alternatives checked');},
@@ -1028,7 +1034,7 @@ export function initApp() {
 
   const inputSignature = () => JSON.stringify([editor.draft, textDirty && melodyInput.value,
     VOICE_IDS.map(id=>voiceSelects[id].value), modeSelect.value, tonicSelect.value,
-    musicaFictaCheck?.checked, autoTransposeCheck.checked, halfBarHarmony.checked, imitationCheck.checked, internalRestsCheck.checked,
+    musicaFictaCheck?.checked, autoTransposeCheck.checked, halfBarHarmony.checked, internalRestsCheck.checked,
     computeAdaptedVocalRanges(editor.draft,lastCantusVoice)]);
   let solvingInput;
   solveBtn.addEventListener('click', async () => {
@@ -1088,7 +1094,6 @@ export function initApp() {
       tonic: tonicSelect.value === 'auto' ? 'auto' : parseInt(tonicSelect.value, 10),
       musicaFicta: musicaFictaCheck ? musicaFictaCheck.checked : true,
       autoTransposeCf: autoTransposeCheck.checked,
-      ...(imitationCheck.checked ? { imitation: true } : {}),
       ...(internalRestsCheck.checked ? { allowInternalRests: true } : {}),
       effort: effortSelect.value,
       ruleProfile: ruleMenu.current(),
@@ -1207,7 +1212,7 @@ export function initApp() {
     document.getElementById('autoTransposeLabel').textContent = t('autoTransposeLabel');
     const fictaLbl = document.getElementById('musicaFictaLabel');
     if (fictaLbl) fictaLbl.textContent = t('musicaFictaLabel');
-    for (const key of ['halfBarHarmonyLabel', 'imitationLabel', 'internalRestsLabel']) document.getElementById(key).textContent = t(key);
+    for (const key of ['halfBarHarmonyLabel', 'internalRestsLabel']) document.getElementById(key).textContent = t(key);
     document.getElementById('effortLabel').textContent = t('effortLabel');
     for (const opt of effortSelect.options) {
       if (EFFORT_LABELS[opt.value]) opt.textContent = EFFORT_LABELS[opt.value][lang];
@@ -1274,7 +1279,7 @@ export function initApp() {
     let shift = 0;
     for (const v of ids) {
       if (roles[v] !== 'cantus') {
-        voices[v] = { role: roles[v], notes: [] };
+        voices[v] = { role: roles[v] === 'imitation' ? 'sp5' : roles[v], notes: [] };
         continue;
       }
       const fit = fitMelodyToVoiceRange(draft.notes, v, autoTransposeCheck.checked, roles, ranges ?? VOCAL_RANGES);
@@ -1320,7 +1325,7 @@ export function initApp() {
     resetTransport();
     refreshLocalizedResult(next);
   }
-  for (const check of [halfBarHarmony, imitationCheck, internalRestsCheck]) check.addEventListener('change', () => refreshSketch());
+  for (const check of [halfBarHarmony, internalRestsCheck]) check.addEventListener('change', () => refreshSketch());
 
   // Initial setup
   for (const id of ['badgeRed', 'badgeYellow', 'badgeGreen', 'badgeStrict']) {
@@ -1827,26 +1832,28 @@ function updateRecomposeControl(data) {
   hint.hidden = !hint.textContent;
 }
 
-/** Tells where the other voices take up the given line, and where one of them rests (imitation.js). */
-function showEntries(piece, report) {
+/** What was imitated and who enters when (imitation.js). */
+function imitationText(piece, { notes, of, sung, hasRest, entries }, restIgnored) {
+  const { bar } = timeBounds(piece), names = [['Oktave', 'an octave'], null, null, ['Quarte', 'a fourth'], ['Quinte', 'a fifth']];
+  const where = ({ voice, startStep, steps }) => voiceName(voice) + ' ' + uiText('Takt ', 'bar ') + barLabel(piece, Math.floor(startStep / bar), getLang())
+    + (!startStep ? '' : ' (' + (steps ? uiText(`${names[Math.abs(steps) % 7][0]} ${steps > 0 ? 'höher' : 'tiefer'}`, `${names[Math.abs(steps) % 7][1]} ${steps > 0 ? 'higher' : 'lower'}`) : uiText('Einklang', 'unison')) + ')');
+  const text = [notes === of ? uiText('Alle imitierenden Stimmen singen die ganze Melodie.', 'All imitating voices sing the whole melody.')
+    : uiText(`Die imitierenden Stimmen übernehmen den Anfang der Melodie: ${notes} von ${of} Tönen.`, `The imitating voices take up the beginning of the melody: ${notes} of ${of} notes.`),
+  uiText('Einsätze: ', 'Entries: ') + entries.map(where).join(', ') + '.'];
+  if (sung < of) text.push(hasRest ? uiText('Die Melodie wird nur bis zur ersten Pause gesungen.', 'The melody is sung only up to its first rest.')
+    : uiText(`Auch die Vorgabestimme singt nur die ersten ${sung} Töne und geht dann frei weiter.`, `The given voice also sings only the first ${sung} notes and then goes on freely.`));
+  if (restIgnored) text.push(uiText('Die Option mit der Pause wirkt bei Imitation nicht.', 'The option for a rest has no effect with imitation.'));
+  return text.join(' ');
+}
+
+/** Tells where one of the voices rests (rest.js), or what was imitated. */
+function showEntries(piece, { rest, imitation, restIgnored } = {}) {
   const output = document.getElementById('entryReport');
-  output.hidden = !report;
-  output.textContent = '';
-  if (!report) return;
-  const { bar } = timeBounds(piece);
-  const when = step => {
-    const label = barLabel(piece, Math.floor(step / bar), getLang()), beat = 1 + (step % bar) / (piece.stepsPerQuarter ?? 1);
-    return (piece.pickupSteps && step < bar ? label : uiText('Takt ', 'bar ') + label) + uiText(', Schlag ', ', beat ') + beat.toLocaleString(getLang());
-  };
-  const degrees = uiText(['derselben Stufe', 'der Sekunde', 'der Terz', 'der Quarte', 'der Quinte', 'der Sexte', 'der Septime'],
-    ['the same degree', 'the second', 'the third', 'the fourth', 'the fifth', 'the sixth', 'the seventh']);
-  const lines = report.entries.map(e => 'Imitation: ' + voiceName(e.voice) + uiText(' ab ', ' from ') + when(e.startStep) + ', ' + e.count + uiText(' Töne auf ', ' notes on ') + degrees[e.degree]
-    + (e.from ? uiText(', nach der Melodie ab ', ', after the melody from ') + when(e.sourceStep) : '')
-    + (e.inverted ? uiText(', in der Umkehrung', ', in contrary motion') : e.tonal ? uiText(', Quinte und Quarte getauscht', ', fifth and fourth exchanged') : ''));
-  if (report.added) lines.push(uiText(`Dafür singt die Melodie ${report.added} Takte weiter`, `The melody sings on for ${report.added} bars to make room`));
-  if (report.missing) lines.push(uiText('Mit diesen Stimmen ließ sich keine Imitation schreiben', 'No imitation could be written for these voices'));
-  if (report.rest) lines.push(uiText('Neuer Einsatz nach einer Pause: ', 'New entry after a rest: ') + voiceName(report.rest.voice) + ', ' + when(report.rest.endStep));
-  output.textContent = lines.join(' · ');
+  output.hidden = !rest && !imitation;
+  output.textContent = imitation ? imitationText(piece, imitation, restIgnored) : '';
+  if (!rest) return;
+  const { bar } = timeBounds(piece), step = rest.endStep, label = barLabel(piece, Math.floor(step / bar), getLang()), beat = 1 + (step % bar) / (piece.stepsPerQuarter ?? 1);
+  output.textContent = uiText('Neuer Einsatz nach einer Pause: ', 'New entry after a rest: ') + voiceName(rest.voice) + ', ' + uiText('Takt ', 'bar ') + label + uiText(', Schlag ', ', beat ') + beat.toLocaleString(getLang());
 }
 
 function refreshLocalizedResult(data) {

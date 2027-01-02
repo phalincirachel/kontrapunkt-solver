@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { exportMidiBytes, exportMusicXML } from '../src/io/musicxml.js';
 import { importMusicXML } from '../src/io/musicxmlImport.js';
-import { PRESET_CANTUS_FIRMI, PRESET_MELODIES, PRESET_SOGGETTI, parseTextMelody } from '../src/io/parsers.js';
+import { PRESET_CANTUS_FIRMI, PRESET_MELODIES, parseTextMelody } from '../src/io/parsers.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { buildVocalRange, VOCAL_RANGES, VOICE_IDS } from '../src/theory/constants.js';
 import { buildKeyContext, spellPitch } from '../src/theory/key.js';
@@ -110,7 +110,7 @@ function makeMxlBuffer(entries) {
 
 // 3. Complete i18n coverage (all presets & 5th voice)
 {
-  for (const p of [...PRESET_MELODIES, ...PRESET_SOGGETTI, ...PRESET_CANTUS_FIRMI]) {
+  for (const p of [...PRESET_MELODIES, ...PRESET_CANTUS_FIRMI]) {
     assert.ok(PRESET_LABELS[p.id]?.en && PRESET_LABELS[p.id]?.de, `Missing EN/DE label for preset ${p.id}`);
   }
   assert.equal(voiceName(4, 'en'), 'Mezzo-Soprano');

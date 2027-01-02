@@ -56,43 +56,14 @@ export const PRESET_CANTUS_FIRMI = Object.freeze([
   },
 ]);
 
-/**
- * Subjects as Josquin wrote them, short enough for an imitation in all voices: the beginnings of his motet Ave Maria …
- * virgo serena and of the first Kyrie and the Christe of his Missa Pange lingua. Their closes are added, since every given
- * line has to end with a cadence, and their rhythm is a little plainer than his. What is promised for
- * a cantus holds for them too, with imitation and without.
- */
+// `disabled` melodies are not offered for selection. The tests still use them.
+/** Subjects by Josquin for points of imitation: the voice that begins, and the melody. Half a bar here is a semibreve there. */
 export const PRESET_SOGGETTI = Object.freeze([
-  {
-    id: 'soggetto_ave_maria',
-    name: 'Nach Josquin – Ave Maria … virgo serena (C-Dur)',
-    meter: '4/4',
-    suggestedMode: 'major',
-    suggestedTonic: 0,
-    suggestedHarmonicRhythm: 'half-bars',
-    text: 'G4:W | C5:H C5:H | D5:H E5:H | C5:W | F5:W | E5:W | D5:W | C5:W',
-  },
-  {
-    id: 'soggetto_pange_lingua',
-    name: 'Nach Josquin – Missa Pange lingua, Kyrie (E-Phrygisch)',
-    meter: '4/4',
-    suggestedMode: 'phrygian',
-    suggestedTonic: 4,
-    suggestedHarmonicRhythm: 'half-bars',
-    text: 'E4:H E4:H | F4:H E4:H~ | E4:H D4:H | G4:W | A4:W | G4:W | F4:W | E4:W',
-  },
-  {
-    id: 'soggetto_christe',
-    name: 'Nach Josquin – Missa Pange lingua, Christe (C-Dur)',
-    meter: '4/4',
-    suggestedMode: 'major',
-    suggestedTonic: 0,
-    suggestedHarmonicRhythm: 'half-bars',
-    text: 'C5:W | D5:H F5:H~ | F5:H E5:Q D5:Q | E5:W | D5:W | C5:W',
-  },
+  { id: 'soggetto_ave_maria', name: 'Josquin – Ave Maria … virgo serena', lead: 0, suggestedMode: 'major', suggestedTonic: 0, text: 'G4:H C5:H~ | C5:H C5:H | D5:H E5:H | C5:W' },
+  { id: 'soggetto_christe', name: 'Josquin – Christe', lead: 3, suggestedMode: 'dorian', suggestedTonic: 2, text: 'C3:W | D3:H F3:H~ | F3:Q E3:E D3:E E3:H | D3:W' },
+  { id: 'soggetto_virgo_prudentissima', name: 'Josquin – Virgo prudentissima', lead: 0, suggestedMode: 'dorian', suggestedTonic: 7, text: 'G4:W | Bb4:W | G4:H F4:H | Bb4:H C5:H | D5:H' },
 ]);
 
-// `disabled` melodies are not offered for selection. The tests still use them.
 export const PRESET_MELODIES = Object.freeze([
   {
     id: 'florid_study',

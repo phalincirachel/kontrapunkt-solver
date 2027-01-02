@@ -49,23 +49,19 @@ Der Tenor steht zunächst im Violinschlüssel mit einer kleinen 8 darunter. Ein 
 
 ## Imitation
 
-Zwei Häkchen über der Gründlichkeit, beide zunächst aus, gelten für die nächste Berechnung.
+**Imitation** steht in der Liste jeder Gegenstimme neben den Spezies. Eine solche Stimme setzt später ein und singt die Vorgabemelodie, das Soggetto, Ton für Ton in denselben Notenwerten nach. Danach singt sie florid weiter bis zum gemeinsamen Schluss. **Florid** ohne Imitation bleibt, was es war.
 
-**Imitation** lässt alle Gegenstimmen nacheinander mit dem Anfang der Vorgabemelodie einsetzen, dem Soggetto. Sie folgen ihm mindestens vier Töne lang und weiter, solange es gut klingt, danach singen sie frei.
+- **Was als Imitation gilt:** dieselben Notenwerte vom ersten Ton an, auf derselben Taktzeit, im Einklang, in der Oktave, Quinte oder Quarte, innerhalb der Tonleiter. Eine Stimme setzt nie auf einer Dissonanz ein.
+- **Wie viel der Melodie:** die ganze, wenn die Einsätze dicht genug aufeinander folgen, sonst nur ihr Anfang. Die Vorgabestimme singt danach ebenfalls frei weiter, der Satz wird also länger als die Eingabe. Unter der Partitur steht, wie viele Töne übernommen sind und welche Stimme wann einsetzt.
+- **Andere Stimmen:** Was nicht auf Imitation steht, singt vom ersten Takt an in seiner Spezies mit. Nur **Wie Cantus** geht nicht zusammen mit Imitation.
+- **Ausgesetzte Regeln:** Josquin wiederholt in seinen Soggetti Töne, setzt Achtel auf die Zählzeit oder kreist um wenige Töne. In den Tönen, die mehrere Stimmen wörtlich singen, gelten deshalb §21, §31, §32 (Stagnation) und §63 (Notenwert der Auflösung) für die einzelne Linie nicht. Ein blauer Hinweis § nennt jede solche Stelle. Was zwischen den Stimmen klingt, wird geprüft wie immer. Seltenes wie ein Tritonus in der Melodie selbst bleibt gelb.
+- **Wenn nichts zu finden ist:** Dann sagt das Programm es und gibt keinen Satz aus.
 
-- **Stufe:** Jede Stufe ist möglich. Oktave, Quarte und Quinte werden bevorzugt. Springt die Melodie zwischen Grundton und Quinte, darf die Antwort Quinte und Quarte tauschen (tonale Antwort).
-- **Notenwerte:** Jede Stimme antwortet in den Notenwerten ihrer Spezies. Eine Stimme in Halben singt die Melodie also doppelt so schnell.
-- **Zusatztakte:** Brauchen die Einsätze mehr Platz, singt der Cantus bis zu acht Takte weiter und kadenziert neu. Eine Melodie in gemischten Notenwerten bleibt dabei in ihrem Rhythmus: Sie wiederholt ihre letzten Takte oder ihren Anfang, auch auf einer anderen Stufe, und schließt wie zuvor.
-- **Lage:** Haben die anderen Stimmen mehr Platz, wenn die Melodie eine Oktave höher oder tiefer liegt, rückt sie dorthin. Das geschieht nur, wenn **Vorgabe an die Stimmlage anpassen** angekreuzt ist.
-- **Wenn der Anfang nicht geht:** Kann eine Stimme ihn in ihrer Spezies nicht singen, nimmt sie ihn in der Umkehrung oder greift eine andere markante Stelle der Melodie auf. Das trifft vor allem Spezies 4, weil Vorhalte nicht stufenweise steigen können. Erst wenn sich für alle Stimmen zusammen kein Satz ohne Rot und Gelb findet, setzen einzelne Stimmen frei ein.
-- **Ganze Noten:** Eine Stimme in ganzen Noten pausiert bis zu ihrem Einsatz. §18 sieht das sonst nicht vor. Es gilt nur mit diesem Häkchen und nur für eine Stimme, die wirklich mit dem Soggetto einsetzt.
-- **Allein am Anfang:** Solange die Melodie noch allein singt, darf sie einen Ton über den Taktstrich binden. §58 verlangt sonst in jedem Akkord einen frisch angesetzten Akkordton. Ab dem ersten Einsatz einer anderen Stimme gilt das wie immer.
+Am besten eignet sich ein Soggetto von zwei bis acht Takten. Drei von Josquin stehen in der Auswahl unter **Soggetti für Imitation**. Von einem langen Lied nimmt das Programm nur den Anfang, und das gelingt nicht bei jedem. Die Pause innerhalb einer Stimme hat zusammen mit Imitation keine Wirkung.
 
-Unter der Partitur steht, welche Stimme wann und auf welcher Stufe einsetzt.
+## Pause innerhalb einer Stimme
 
-Am besten eignet sich ein kurzes Soggetto von fünf bis acht Takten. Drei stehen in der Auswahl unter **Soggetti nach Josquin**: die Anfänge der Motette *Ave Maria … virgo serena* sowie von Kyrie und Christe der *Missa Pange lingua*, jeweils mit ergänztem Schluss. Von einem langen Lied nimmst du besser nur die ersten Takte und lässt sie mit einer Kadenz enden. Mit dem ganzen Lied dauert die Suche lange und findet nicht immer eine Imitation.
-
-**Eine Pause innerhalb einer Stimme** lässt eine Stimme höchstens einen Takt lang schweigen und neu einsetzen. Zusammen mit der Imitation singt sie von Anfang an mit und kehrt nach der Pause mit dem Soggetto zurück, falls das den besseren Satz ergibt. Nach §18 zählt die Pause als Gelb, deshalb erscheint genau diese eine Meldung. Stimmen der Spezies 4 und 5 pausieren nicht.
+Das Häkchen **Eine Pause innerhalb einer Stimme** über der Gründlichkeit ist zunächst aus und gilt für die nächste Berechnung. Eine Stimme schweigt dann höchstens einen Takt lang und setzt neu ein. Nach §18 zählt die Pause als Gelb, deshalb erscheint genau diese eine Meldung. Stimmen der Spezies 4 und 5 pausieren nicht.
 
 ## Einen Satz verbessern
 
@@ -128,7 +124,8 @@ node tests/repair-report.mjs $dir 190
   3. `solver.js`: Gekoppelte Taktsuche + **Large Neighborhood Search (LNS)** zur globalen Politur gegen den eingefrorenen Validator.
   4. `refine.js`: Zweites Durchhören fertiger Sätze über einem Cantus firmus. Alle Begleitstimmen und inneren Akkorde sind gleichzeitig frei. Kurze Stellen werden gestört und Ton für Ton neu beruhigt, jedes Mal am ganzen Satz geprüft. Ein Ergebnis zählt nur, wenn es weniger rote oder gelbe Meldungen hat als der Ausgangssatz oder bei gleichen Meldungen besser klingt. Bleibt Gelb übrig oder kostet das Entfernen Klang, werden auch Sätze mit anderen Harmonien angehört. Lieder behalten ihre eigene Suche.
      `rewrite.js` und `writer.js` schreiben außerdem alle Begleitstimmen gleichzeitig neu, Note für Note von vorn bis hinten, und behalten nur Anfänge ohne Rot und Gelb. Das gilt auch unter Liedern. Was schon die Liedmelodie allein gegen eine Regel hat, hält sie dabei nicht auf: Das heilt keine Begleitung, und der Befund bleibt sichtbar. Freiheiten, die der Regeltext erlaubt, kommen erst zum Zug, wenn es ohne sie nicht geht (`judge.js`). Findet sich gar kein Satz ohne Warnung, sucht der letzte Durchgang den mit den wenigsten, und die Oberfläche sagt das dazu.
-- `imitation.js` läuft nur mit den Häkchen für Imitation und Pause. Es lässt `writer.js` alle Stimmen gemeinsam um ihre Einsätze herum schreiben, mit verschieden vielen Zusatztakten und in verschiedenen Oktavlagen gleichzeitig. Wo die ersten Versuche weit kommen, setzen die nächsten an. Das Modul gibt den besten Satz zum Nachhören an `refine.js`. Die Einsätze bleiben dabei, wie sie sind. `soggetto.js` sagt, was als Antwort zählt und wie ein Cantus oder ein Lied weitersingen kann. Jede gemeldete Antwort wird an den fertigen Noten nachgeprüft.
+- `rest.js` läuft nur mit dem Häkchen für die Pause. Es lässt `writer.js` alle Stimmen um die Pause herum neu schreiben oder schneidet sie, wo das nicht gelingt, aus dem fertigen Satz heraus.
+- `imitation.js` läuft nur, wenn eine Stimme auf Imitation steht, und dann anstelle der übrigen Suche. `soggetto.js` plant, wer wann auf welcher Stufe einsetzt, und lässt nur Pläne zu, in denen sich die Einsätze untereinander vertragen. Um die Einsätze herum schreibt `writer.js` alle Stimmen gemeinsam. `quotedPassages` liest an den fertigen Noten ab, was wirklich wörtlich übernommen ist. Nur dafür setzt der Validator Regeln aus. `tests/imitation-referee.mjs` prüft die Einsätze unabhängig davon.
 - Im Browser verteilen sich alle vier Stufen auf bis zu sechs Helfer (`src/worker/solverPool.js`). Sie starten nach dem Laden der Seite im Leerlauf, damit die erste Suche nicht auf sie wartet. Gerüste, die wahrscheinlich als Nächstes gebraucht werden, entstehen schon nebenher. Genügt bei Spezies 5 das erste Gerüst nicht, suchen die Helfer die übrigen gleichzeitig, samt den floriden Stimmen darüber.
 - Bewertung und Prüfung bestehen aus vielen kleinen Funktionen, eine je Regel. Das ist auch eine Frage der Geschwindigkeit: Sehr lange Funktionen übersetzt der Browser immer wieder neu, und das dauerte zeitweise länger als die Suche selbst. Der Suche genügt oft die Auskunft „zu teuer“: Mit `stopWhen` hört die Prüfung auf, sobald das feststeht.
 - `speciesFive.js` arbeitet floride Stimmen auf einem Achtelraster über dem Harmoniegerüst aus. Der Validator prüft dabei alle Stimmen gemeinsam.

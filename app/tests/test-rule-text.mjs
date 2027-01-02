@@ -52,23 +52,6 @@ says(18, 'No more rests are allowed in counterpoint voices other than this start
   for (const other of [null, { ...rest, voice: 3 }, { ...rest, endStep: 13 }]) assert.deepEqual(judged(other), [[], ['3 red']]);
 }
 
-// §18 A voice in whole notes begins at once. Agreed with the user on 2027-01-01: where imitation was asked for, it may rest
-// until it enters with the beginning of the given line.
-says(18, 'Counterpoint voice should always start with a rest, except for species 1.');
-{
-  const bars = ['I', 'V', 'I', 'IV', 'V', 'I', 'V', 'I'], line = ['cantus', whole(60, 62, 64, 65, 67, 64, 62, 60)];
-  const late = (...pitches) => { const piece = score(bars, { 0: ['sp1', whole(67, 67, 67, 69, 71, 72, 71, 72)], 3: line }); return replaceVoiceInPiece(piece, 0, pitches.map((pitch, i) => ({ pitch, startStep: (bars.length - pitches.length + i) * 4, durationSteps: 4 }))); };
-  const judged = (piece, startStep = piece.voices[0].notes[0].startStep, voice = 0) => found({ ...piece, plannedEntries: [{ voice, startStep }] }, 'R17_RHYTHM');
-  const answer = late(67, 69, 71, 72, 71, 72);
-  assert.deepEqual(found(answer, 'R17_RHYTHM'), ['1 red'], 'without imitation there is no such rest');
-  assert.deepEqual(judged(answer), []);
-  assert.deepEqual([judged(answer, 12), judged(answer, 8, 3)], [['1 red'], ['1 red']], 'only where it was planned');
-  assert.deepEqual(judged(late(67, 69, 71, 74, 71, 72)), ['1 red'], 'three notes are no answer');
-  assert.deepEqual(judged(late(72, 71, 69, 67, 71, 72)), ['1 red'], 'nor is the inversion');
-  const gap = replaceVoiceInPiece(answer, 0, answer.voices[0].notes.filter(note => note.startStep !== 24));
-  assert.deepEqual(judged(gap), ['7 red'], 'and a rest later on stays what it was');
-}
-
 // §58 Agreed with the user on 2027-01-01: where imitation was asked for, the given line may tie a note over the barline as
 // long as it sings alone, for then there is no chord yet.
 says(58, 'Any chord should have at least one chord tone starting on the first beat of this chord (not tied with the previous chord and not passing downbeat dissonance)^41. If not, this chord is considered ambiguous.');
@@ -81,6 +64,31 @@ says(58, 'Any chord should have at least one chord tone starting on the first be
   assert.deepEqual(ambiguous(late), ['2 red', '4 red'], 'without imitation the rule stands');
   assert.deepEqual(ambiguous(late, true), [], 'the line alone is no chord');
   for (const begun of [early, held]) assert.deepEqual(ambiguous(begun, true), ['4 red'], 'once another voice has begun it holds, silent or not');
+}
+
+// §21, §31, §32, §63 Agreed with the user on 2027-01-02: what Josquin does in his own subjects is allowed in the notes of a
+// soggetto that several voices sing note for note, where imitation was asked for. It is told in blue, and holds nowhere else.
+says(21, 'Quavers should never appear on downbeat.');
+says(31, 'Note should not be immediately followed by note of the same pitch in any voice in any counterpoint species (especially in cantus firmus).');
+says(32, '5 consecutive notes taking no more than a 2nd interval;');
+{
+  // Both voices sing G C C D E in halves, the upper one two bars later. Afterwards the upper one repeats a tone of its own.
+  const head = [[55, 2], [60, 2], [60, 2], [62, 2], [64, 4]];
+  const lower = score(Array(9).fill('I'), { 0: ['sp5', whole(...Array(9).fill(79))], 3: ['melody', [...head, [60, 2], [62, 2], ...whole(64, 55, 60, 55, 48)]] });
+  let step = 8;
+  const piece = replaceVoiceInPiece(lower, 0, [...head.map(([pitch, length]) => [pitch + 12, length]), ...whole(79, 79, 76, 72)].map(([pitch, durationSteps]) => ({ pitch, durationSteps, startStep: (step += durationSteps) - durationSteps })));
+  const planned = { ...piece, plannedEntries: [{ voice: 3, startStep: 0, endStep: 12 }, { voice: 0, startStep: 8, endStep: 20 }] };
+  const blue = score => validatePiece(score).strictNotes.filter(({ code }) => code === 'S_SOGGETTO').map(({ suspended, measure, voices }) => `${suspended} ${measure} ${voices}`);
+  assert.deepEqual(found(piece, 'R31_REPEAT_RED'), ['4 red', '7 red'], 'without imitation the rule stands');
+  assert.deepEqual(blue(piece), []);
+  assert.deepEqual(found(planned, 'R31_REPEAT_RED'), ['7 red'], 'only the notes of the soggetto are free');
+  assert.deepEqual(blue(planned), ['Y21_SP5_RHYTHM 5 0', 'R31_REPEAT_RED.all 4 0']);
+  // One note otherwise, and it is no soggetto any more.
+  const altered = { ...replaceVoiceInPiece(planned, 0, planned.voices[0].notes.map((note, i) => i === 3 ? { ...note, pitch: 77 } : note)), plannedEntries: planned.plannedEntries };
+  assert.deepEqual(found(altered, 'R31_REPEAT_RED'), ['4 red', '7 red']);
+  // What two voices do against one another stays as it is: these octaves are parallel all the same.
+  assert.deepEqual(found(planned, 'R42_PAR_5_8'), found(piece, 'R42_PAR_5_8'));
+  assert.ok(found(planned, 'R42_PAR_5_8').length);
 }
 
 // §31 One repeated whole note

@@ -18,7 +18,7 @@ export function sameRuleCosts(a, b) {
     (a.styleExceptions?.length ?? 0) === (b.styleExceptions?.length ?? 0);
 }
 
-export function position(note, key) {
+function position(note, key) {
   const spelling = note.spelling;
   if (spelling && Number.isInteger(spelling.octave) && /^[A-G]$/.test(spelling.step)) {
     return 7 * spelling.octave + 'CDEFGAB'.indexOf(spelling.step);
@@ -129,7 +129,7 @@ export function review(piece, profile, dissonance, sparing = true) {
     roughCost: rough.reduce((n,x) => n+x.cost, 0) };
 }
 
-export function compatible(a, b) {
+function compatible(a, b) {
   if (a.keyCtx.root !== b.keyCtx.root || a.keyCtx.mode !== b.keyCtx.mode ||
       a.keyCtx.musicaFicta !== b.keyCtx.musicaFicta || a.measures !== b.measures ||
       a.meter !== b.meter || a.stepsPerQuarter !== b.stepsPerQuarter ||

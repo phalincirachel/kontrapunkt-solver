@@ -49,6 +49,7 @@ const ALL_MODULES = [
   'src/solver/undecided.js',
   'src/solver/writer.js',
   'src/solver/rewrite.js',
+  'src/solver/rest.js',
   'src/solver/imitation.js',
   'src/solver/solver.js',
   'src/solver/composeAround.js',

@@ -5,7 +5,7 @@ export const TOPICS_DE = {
   8: 'Beim Dreiklang entscheidet der Basston über die Umkehrung. Für C-Dur ergeben sich mit C, E und G im Bass Grundstellung, Sextakkord und Quartsextakkord. Vermeide übermäßige Dreiklänge und Septakkorde. Der Dominantseptakkord ist im vorletzten Takt ab vier Stimmen möglich, bei weniger Stimmen auch dann, wenn eine vorgegebene Liedmelodie selbst die Septime singt.',
   11: 'Der Stimmumfang umfasst alle erreichbaren Töne. Die Lage beschreibt, wo eine Stimme gerade innerhalb dieses Umfangs singt. Derselbe Ton kann für den Bass hoch und für den Alt tief liegen.',
   17: 'Die Taktart bestimmt, wie du die Spezies in Notenwerte übersetzt. In der zweiten Spezies stehen im 3/4-Takt drei Viertel, im 2/2-Takt zwei Halbe und im 6/4-Takt zwei punktierte Halbe. Bei einer Liedmelodie kann die erste Spezies einen Ton am Akkordwechsel innerhalb des Takts teilen.',
-  18: 'Der Cantus beginnt ohne Pause. In der zweiten und vierten Spezies beginnt die Gegenstimme im 2/2-Takt nach einer halben Pause. In der dritten Spezies ist im 4/4-Takt eine Viertelpause der übliche Anfang. Nach dem Einsatz sind keine weiteren Pausen vorgesehen. Ohne Cantus ist der Beginn freier. Mit dem Häkchen für Imitation darf auch eine Stimme in ganzen Noten pausieren, bis sie mit dem Anfang der Melodie einsetzt.',
+  18: 'Der Cantus beginnt ohne Pause. In der zweiten und vierten Spezies beginnt die Gegenstimme im 2/2-Takt nach einer halben Pause. In der dritten Spezies ist im 4/4-Takt eine Viertelpause der übliche Anfang. Nach dem Einsatz sind keine weiteren Pausen vorgesehen. Ohne Cantus ist der Beginn freier.',
   19: 'Der letzte Takt bringt auch schnell bewegte Stimmen zur Ruhe. Im 3/4-Takt dauert der Schlusston eine punktierte Halbe, im 4/4-Takt eine Ganze.',
   20: 'Bei gemischten Spezies kann zum Beispiel eine Stimme in Halben gehen, während eine andere Viertel singt. Jede Stimme behält dabei die Regeln ihrer eigenen Spezies.',
   21: 'Im 4/4-Takt kann eine Halbe von einem Viertel und zwei Achteln gefolgt werden. Stehen zwei Viertel vor einer Halben, bindest du die Halbe gewöhnlich in den nächsten Takt. Im vorletzten Takt oder wenn eine andere Stimme auf Schlag drei einsetzt, darf die Bindung fehlen.',
@@ -97,7 +97,7 @@ export const RULE_HELP_DE = {
   },
   'Y18_REST': {
     title: 'Binnenpause in einer Gegenstimme',
-    text: 'Eine Gegenstimme setzt aus und beginnt danach neu. Das kann einen imitierenden Einsatz deutlicher machen. Nach §18 zählt jede Pause nach dem ersten Einsatz trotzdem als Gelb. Für durchgehende Stimmen nimm bei der nächsten Berechnung das Häkchen für die Pause heraus.',
+    text: 'Eine Gegenstimme setzt aus und beginnt danach neu. Nach §18 zählt jede Pause nach dem ersten Einsatz als Gelb. Für durchgehende Stimmen nimm bei der nächsten Berechnung das Häkchen für die Pause heraus.',
   },
   'Y18_SP5_ENTRY': {
     title: 'Beginn der fünften Spezies',
@@ -453,7 +453,7 @@ export const RULE_HELP_DE = {
   },
   'R58_AMBIGUOUS': {
     title: 'Die neue Harmonie ist beim Einsatz unklar',
-    text: 'Beim Akkordwechsel muss wenigstens eine Stimme einen Ton des neuen Akkords frisch ansetzen. Werden alle Töne aus der alten Harmonie gehalten oder setzen nur Durchgänge ein, bleibt der Wechsel unklar. Gib zum Beispiel dem Bass gleich auf dem ersten Schlag den neuen Grundton. Bei einer Imitation gilt das erst, wenn nach der Melodie eine zweite Stimme eingesetzt hat.',
+    text: 'Beim Akkordwechsel muss wenigstens eine Stimme einen Ton des neuen Akkords frisch ansetzen. Werden alle Töne aus der alten Harmonie gehalten oder setzen nur Durchgänge ein, bleibt der Wechsel unklar. Gib zum Beispiel dem Bass gleich auf dem ersten Schlag den neuen Grundton.',
   },
   'Y58_INCOMPLETE.inner': {
     title: 'Die Terz oder ein zweiter Akkordton fehlt',

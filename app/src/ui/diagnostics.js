@@ -285,6 +285,13 @@ function describeIssue(piece, issue, origin, lang) {
     'The triad lacks its fifth. That is the least noticeable gap; it would sound fuller with it');
   if (code === 'G58_FULL_TRIAD' && detail.includes('ohne alle')) return tr('Der Dreiklang ist unvollständig. Grundton, Terz und Quinte zusammen würden die Harmonie deutlicher machen',
     'The triad is incomplete. Sounding the root, third and fifth together would make the harmony clearer');
+  if (code === 'S_SOGGETTO') {
+    const [de, en] = issue.suspended.startsWith('Y21') ? ['Der Rhythmus weicht von §21 ab', 'The rhythm departs from §21']
+      : issue.suspended.startsWith('Y63') ? ['Die Vorhaltsauflösung ist kurz oder verziert (§63/§64)', 'The suspension resolves to a short or ornamented note (§63/§64)']
+      : issue.suspended.startsWith('R32') ? ['Die Linie kreist auf wenigen Tönen (§32)', 'The line circles on a few notes (§32)'] : ['Der Ton wird wiederholt (§31)', 'The note is repeated (§31)'];
+    return tr(`${de}. Für das Soggetto ist die Regel ausgesetzt: Alle Stimmen singen es Note für Note, und Josquin nimmt sich in seinen Soggetti dieselbe Freiheit`,
+      `${en}. The rule is suspended for the soggetto: all voices sing it note for note, and Josquin takes the same liberty in his own`);
+  }
   if (code === 'S_FICTA_LT') return tr(
     'Musica Ficta (erhöhter Kadenz-Leitton): historisch authentische Renaissance-Praxis, im streng diatonischen Modus (§4/§27) nicht vorgesehen',
     'Musica Ficta (raised cadential leading tone): authentic Renaissance practice, outside strictly diatonic church modes (§4/§27)');
@@ -352,6 +359,7 @@ export function issueAbbr(issue, lang = getLang()) {
   if (issue.code === 'S_BROKEN_TRIAD') return '⟋';
   if (issue.code === 'S_JEPP_Q_UPLEAP') return '↗♩';
   if (issue.code === 'S_DIATONIC_CROSS') return 'm/f';
+  if (issue.code === 'S_SOGGETTO') return '§';
   if (issue.code === 'R42_PAR_5_8') return /Quint/i.test(issue.detail) ? '5∥' : '8∥';
   const n = Number(issue.code.slice(1,3));
   if (n === 11) return '↕';

@@ -21,7 +21,7 @@ import { isLegalMelodicStepOrLeap } from './entryPlan.js';
 import { validatePiece } from '../validator/validator.js';
 import { classifyAllVoiceNotes } from '../validator/nct.js';
 import { undecidedAt } from './undecided.js';
-import { shapesOf, subjectOf } from '../theory/soggetto.js';
+import { FLORID_RHYTHMS, FLORID_RHYTHMS_3_4 } from '../theory/floridRhythm.js';
 
 /**
  * With a `licence` these warnings are accepted, as few as possible: a second pause in a chain of syncopations, a divided
@@ -86,19 +86,6 @@ function rhythmOf({ role, notes }, { free, quarter: q, half, bar, qPerBar, measu
 const valueOf = (role, { quarter: q, half, bar, qPerBar }) => role === 'iso' || role === 'sp5' ? null : role === 'sp1' || role === 'sp4' ? bar : role === 'sp3' || qPerBar === 3 ? q : half;
 
 /**
- * A voice that answers the given line enters with it, in the values of its species: never together with that line, and
- * early enough for the shortest answer that counts to end before the cadence begins. Species 5 and voices that are struck
- * with the melody have no value of their own (`value` null); the former enters where the rhythm handed in begins.
- */
-function answeringRhythm(rhythm, role, frame, { least }) {
-  if (role === 'sp5') return { rhythm, value: null, latest: Infinity };
-  const { quarter: q, half, bar, qPerBar, lastBar } = frame, three = qPerBar === 3, value = valueOf(role, frame), latest = lastBar - bar - least * (value ?? q);
-  const beats = role === 'iso' ? null : role === 'sp1' ? [0] : role === 'sp4' ? [bar - (three ? q : half)] : role === 'sp2' && !three ? [half] : three ? [q, 2 * q] : [q, 3 * q];
-  const entries = rhythm.times.filter(t => t >= bar && t <= latest && (!beats || beats.includes(t % bar)));
-  return { rhythm: { ...rhythm, enters: t => entries.includes(t), waits: t => t < (entries.at(-1) ?? -1) }, value, latest };
-}
-
-/**
  * The same under a song. Every voice keeps the values it was given: whole notes fill the bar, halves are halves,
  * "as the melody" is struck with every note of the melody. Only an upbeat and the last bar have their own length.
  */
@@ -137,14 +124,81 @@ function songRhythmOf({ role }, { quarter: q, half, bar, qPerBar, lastBar, finis
   };
 }
 
+/** What a bar of species 5 may go on with (§21), by what it has so far: a tie into it ('~') and the lengths of its notes in eighths. */
+const goesOnWith = patterns => {
+  const ways = new Map();
+  for (const { lengths, tieIn, tieOut } of patterns) lengths.forEach((length, i) => {
+    const key = (tieIn ? '~' : '') + lengths.slice(0, i).join(), list = ways.get(key) ?? [], out = tieOut && i === lengths.length - 1;
+    if (!list.some(way => way.length === length && way.out === out)) ways.set(key, [...list, { length, out }]);
+  });
+  return ways;
+};
+const FLORID_WAYS = goesOnWith(FLORID_RHYTHMS), FLORID_WAYS_3_4 = goesOnWith(FLORID_RHYTHMS_3_4);
+
+/**
+ * The rhythm of a voice that is silent, then sings these notes as they stand (`quote`) and after that goes on in the values
+ * of species 5, which it chooses for itself. Only the last note of the quotation may be held on.
+ */
+function quotingRhythm(quote, { quarter, bar, qPerBar, measures, total }) {
+  const first = quote[0]?.startStep ?? 0, { startStep: lastStart, durationSteps: lastLength } = quote.at(-1) ?? { startStep: -1, durationSteps: 1 }, end = lastStart + lastLength, lastBar = (measures - 1) * bar, unit = quarter / 2, full = bar / unit, half = 4;
+  const ways = qPerBar === 3 ? FLORID_WAYS_3_4 : FLORID_WAYS, byStart = new Map(quote.map((note, i) => [note.startStep, { ...note, i }])), known = new Map();
+  const offsets = new Set((qPerBar === 3 ? FLORID_RHYTHMS_3_4 : FLORID_RHYTHMS).flatMap(({ lengths }) => lengths.map((_, i) => lengths.slice(0, i).reduce((sum, length) => sum + length, 0) * unit)));
+  const times = [...byStart.keys()];
+  for (let t = end; t < lastBar; t += unit) if (offsets.has(t % bar)) times.push(t);
+  times.push(lastBar);
+  /** The ways on from this note, which ends at t: how long the next one may be. */
+  const after = (note, t) => {
+    if (t === lastBar) return [total - lastBar];
+    if (!note && t % bar) return [bar - t % bar, bar - t % bar + 2 * quarter]; // §18: after a rest, tied over or not
+    const from = t - t % bar, lengths = [];
+    let x = note;
+    for (; x && x.end > from; x = x.up) lengths.unshift((x.end - Math.max(x.start, from)) / unit);
+    let tied = false;
+    for (let y = note; y && y.end > from; y = y.up) tied = y.start < from;
+    const key = (tied ? '~' : '') + lengths.join(), room = full - t % bar / unit, closes = t + room * unit >= lastBar, name = key + (closes ? '!' : '');
+    if (known.has(name)) return known.get(name);
+    // Where a quotation ends in the middle of a bar, the rest of it is filled in plainly.
+    const open = ways.get(key) ?? (room % 2 ? [{ length: 1 }] : [2, 4, 6].filter(length => length <= room).map(length => ({ length })).concat(room === half ? { length: half, out: true } : []));
+    const found = open.flatMap(({ length, out }) => !out ? [length] : closes ? [] : [2, 4].filter(more => more <= length).map(more => length + more)).map(length => length * unit);
+    if (!key) found.push(bar); // a whole note, seldom
+    known.set(name, found);
+    return found;
+  };
+  const held = quote.length && (() => { // the last note of the quotation
+    const room = (bar - end % bar) % bar, inBar = Math.min(lastLength, room ? end % bar : bar), more = end >= lastBar ? [] : room ? [2, 4].map(x => x * unit).filter(x => x <= room) : end < lastBar - bar || qPerBar === 3 ? [2, 4].map(x => x * unit).filter(x => x <= inBar) : [2 * unit];
+    /** Whether the bars through which it sounds still have one of the rhythms of §21 when it lasts until `to`. */
+    const inOrder = to => {
+      for (let from = lastStart - lastStart % bar; from < to; from += bar) {
+        const inside = [...quote.slice(0, -1), { startStep: lastStart, durationSteps: to - lastStart }].filter(note => note.startStep < from + bar && note.startStep + note.durationSteps > from);
+        const lengths = inside.map(note => (Math.min(note.startStep + note.durationSteps, from + bar) - Math.max(note.startStep, from)) / unit), tieIn = inside[0].startStep < from, isFull = to >= from + bar, tieOut = to > from + bar;
+        if (!(qPerBar === 3 ? FLORID_RHYTHMS_3_4 : FLORID_RHYTHMS).some(r => r.tieIn === tieIn && lengths.every((length, i) => r.lengths[i] === length) && (!isFull || (r.lengths.length === lengths.length && r.tieOut === tieOut)))) return false;
+      }
+      return true;
+    };
+    return [lastLength, ...more.map(x => lastLength + x).filter(length => inOrder(lastStart + length))];
+  })();
+  const bars = t => t >= total ? 0 : Math.ceil((lastBar - Math.max(t, end)) / bar) + 1, sung = t => quote.filter(note => note.startStep >= t).length;
+  const latest = quote.length ? first : 2 * quarter; // without a quotation it begins at once or after half a bar
+  return { times, enters: t => t === first || (t === latest && qPerBar === 4), waits: t => t < latest, left: t => sung(t) + bars(t), most: t => sung(t) + (t >= lastBar ? bars(t) : 5 * bars(t)),
+    lengths: (t, pause, note) => !byStart.has(t) ? after(note, t) : t === lastStart ? held : [byStart.get(t).durationSteps] };
+}
+
+/** A voice in a point of imitation: it takes up the subject (`quote`), or sings along in its own species from the first bar on. */
+function partOf(id, v, part, quote, frame, range, n) {
+  const role = quote || part === 'melody' ? 'sp5' : part, usual = role === 'sp5' ? null : rhythmOf({ role, notes: [] }, { ...frame, free: true });
+  return { id, v, role, part, given: false, silence: null, quote, ends: quote ? quote.at(-1).startStep + quote.at(-1).durationSteps : 0, lost: new Set(), pure: role === 'sp5', florid: false, melody: false,
+    range, isBass: v === n - 1, isTop: v === 0, homophonic: false, roots: new Map(), notes: [], moves: role !== 'sp1',
+    rhythm: usual ? { ...usual, enters: t => t < frame.bar && usual.enters(t), waits: t => usual.waits(t) && usual.times.some(x => x > t && x < frame.bar && usual.enters(x)) } : quotingRhythm(quote ?? [], frame) };
+}
+
 /** Everything about the score that stays the same: voices, times at which something may happen, where chords may change. */
-function planOf(score, { slots = true, licence = false, answers = null, rest = null }) {
+function planOf(score, { slots = true, licence = false, rest = null, quotes = null }) {
   const quarter = score.stepsPerQuarter ?? 1, half = 2 * quarter, bar = barStepsFor(score.meter, quarter), { keyCtx, measures } = score;
   const ids = score.activeVoiceIds, n = ids.length, total = score.totalSteps, ranges = score.vocalRanges || VOCAL_RANGES, qPerBar = quartersPerMeasure(score.meter);
-  const melodyId = ids.find(id => score.voices[id].role === 'melody'), pickup = score.pickupSteps || 0, lastBar = (measures - 1) * bar;
+  const melodyId = quotes ? null : ids.find(id => score.voices[id].role === 'melody'), pickup = score.pickupSteps || 0, lastBar = (measures - 1) * bar;
   const song = melodyId != null && isSongLine(score.voices[melodyId].notes, bar);
   const chorale = isChoraleSong(song, ids.filter(id => id !== melodyId).map(id => score.voices[id].role));
-  const free = melodyId == null && !pickup && total === measures * bar && measures > 3;
+  const free = !quotes && melodyId == null && !pickup && total === measures * bar && measures > 3;
   const finish = score.finalSteps ? lastBar + score.finalSteps : total; // the last bar of a song may be shorter
   const sung = melodyId != null ? score.voices[melodyId].notes : [], start = pickup ? bar - pickup : 0;
   // Where the last bar still has two chords the last note is struck again with the second one.
@@ -153,13 +207,12 @@ function planOf(score, { slots = true, licence = false, answers = null, rest = n
     onsets: sung.map(note => note.startStep), closes: closing == null ? [lastBar] : [lastBar, closing] };
   const voices = ids.map((id, v) => {
     const { role, notes } = score.voices[id], given = isGiven(role);
-    const usual = given ? null : strict && role !== 'sp5' ? songRhythmOf(score.voices[id], frame) : rhythmOf(score.voices[id], frame);
-    const silence = rest?.voice === id ? rest : null;
-    let { rhythm, ...answer } = answers && !given && answers.by?.[id] !== null ? answeringRhythm(usual, role, frame, answers) : { rhythm: usual, latest: null };
+    if (quotes) return partOf(id, v, role, quotes[id] ?? null, frame, ranges[id], n);
+    const usual = given ? null : strict && role !== 'sp5' ? songRhythmOf(score.voices[id], frame) : rhythmOf(score.voices[id], frame), silence = rest?.voice === id ? rest : null;
     // A voice with a rest begins in the first bar; while it is silent it sings no notes.
     const skips = t => t <= silence.startStep ? Math.round((silence.endStep - silence.startStep) / valueOf(role, frame)) : 0;
-    if (silence) rhythm = { ...usual, enters: t => t < bar && usual.enters(t), waits: t => t < bar && usual.waits(t) && usual.times.some(x => x > t && x < bar && usual.enters(x)), left: t => usual.left(t) - skips(t), most: t => usual.most(t) - skips(t) };
-    return { id, v, role, given, silence, answer: answer.latest === null ? null : answer, florid: role === 'sp5' || role === 'melody', melody: role === 'melody', range: ranges[id], isBass: v === n - 1, isTop: v === 0,
+    const rhythm = !silence ? usual : { ...usual, enters: t => t < bar && usual.enters(t), waits: t => t < bar && usual.waits(t) && usual.times.some(x => x > t && x < bar && usual.enters(x)), left: t => usual.left(t) - skips(t), most: t => usual.most(t) - skips(t) };
+    return { id, v, role, part: role, given, silence, florid: role === 'sp5' || role === 'melody', melody: role === 'melody', range: ranges[id], isBass: v === n - 1, isTop: v === 0,
       homophonic: chorale && role !== 'melody', roots: new Map(), rhythm, notes, moves: !given && role !== 'sp1' };
   });
 
@@ -171,7 +224,12 @@ function planOf(score, { slots = true, licence = false, answers = null, rest = n
     const tones = new Set(song ? sung.filter(note => note.startStep < end && note.startStep + note.durationSteps > start).map(note => note.pitch % 12) : []);
     spans.set(start, [...(spans.get(start) ?? []), { start, end, kind, sung: tones, chord: template.find(h => start >= h.start && start < h.end)?.chord }]);
   };
-  if (free) {
+  if (quotes) {
+    // One chord to the bar or two, as in all florid settings of a melody; the first one is not bound to the tonic.
+    const cuts = qPerBar === 3 ? [quarter, 2 * quarter] : [half];
+    for (let b = 0; b < measures; b++) span(b * bar, (b + 1) * bar, b === measures - 1 ? 'last' : b === measures - 2 ? 'penult' : 'inner');
+    for (let b = 0; b < measures - 1; b++) for (const cut of cuts) { span(b * bar, b * bar + cut, 'inner'); span(b * bar + cut, (b + 1) * bar, b === measures - 2 ? 'penult' : 'inner'); }
+  } else if (free) {
     for (let b = 0; b < measures; b++) span(b * bar, (b + 1) * bar, b === 0 ? 'first' : b === measures - 1 ? 'last' : b === measures - 2 ? 'penult' : 'inner');
     for (const q of resolveMeter(score.meter).penultSplitQuarters) { span(lastBar - bar, lastBar - bar + q * quarter, 'inner'); span(lastBar - bar + q * quarter, lastBar, 'penult'); }
   } else if (strict) {
@@ -222,7 +280,7 @@ function planOf(score, { slots = true, licence = false, answers = null, rest = n
     prior: voices.map(voice => voice.given ? at(voice, (at(voice, t)?.span.startStep ?? 0) - 1)?.pitch ?? 0 : 0),
     stepwise: null,
   }));
-  return { ...frame, score, ids, n, voices, spans, template, events, song, chorale, melodyId, pickup, hasFlorid: voices.some(v => v.florid), last: measures - 1, lastBar,
+  return { ...frame, score, ids, n, voices, spans, template, events, song, chorale, melodyId, pickup, hasFlorid: Boolean(quotes) || voices.some(v => v.florid), last: measures - 1, lastBar,
     movers: voices.filter(v => v.moves).map(v => v.v) };
 }
 
@@ -247,8 +305,6 @@ class Note {
     this.octaves = 0; this.near = 0; this.owed = 0; this.licences = 0; // §25: octave leaps so far, leaps close by, leaps not balanced yet
     this.echo = !up ? 8 : up.pitch !== pitch ? Math.min(8, up.echo + 1) : 0; // §31: notes since the last repeated one
     this.pause = -99; this.earlier = -99; // §17: the bars at which the chain of syncopations was broken last and before that
-    // An answer: when it began, the place of its first note, the shapes it still follows (as bits), its length so far.
-    this.begun = up ? up.begun : -1; this.base = 0; this.along = 0; this.sung = 0;
   }
 }
 
@@ -260,14 +316,16 @@ class Note {
  * sparing: without the freedoms that the rules grant only as seldom as possible (SPARED in validator.js).
  * slots: under a song too the values come from the species, not from the notes handed in. why: an object that
  * collects how often each rule refused something.
- * answers: { least, by } where every voice shall take up the given line with at least so many notes: when it enters, or after
- * an `upbeat` of at most so many quarters, in one of the shapes (bits of `mask`) of shapesOf (soggetto.js). `by` tells this
- * for each voice (null: this one does not answer); otherwise it is the beginning of the line, without an upbeat. See `singable`.
- * rest: { voice, startStep, endStep } where a voice in whole notes, halves or quarters is silent for a while (§18). When it
- * answers as well, it sings freely before that and comes back with its answer.
+ * rest: { voice, startStep, endStep } where a voice in whole notes, halves or quarters is silent for a while (§18).
+ * quotes: for a point of imitation, by voice: the notes with which it enters, exactly as they shall be sung (imitation.js).
+ * Until then it is silent, afterwards it goes on freely in the values of species 5. A voice without a quotation sings along
+ * from the first bar on, in the species of its own. What a quotation is as a line is not
+ * judged, only how it sounds with the others. These settings are stricter about dissonances than the validator: no two voices
+ * strike one together, short notes pass by step off the half notes, tied ones resolve by step downwards, and every voice
+ * enters in consonance with all that sounds.
  */
-export function createWriter(score, { random = generator(1), noise = 2, slots = true, chordCost = null, why = null, lowest = true, licence = false, sparing = false, given = [], answers = null, rest = null } = {}) {
-  const plan = planOf(score, { slots, licence, answers, rest });
+export function createWriter(score, { random = generator(1), noise = 2, slots = true, chordCost = null, why = null, lowest = true, licence = false, sparing = false, given = [], rest = null, quotes = null } = {}) {
+  const plan = planOf(score, { slots, licence, rest, quotes }), pure = Boolean(quotes);
   const { quarter, half, bar, qPerBar, measures, total, finish, keyCtx, ids, n, voices, spans, events, song, chorale, hasFlorid, last, lastBar } = plan, ranges = score.vocalRanges || VOCAL_RANGES;
   const three = qPerBar === 3, iv = getIntervalLookup(keyCtx), pos = p => diatonicPos(p, keyCtx);
   const isStep = (a, b) => { const d = abs(a - b); return (d === 1 || d === 2) && iv(a, b).genericInterval === 2; };
@@ -289,70 +347,22 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
   let made = 0; // how many notes were made so far, for the sake of the memory
 
   const mayRepeat = plan.licence && n >= 3;
-
-  // --- answers to the given line ------------------------------------------------------------------------
-
-  const subject = answers ? subjectOf(Object.values(score.voices).find(({ role }) => isGiven(role)).notes) : null, shapes = subject ? shapesOf(subject, keyCtx, true) : [];
-  const places = subject?.notes.map(note => pos(note.pitch)) ?? [], PENDING = 1, BEGINS = 2; // what a note is for a voice that has not taken up the line yet
-  const plainShapes = shapes.reduce((bits, { from, inverted }, i) => bits | (from || inverted ? 0 : 1 << i), 0);
-  for (const voice of voices) if (voice.answer) Object.assign(voice.answer, { mask: plainShapes, upbeat: 0 }, answers.by?.[voice.id]);
-  const shapeCosts = shapes.map(({ from, tonal, inverted }) => (tonal ? TONAL_COST : 0) + (inverted ? INVERTED_COST : 0) + (from ? LATER_COST + from : 0));
-  /** The shapes (as bits) that an answer still follows when it goes on from this note to p, or those of `mask` that may begin with p at step t. */
-  function followedBy(note, p, t, mask) {
-    let bits = 0;
-    const place = pos(p);
-    for (const [i, { steps, from, startsAt }] of shapes.entries()) {
-      if (note ? (note.along >> i) & 1 && place - note.base === steps[note.sung] : (mask >> i) & 1 && startsAt(place) && t > subject.notes[from].startStep) bits |= 1 << i;
-    }
-    return bits;
-  }
-  const cheapest = bits => { let least = Infinity; for (const [i, cost] of shapeCosts.entries()) if ((bits >> i) & 1 && cost < least) least = cost; return least; };
-  const entryCost = (bits, place) => { let least = Infinity; for (const [i, cost] of shapeCosts.entries()) if ((bits >> i) & 1) least = Math.min(least, cost + ENTRY_COST[((place - places[shapes[i].from]) % 7 + 7) % 7]); return least; };
-  /** Notes how far this one answers the given line, and what that is worth. False when the answer would break off too early. */
-  function joinAnswer(voice, note, stage) {
-    const { up, pitch, start, dur } = note, { value, latest, mask } = voice.answer, fits = value === null || dur === value;
-    if (stage === PENDING) { note.cost += voice.silence ? 0 : BEFORE_ANSWER; return note.end <= (voice.silence?.startStep ?? latest); }
-    if (stage === BEGINS) {
-      note.along = fits && start <= latest ? followedBy(null, pitch, start, mask) : 0;
-      if (!note.along) return false;
-      note.begun = start; note.base = pos(pitch); note.sung = 1;
-      note.cost += entryCost(note.along, note.base);
-      return true;
-    }
-    note.base = up.base;
-    if (song && up.along && pitch === up.pitch) { note.along = up.along; note.sung = up.sung; note.cost += HELD_UP; return true; } // the melody of a song repeats tones as well
-    note.along = fits && up.along ? followedBy(up, pitch) : 0;
-    note.sung = up.sung + (note.along ? 1 : 0);
-    if (!note.along) return note.sung >= answers.least;
-    note.cost += cheapest(note.along) - cheapest(up.along);
-    if (start < subject.notes[shapes[31 - Math.clz32(note.along & -note.along)].from + note.sung - 1].startStep) note.cost += TOO_SOON; // the given line has not been there yet
-    if (note.sung > answers.least) note.cost -= GOES_ALONG;
-    return true;
-  }
-  /** What it costs to answer now: not on the heels of the voice before, nor long after it. */
-  function entryGapCost(v) {
-    let last = 0;
-    for (let w = 0; w < n; w++) { const note = w !== v && voices[w].answer ? state?.notes[w] : null; if (note && note.begun > last) last = note.begun; }
-    const gap = (ev.t - last) / bar;
-    return gap < 1 ? 6 : Math.max(0, gap - 2) * 4;
-  }
-  const tooClose = (v, t) => Boolean(state) && state.notes.some((note, w) => w !== v && note && voices[w].answer && note.begun >= 0 && t - note.begun < half);
-
   /** The first rule that this line breaks for good with its newest note, or null. */
   function lineFault(voice, note) {
     const { role, isBass, homophonic } = voice;
     m = 0;
     for (let x = note; x && m < HISTORY; x = x.up) { q[m] = x.pitch; c[m] = x.ct ? 1 : 0; D[m] = x.dur; T[m] = x.start; m++; }
     left = voice.rhythm.left(note.end); most = voice.rhythm.most(note.end);
-    const start = note.start, isLast = note.end >= finish;
+    const start = note.start, isLast = note.end >= finish, quoted = pure && start < voice.ends;
     if (!note.ct) {
       // Foreign notes: never first or last, never where a chord begins, short, and reached by step (or inside a figure of four notes).
       if (m === 1 || isLast || D[0] > half || D[0] > D[1] || role === 'sp1') return 'R06_NCT';
       if (role === 'sp4' && Math.floor(start / bar) !== Math.floor((note.end - 1) / bar)) return 'R06_NCT';
+      if (voice.pure && (D[0] > quarter || start % half === 0)) return 'R06_NCT';
     }
     if (m === 1) return null;
     const d0 = q[0] - q[1], x0 = iv(q[1], q[0]);
-    if (d0 === 0) {
+    if (quoted) { /* its steps and leaps are those of the subject */ } else if (d0 === 0) {
       if (role === 'sp1') {
         // §31: one repeat within ten whole notes; the two halves of a divided bar are none.
         const fills = x => (x.start % bar === 0 || !x.up) && (x.end % bar === 0 || x.end >= finish);
@@ -367,12 +377,13 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
         }
       }
     } else if (!isLegalMelodicStepOrLeap(q[1], q[0], keyCtx, true) && !(toLeadingTone(q[1], q[0]) && !isLast)) return 'R27';
-    if (m > 2 && toLeadingTone(q[2], q[1]) && !(d0 === 1 && mod12(q[0]) === keyCtx.root)) return 'R27';
+    if (voice.pure && !quoted && Math.min(D[0], D[1]) < quarter && !isStep(q[1], q[0])) return 'Y21'; // eighths come and go by step
+    if (!quoted && m > 2 && toLeadingTone(q[2], q[1]) && !(d0 === 1 && mod12(q[0]) === keyCtx.root)) return 'R27';
     // §17: halves tied into the penultimate bar resolve into the leading tone.
-    if (role === 'sp2' && plan.free && T[1] < lastBar - bar && note.up.end > lastBar - bar && mod12(q[0]) !== keyCtx.leadingTonePc) return 'R17';
+    if (role === 'sp2' && (plan.free || pure) && T[1] < lastBar - bar && note.up.end > lastBar - bar && mod12(q[0]) !== keyCtx.leadingTonePc) return 'R17';
 
     // Foreign notes: how they are reached and left (§66, §68, §69).
-    const loose = role === 'sp5'; // its ornamented suspensions and cambiatas are left to the validator
+    const loose = role === 'sp5' && !pure; // its ornamented suspensions and cambiatas are left to the validator
     const x1 = m > 2 ? iv(q[2], q[1]) : null, d1 = m > 2 ? q[1] - q[2] : 0;
     if (!c[0]) {
       if (x0.genericInterval === 3) {
@@ -395,9 +406,9 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     }
 
     // §26: a wide leap over the barline comes from the other side.
-    if (m > 2 && start % bar === 0 && x0.genericInterval >= 5 && !isBass && !note.sameRoot && sign(d1) !== -sign(d0)) return 'Y26';
+    if (!quoted && m > 2 && start % bar === 0 && x0.genericInterval >= 5 && !isBass && !note.sameRoot && sign(d1) !== -sign(d0)) return 'Y26';
 
-    if (keyCtx.isMinor) {
+    if (keyCtx.isMinor && !quoted) {
       const pc0 = mod12(q[0]), pc1 = mod12(q[1]);
       if (sparing) { // §35: the raised sixth rises, the natural seventh falls, by step
         if (c[0] && !isLast && ((pc0 === keyCtx.raised6Pc && !(d0 > 0 && d0 <= 2)) || (pc0 === keyCtx.natural7Pc && !(d0 < 0 && d0 >= -2)))) return 'Y35';
@@ -416,6 +427,8 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       x = x.up;
     }
     const thirdsPair = role === 'sp1' || role === 'sp4' || role === 'sp5';
+    if (quoted) { if (note.end >= voice.ends) for (let j = 0; j < known; j++) if (gen[j] >= 5 && balance(voice, note, j, j + 1, gen[j]) < 0) voice.lost.add(note.i - j); return null; }
+    const isLost = j => pure && voice.lost.has(note.i - j); // a leap of the subject that nothing can balance any more
     if (abs(d0) === 12 && note.octaves > 1) return 'Y25_LARGE';
     if (gen[0] >= 3 && known > 1 && gen[1] >= 3) {
       if (sign(d0) === sign(d1)) {
@@ -448,6 +461,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       if (known >= 14 && near > (strict ? 8 : 10)) return 'Y25_DENSITY';
     }
     for (let j = 0; j < known; j++) {
+      if (isLost(j)) continue;
       if (gen[j] >= 6) { if (balance(voice, note, j, j + 1, gen[j]) < 0) return 'R25_COMP'; }
       else if (thirdsPair && gen[j] === 3 && gen[j + 1] === 3 && j + 1 < known && sign(q[j] - q[j + 1]) === sign(q[j + 1] - q[j + 2])
         && balance(voice, note, j, j + 2, 5) < 0) return 'Y25_SERIES';
@@ -571,9 +585,16 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     return cost;
   }
 
-  function extend(voice, up, start, dur, pitch, ct, onRoot, sameRoot, dh, stage = 0) {
+  /** What it costs that the line (q) turns on the spot instead of going somewhere. */
+  function circling() {
+    let lo = q[0], hi = q[0], cost = 0;
+    for (let j = 1; j < Math.min(m, 7); j++) { if (q[j] < lo) lo = q[j]; if (q[j] > hi) hi = q[j]; if (q[j] === q[0]) cost += j === 2 ? 2.5 : 1.5; }
+    return cost + (m > 6 ? Math.max(0, 7 - (hi - lo)) * 1.2 : 0);
+  }
+
+  function extend(voice, up, start, dur, pitch, ct, onRoot, sameRoot, dh) {
     const kids = up ? up.kids ??= new Map() : voice.roots;
-    const key = pitch + 128 * ((ct ? 1 : 0) + (onRoot ? 2 : 0) + (sameRoot ? 4 : 0) + 8 * dh) + 4096 * dur + (up ? 0 : 1048576 * start) + 2 ** 40 * stage;
+    const key = pitch + 128 * ((ct ? 1 : 0) + (onRoot ? 2 : 0) + (sameRoot ? 4 : 0) + 8 * dh) + 4096 * dur + (up ? 0 : 1048576 * start);
     let note = kids.get(key);
     if (note !== undefined) return note;
     note = new Note(up, start, dur, pitch, ct, onRoot, sameRoot, dh);
@@ -589,7 +610,10 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       return null;
     }
     note.cost = lineCost(voice, note);
-    if (voice.answer && !joinAnswer(voice, note, stage)) { kids.set(key, null); return null; }
+    if (voice.pure && start >= voice.ends && start < lastBar) note.cost += VALUE_COST[dur * 2 / quarter] ?? 0;
+    if (voice.pure && start >= voice.ends) note.cost += circling();
+    if (pure && pitch % 12 === keyCtx.root && start < lastBar - half && note.end > lastBar - half && note.end < lastBar) note.cost -= CLAUSE; // may become the suspension of the close
+    if (voice.pure && dur === bar && start % bar === 0 && start >= voice.ends && start < lastBar) note.cost += WHOLE_COST;
     note.licences = up?.licences ?? 0;
     if (plan.licence) {
       const again = up && up.pitch === pitch && !chorale && (voice.role !== 'sp1' || up.echo < 8);
@@ -604,11 +628,8 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     if (voice.role === 'sp4') { const now = Math.floor(note.end / bar); sig = (sig * 131 + Math.min(10, now - note.pause) + (plan.licence ? 11 * Math.min(10, now - note.earlier) : 0)) | 0; }
     if (voice.role === 'sp1') sig = (sig * 131 + note.echo) | 0;
     if (note.owed) for (let j = 0; j < Math.min(m - 1, HISTORY - 1); j++) if (gen[j] >= 6 && balance(voice, note, j, j + 1, gen[j]) === 0) sig = (sig * 131 + j * 32 + q[j]) | 0;
-    const answering = note.along ? Math.imul(note.along + 1, 31) + note.sung : note.sung ? 0 : note.i + 1;
-    if (voice.answer && answering) sig = (sig * 131 + answering) | 0;
     note.sig = sig; note.line = Math.imul((up?.line ?? 7) ^ sig, 0x01000193) + start | 0;
     note.outline = ((pitch * 32 + (dur / quarter)) * 131 + (up ? up.pitch : 0)) * 32 + (ct ? 1 : 0) + (up?.ct ? 2 : 0) + (voice.role === 'sp4' ? 4 * Math.min(7, Math.max(0, Math.floor(note.end / bar) - note.pause - 3)) : 0);
-    if (voice.answer && answering) note.outline = (note.outline * 131 + answering) | 0;
     kids.set(key, note);
     return note;
   }
@@ -639,7 +660,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     if (duty & (STEP | ONWARD) && !isStep(note.pitch, p)) return false;
     if (duty & ONWARD && (d > 0) !== (note.pitch > note.up.pitch)) return false;
     if (duty & THIRD && iv(note.pitch, p).genericInterval !== 3) return false;
-    if (duty & FALL && dur > quarter && !falls(note.pitch, p)) return false; // a short note may be an ornament (§64)
+    if (duty & FALL && (dur > quarter || pure) && !falls(note.pitch, p)) return false; // a short note may be an ornament (§64)
     return !(duty & PART) || (d !== 0 && abs(d) <= 2 && Boolean(duty & (d > 0 ? LIFT : DROP)));
   }
 
@@ -653,8 +674,8 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
   const suspends = v => !O[v] && (ev.offset === 0 || (qPerBar === 4 && ev.offset === half)) && E[v] - ev.t <= half
     && E[v] < ev.t - ev.offset + bar && ev.t - B[v] >= E[v] - ev.t
     && (!voices[v].given || !ev.after[v] || falls(P[v], ev.after[v]) || abs(ev.after[v] - P[v]) <= 4);
-  /** A step down, or the leading tone up into the tonic. */
-  const falls = (p, next) => p > next ? isStep(p, next) : next - p === 1 && p % 12 === keyCtx.leadingTonePc;
+  /** A step down, or the leading tone up into the tonic; in a point of imitation only the step down. */
+  const falls = (p, next) => p > next ? isStep(p, next) : !pure && next - p === 1 && p % 12 === keyCtx.leadingTonePc;
   const joins = v => { for (let w = 0; w < n; w++) if (w !== v && P[w] && !O[w] && P[w] % 12 === P[v] % 12 && E[w] >= E[v]) return true; return false; };
   const lightQuarter = () => qPerBar === 4 ? ev.offset % half !== 0 : ev.offset !== 0;
   /** The second foreign note of a double neighbour or cambiata, and the foreign notes of a florid line: judged by the validator. */
@@ -664,6 +685,10 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
 
   /** §61–§67 by the sounding intervals alone: two notes that rub, at least one of them struck now. */
   function rubFault(u, l) {
+    if (pure) {
+      if (voices[u].pure && voices[l].pure) return pureFault(u, l);
+      if ((O[u] && !chosen[u]?.up) || (O[l] && !chosen[l]?.up)) return 'R48';
+    }
     if (chord.isSeventh || inFigure(u) || inFigure(l)) return null;
     let least = -1; // what the two owe whichever way out they take
     const way = (du, dl) => { const both = du | (dl << BITS); least = least < 0 ? both : least & both; };
@@ -690,6 +715,16 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     if (least < 0) return 'Y61';
     if (!voices[u].florid) owe(u, least & DUTY); else owe(u, least & STEP);
     if (!voices[l].florid) owe(l, least >> BITS); else owe(l, (least >> BITS) & STEP);
+    return null;
+  }
+  /** The same for a point of imitation: one voice holds while the other one passes, or the held one resolves. */
+  function pureFault(u, l) {
+    if (O[u] && O[l]) return 'ZUSAMMEN';
+    const moving = O[u] ? u : l, held = O[u] ? l : u;
+    if (!chosen[moving]?.up) return 'R48';
+    if (passes(moving) && ev.offset % half !== 0 && E[moving] - B[moving] <= quarter) { owe(moving, STEP); return null; }
+    if (!suspends(held)) return 'Y61';
+    owe(held, FALL);
     return null;
   }
   /** Whether the given voice only passes here: by what is known of the melody, or between two steps. */
@@ -827,6 +862,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     let bass = -1, sounding = 0;
     for (let v = 0; v < n; v++) if (P[v]) { sounding++; if (bass < 0 || P[v] <= P[bass]) bass = v; }
     if (sounding < 2) return null;
+    if (pure && whole && sounding === n && ev.offset === 0 && ev.bar !== last && allWhole()) return 'Y21';
     const lasting = lastingFault(); if (lasting) return lasting;
     if (!whole && bass !== n - 1) bass = -1; // the lowest tone is not known
     const low = bass < 0 ? 0 : P[bass], onBar = ev.offset === 0;
@@ -890,7 +926,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       else if (voices[v].given && !G[v]) unsure = true;
       if (C[v] && O[v]) struckTone = true;
     }
-    if (hasFlorid && !struckTone && !unsure && whole && !(answers && voices.every(({ given }, v) => given || (!P[v] && !state?.notes[v])))) return 'R58'; // alone: singsAlone
+    if (hasFlorid && !struckTone && !unsure && whole) return 'R58';
     if (!whole && !unsure && harmony.kind !== 'first' && harmony.kind !== 'last' && n >= 3) {
       // §58: the voices that are still missing here have to supply what the chord lacks.
       const third = pcs & (1 << chord.thirdPc) ? 0 : 1, root = pcs & (1 << chord.rootPc) ? 0 : 1, fif = pcs & (1 << chord.fifthPc) ? 0 : 1;
@@ -909,6 +945,13 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       }
     }
     return finishChord();
+  }
+
+  /** §21: whether all voices strike a whole note at once, one of them of its own choice. */
+  function allWhole() {
+    let free = false;
+    for (let v = 0; v < n; v++) { if (!O[v] || E[v] - B[v] !== bar) return false; if (voices[v].pure && ev.t >= voices[v].ends) free = true; }
+    return free;
   }
 
   /** §67: foreign notes that crowd, a foreign bass without hold, a half tone against the chord. */
@@ -1100,7 +1143,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
   function resolutions(p, later = false) {
     const ways = [];
     for (const d of [1, 2]) if (isStep(p, p - d) && (later || (has(chord, p - d) && isPitchAllowedForChord((p - d) % 12, keyCtx, chord, ev.bar === last)))) ways.push(p - d);
-    if (keyCtx.hasLeadingTone && p % 12 === keyCtx.leadingTonePc && (later || has(chord, p + 1)) && (p + 1) % 12 === keyCtx.root) ways.push(p + 1);
+    if (!pure && keyCtx.hasLeadingTone && p % 12 === keyCtx.leadingTonePc && (later || has(chord, p + 1)) && (p + 1) % 12 === keyCtx.root) ways.push(p + 1);
     return ways;
   }
 
@@ -1109,8 +1152,8 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     for (let w = 0; w < n; w++) {
       if (w === v || !P[w] || !(opens || O[w]) || P[w] % 12 !== res % 12) continue;
       const wide = p - P[w] > 2;
-      if (wide && w === bass) continue;
-      if (wide && n >= 4) { let between = false; for (let x = 0; x < n; x++) if (P[x] > P[w] && P[x] < p && C[x]) between = true; if (between) continue; }
+      if (wide && w === bass && !(pure && p - res === 1)) continue;
+      if (wide && n >= 4 && !pure) { let between = false; for (let x = 0; x < n; x++) if (P[x] > P[w] && P[x] < p && C[x]) between = true; if (between) continue; }
       return true;
     }
     return false;
@@ -1134,6 +1177,28 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       } else if (foreign) return 'R64';
     }
     return null;
+  }
+
+  const closesIn = test => { for (let v = 0; v < n; v++) if (P[v] && test(v)) return true; return false; };
+  /** Whether p is the tone below the final one, by a half tone or a whole one as the mode has it. */
+  const isBelowRoot = (p, root) => root % 12 === keyCtx.root && (root - p === 1 || root - p === 2);
+  /** How well the voices of a point of imitation take turns: somebody always moves, not all of them at once, and the close has its suspension. */
+  function flowCost(count) {
+    let struckNow = 0, quick = 0, cost = 0;
+    for (let v = 0; v < n; v++) if (O[v]) { struckNow++; if (E[v] - B[v] < quarter) quick++; }
+    if (count > 1 && ev.t < lastBar && ev.offset % quarter === 0) cost += struckNow ? 0 : ev.offset % half === 0 ? IDLE : IDLE / 3;
+    if (count > 2 && struckNow === count && ev.t < lastBar) cost += TOGETHER;
+    if (quick > 1) cost += QUICK_PAIR;
+    if (ev.t === lastBar) {
+      // The close of the time: one voice ties the final over into a dissonance, steps down from it and back up; another one comes down to it.
+      const up = v => O[v] && isBelowRoot(Q[v], P[v]), tied = v => { const note = chosen[v]?.up, held = note?.up; return Boolean(held) && held.pitch === P[v] && held.end === note.start && held.end > state.harmony.start && held.start < state.harmony.start; };
+      cost += closesIn(v => up(v) && tied(v)) ? 0 : closesIn(up) ? NO_TIE : NO_CLOSE;
+      if (keyCtx.fictaRaised7Pc != null && !closesIn(v => up(v) && P[v] - Q[v] === 1)) cost += NO_RAISE;
+      let thirds = 0; for (let v = 0; v < n; v++) if (P[v] && P[v] % 12 !== chord.rootPc && P[v] % 12 !== chord.fifthPc) thirds++;
+      if (thirds > 1) cost += TWO_THIRDS;
+      if (!closesIn(v => O[v] && P[v] % 12 === keyCtx.root && Q[v] > P[v] && isStep(Q[v], P[v]))) cost += NO_FALL;
+    }
+    return cost;
   }
 
   /** How good this moment sounds, beyond the rules. */
@@ -1160,6 +1225,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       if (P[bass] % 12 !== keyCtx.root) cost += 40;
       if (P[top] % 12 !== keyCtx.root) cost += 30;
     }
+    if (pure) cost += flowCost(count);
     return cost;
   }
 
@@ -1167,7 +1233,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
 
   const landingEvent = events.find(e => e.t === lastBar);
   // Under a song only where its last bar is a single note, and with the major third where the template closes that way.
-  const landsAtOnce = plan.free || (plan.strict && events.at(-1) === landingEvent && voices.every(v => !v.given || landingEvent.struck[v.v]) && landingEvent.next === total);
+  const landsAtOnce = plan.free || pure || (plan.strict && events.at(-1) === landingEvent && voices.every(v => !v.given || landingEvent.struck[v.v]) && landingEvent.next === total);
   const closing = landsAtOnce ? keyCtx.chords.find(ch => ch.rootDeg === 0 && ch.inversion === 0 && !ch.isMusicaFicta && !ch.isSeventh && Boolean(ch.isPicardy) === Boolean(!plan.free && spans.get(lastBar)?.[0].chord.isPicardy)
     && voices.every(v => !v.given || has(ch, landingEvent.given[v.v]))) ?? null : null;
   /** The last notes to which this one may go on when it lasts until the last barline. */
@@ -1219,7 +1285,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
 
   const quick = { dissonance: true, includeStrictNotes: false, includeInputWarnings: false, skipDetails: true, collectViolations: false, sparing };
   const anyFinding = found => found.yellowCount > 0 || found.redCount > 0;
-  const emptyTracks = Object.fromEntries(voices.map(v => [v.id, buildVoiceTrack(v.id, v.role, [], measures, quarter, score.meter || '4/4')]));
+  const emptyTracks = Object.fromEntries(voices.map(v => [v.id, buildVoiceTrack(v.id, v.part, [], measures, quarter, score.meter || '4/4')]));
 
   function trackOf(voice, note) {
     if (!note) return emptyTracks[voice.id];
@@ -1315,15 +1381,18 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     return { known };
   }
 
+  // The voices that take up the line of the one that begins: it alone may tie a note over the barline while it is alone (§58).
+  const plannedEntries = pure ? voices.filter(v => v.quote && !isGiven(v.part)).map(v => ({ voice: v.id, startStep: v.quote[0].startStep, endStep: v.ends })) : null;
   function scoreOf(s) {
     s.tracks ??= Object.fromEntries(voices.map(v => [v.id, v.given ? score.voices[v.id] : trackOf(v, s.notes[v.v])]));
     const { list, atStep } = writtenOut(s.harmony);
-    const plannedEntries = answers && voices.filter(v => v.answer).map(v => ({ voice: v.id, startStep: s.notes[v.v]?.begun ?? null }));
-    return { ...score, voices: s.tracks, harmonies: list, harmonyAtStep: atStep, ...(plannedEntries?.length ? { plannedEntries } : {}), ...(rest ? { plannedRest: rest } : {}) };
+    return { ...score, voices: s.tracks, harmonies: list, harmonyAtStep: atStep, ...(rest ? { plannedRest: rest } : {}), ...(pure ? { plannedEntries } : {}) };
   }
 
   const excused = new Set(given), excusedAt = new Set(given.map(fault => Number(fault.split('@')[1])));
-  const accepted = !licence && !given.length && !rest ? null : (code, sub, step, ids) => (licence && WAYS_OUT.has(code)) || (rest && code === 'Y18_REST')
+  /** Whether this finding is about the line of a quotation alone. */
+  const isQuoted = (code, step, ids) => pure && ids?.length === 1 && (OF_A_LINE.test(code) || code === 'Y63_SP5_RES') && voices.some(v => v.quote && v.id === ids[0] && step < v.ends && step >= v.quote[0].startStep - v.quote[0].startStep % bar);
+  const accepted = !licence && !given.length && !rest && !pure ? null : (code, sub, step, ids) => isQuoted(code, step, ids) || (licence && WAYS_OUT.has(code)) || (rest && code === 'Y18_REST')
     || (ids?.length === 1 && ids[0] === singer?.id && excused.has(`${sub ? code + '.' + sub : code}@${step}`));
   /** Whether the validator finds nothing red or yellow in this beginning. */
   function isClean(s, e) {
@@ -1344,7 +1413,27 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     }
     s.cost += (found.greenCost - s.green) * GREEN;
     s.green = found.greenCost;
+    if (pure && e.offset === 0) s.cost += MONOTONE * voices.filter(v => v.pure && e.t > v.ends && e.t >= 3 * bar && isMonotone(piece.voices[v.id].notes, e.t)).length;
     return true;
+  }
+  /** Whether the three bars before this barline have one and the same rhythm, ties included. */
+  function isMonotone(notes, t) {
+    const rhythmOfBar = from => notes.filter(({ startStep, durationSteps }) => startStep < from + bar && startStep + durationSteps > from).map(({ startStep, durationSteps }) => `${Math.max(0, startStep - from)}-${Math.min(bar, startStep + durationSteps - from)}`).join();
+    const last = rhythmOfBar(t - bar);
+    return last !== '' && last === rhythmOfBar(t - 2 * bar) && last === rhythmOfBar(t - 3 * bar);
+  }
+
+  const quoting = voices.filter(({ quote }) => quote);
+  /** Whether the notes of the quotations can be sung over this chord: as its tones, in passing, or held into it and resolved. */
+  function fitsQuotes(ch, { start, end }) {
+    const others = start < bar ? [] : voices.filter(({ quote }) => !quote), begun = quoting.filter(({ quote }) => quote[0].startStep <= start), low = begun.length + others.length > 1 ? begun.at(-1) : null, lowest = low && others.every(({ v }) => v < low.v) ? low : null;
+    return quoting.every(voice => voice.quote.every((note, i) => {
+      const { quote } = voice, from = note.startStep, to = from + note.durationSteps, prev = quote[i - 1], next = quote[i + 1], isLowest = voice === lowest;
+      if (to <= start || from >= end) return true;
+      if (has(ch, note.pitch)) return !isLowest || from > start || ch.bassPc === note.pitch % 12;
+      if (from >= start) return from > start && i > 0 && note.durationSteps <= quarter && from % half !== 0 && isStep(prev.pitch, note.pitch) && (!next || isStep(note.pitch, next.pitch));
+      return to < end && to - start <= half && start - from >= to - start && (!next || (falls(note.pitch, next.pitch) && has(ch, next.pitch) && (!isLowest || ch.bassPc === next.pitch % 12)));
+    }));
   }
 
   /** The chords that may stand in this place after what came before, with what they cost. */
@@ -1357,6 +1446,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       const isPenult = span.kind === 'penult', isLast = span.kind === 'last';
       for (const ch of keyCtx.chords) {
         if (ch.inversion === 2 || (ch.quality === 'dim' && ch.inversion === 0) || ch.quality === 'aug') continue;
+        if (pure && (ch.isSeventh || !fitsQuotes(ch, span))) continue;
         if (ch.isSeventh && !(isPenult && (n >= 4 || span.sung.has(ch.seventhPc)))) continue;
         if (ch.isMusicaFicta && !(ch.fictaRole === 'cadence' ? isPenult : isLast)) continue;
         if (((span.kind === 'first' && !song) || isLast) && (ch.rootDeg !== 0 || ch.inversion !== 0)) continue;
@@ -1365,7 +1455,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
         if (isLast && ch.isPicardy && span.chord && !span.chord.isPicardy) continue;
         // A song may hold its note into a chord in which it is foreign, or strike it as an accent the template already allows for.
         if (voices.some(v => v.given && e.given[v.v] && (has(ch, e.given[v.v]) ? v.isBass && e.given[v.v] % 12 !== ch.bassPc : !v.melody || (e.struck[v.v] && ch !== span.chord)))) continue;
-        if (prev && prev.rootPc === ch.rootPc && prev.quality === ch.quality && prev.inversion === ch.inversion && (!song || (plan.strict && span.start % bar !== 0))) continue;
+        if (prev && prev.rootPc === ch.rootPc && prev.quality === ch.quality && prev.inversion === ch.inversion && (!(song || pure) || ((plan.strict || pure) && span.start % bar !== 0))) continue;
         if (prev && modulatingProgression(prev, ch, keyCtx) === 'A') continue;
         if (singer && !sings(harmonyAfter(up, span, ch))) continue;
         out.push({ chord: ch, span, cost: chordCost ? chordCost(ch, { startStep: span.start, endStep: span.end }, prev, up?.up?.chord ?? null) : 0 });
@@ -1402,11 +1492,10 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     let list = cache.get(fullKey);
     if (list) return list;
     list = [];
-    const lengths = voice.rhythm.lengths(e.t, !note || e.bar + 1 - (plan.licence ? note.earlier : note.pause) >= 10);
+    const quoted = voice.quote?.find(({ startStep }) => startStep === e.t) ?? null;
+    const lengths = voice.rhythm.lengths(e.t, !note || e.bar + 1 - (plan.licence ? note.earlier : note.pause) >= 10, note);
     for (let p = voice.range.min; p <= voice.range.max; p++) {
-      if (note && abs(p - note.pitch) > 12) continue;
-      const awaited = voice.answer !== null && !(note?.sung), bound = Boolean(note?.along) && note.sung < answers.least;
-      if (bound && !followedBy(note, p) && !(song && p === note.pitch)) continue;
+      if (quoted ? p !== quoted.pitch : note && abs(p - note.pitch) > 12) continue;
       const inChord = has(chord, p);
       if ((!inChord && opens) || !isPitchAllowedForChord(p % 12, keyCtx, chord, e.bar === last)) continue;
       if (must && !(inChord && (note.pitch - p === 1 || note.pitch - p === 2 || p - note.pitch === 1))) continue;
@@ -1414,12 +1503,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
         if (duty && !pays(note, p, dur, duty)) continue;
         if (voice.silence && e.t < voice.silence.startStep && e.t + dur > voice.silence.startStep) continue;
         if (voice.rhythm.divides && dur < bar && e.t >= plan.pickup && e.t < lastBar && e.t + dur !== until) continue;
-        if (awaited) {
-          const begins = inChord && (!voice.silence || e.t === voice.silence.endStep) && extend(voice, note, e.t, dur, p, inChord, p % 12 === chord.rootPc, sameRoot, dh, BEGINS);
-          if (begins) list.push(begins);
-          if (voice.silence ? e.t >= voice.silence.startStep : voice.role === 'sp1' || e.t + dur - (note ? firstOf(note) : e.t) > voice.answer.upbeat * quarter) continue;
-        }
-        const next = extend(voice, note, e.t, dur, p, inChord, p % 12 === chord.rootPc, sameRoot, dh, awaited ? PENDING : 0);
+        const next = extend(voice, note, e.t, dur, p, inChord, p % 12 === chord.rootPc, sameRoot, dh);
         if (next) list.push(next);
       }
     }
@@ -1444,7 +1528,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       else if (!note && !voice.rhythm.waits(e.t)) return true;
     }
     // Somebody besides the whole notes has to begin in the first bar.
-    if (whole && plan.free && !answers && e.t === bar && plan.movers.length && !plan.movers.some(v => s.notes[v])) return true;
+    if (whole && plan.free && e.t === bar && plan.movers.length && !plan.movers.some(v => s.notes[v])) return true;
     if (!opens && !moving.length && !given) return false;
 
     for (const option of opens ? chordsAt(e, s) : SAME) {
@@ -1482,16 +1566,28 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
         if (only) list = list.filter(x => x.pitch === only.pitches[v] && x.dur === only.lengths[v]);
         const laid = rail && (slow >> v) & 1 ? rail.picked?.[v] ?? null : undefined;
         if (laid !== undefined) list = laid ? list.filter(x => x.pitch === laid.pitch && x.dur === laid.dur) : [];
-        if (voice.answer && !(note?.sung) && tooClose(v, e.t)) list = list.filter(x => x.begun < 0);
         const waits = !note && voice.rhythm.waits(e.t) && !(only && only.pitches[v]) && !laid;
         if (waits) list = [...list, null];
         if (!list.length) bad = 'KEINE ' + voice.role + (only ? ' ' + refused.get(`${voice.id}/${e.t}/${only.pitches[v]}`) : '');
         lists[j] = list;
       }
       if (bad) { reject(bad); if (only) only.reason ??= bad; continue; }
+      if (pure && !only) thinOut();
       assign(0, (s ? s.cost : 0) + option.cost, take, only);
     }
     return true;
+  }
+
+  /** Where several voices of a point of imitation move at once, only the better notes of each are tried together, of every length some. */
+  function thinOut() {
+    const room = ROOM[moving.length];
+    for (let j = 0; j < moving.length; j++) {
+      const list = lists[j];
+      if (list.length <= room) continue;
+      const count = new Map(), order = list.map(note => ({ note, cost: note ? note.cost + random() * 4 * noise : 0 })).sort((a, b) => a.cost - b.cost);
+      for (const item of order) { const key = item.note?.dur ?? 0, c = count.get(key) ?? 0; count.set(key, c + 1); item.cost += c * 1.5; }
+      lists[j] = order.sort((a, b) => a.cost - b.cost).slice(0, room).map(({ note }) => note);
+    }
   }
 
   function assign(j, cost, take, only) {
@@ -1511,10 +1607,8 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       P[v] = note.pitch; O[v] = 1; C[v] = note.ct ? 1 : 0; B[v] = note.start; E[v] = note.end;
       let fault = before && opens && !leadsOn(v) ? 'R55' : null;
       for (let w = 0; w < n && !fault; w++) if (w !== v && P[w]) fault = w < v ? pairFault(w, v) : pairFault(v, w);
-      const answers = note.begun === ev.t && voices[v].answer !== null;
-      if (answers) for (let i = 0; i < j; i++) if (chosen[moving[i]]?.begun === ev.t && voices[moving[i]].answer) fault ??= 'EINSATZ';
       if (fault) { reject(fault); if (only) only.reason = fault; continue; }
-      assign(j + 1, cost + note.cost + (answers ? entryGapCost(v) : 0), take, only);
+      assign(j + 1, cost + note.cost, take, only);
     }
     P[v] = 0; O[v] = 0; C[v] = 0; chosen[v] = null; duties = soFar;
   }
@@ -1633,7 +1727,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       for (let i = 0; i < node.ways.length; i += 2) { const ahead = node.ahead + node.ways[i + 1]; if (ahead < node.ways[i].ahead) node.ways[i].ahead = ahead; }
     }
     const best = here.reduce((x, y) => !x || y.cost < x.cost ? y : x, null);
-    return { reached, complete, cut, nodes: levels, licences: best?.state.notes.reduce((sum, note) => sum + (note?.licences ?? 0), 0) ?? 0,
+    return { reached, complete, cut, blocked: reached ? null : events[levels.length - 1].t, nodes: levels, licences: best?.state.notes.reduce((sum, note) => sum + (note?.licences ?? 0), 0) ?? 0,
       levels: levels.map(list => new Map(list.filter(node => node.ahead < Infinity).map(node => [node.key, node.ahead]))) };
   }
   /**
@@ -1687,46 +1781,6 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       const left = guess(k, s, h, picked);
       return left === undefined ? undefined : left + (all.cut ? UNSEEN : HOPELESS);
     } };
-  }
-
-  /**
-   * Those of these shapes (bits) in which this voice could answer if it had nothing but the given line and the chords to
-   * care for, with an upbeat of at most so many quarters. What is impossible here is impossible altogether.
-   */
-  function singable(voiceId, bits, upbeat = 0, most = 60) {
-    const voice = voices.find(({ id }) => id === voiceId), { mask, upbeat: usual } = voice.answer;
-    let able = 0;
-    for (let i = 0; i < shapes.length; i++) {
-      if (!((bits >> i) & 1)) continue;
-      Object.assign(voice.answer, { mask: 1 << i, upbeat }); voice.roots.clear(); voice.entries = null;
-      if (canAnswer(voice.v, most)) able |= 1 << i;
-    }
-    Object.assign(voice.answer, { mask, upbeat: usual }); voice.roots.clear(); voice.entries = null;
-    return able;
-  }
-
-  /** Whether this voice, alone with the given line, gets as far as the shortest answer that counts. */
-  function canAnswer(v, most) {
-    let here = [null], reached = false;
-    crew = 1 << v; whole = false;
-    for (const e of events) {
-      const found = new Map();
-      for (const s of here) {
-        const add = (h, cost, picked) => {
-          const key = partKey(crew, EXACT, s, h, picked), old = found.get(key);
-          if (!old || cost < old.cost) found.set(key, { cost, state: makeState(s, e, h, cost, picked ?? [], duties) });
-          if (picked?.[v]?.sung >= answers.least) reached = true;
-        };
-        if (!continueState(s, e, (_, h, cost) => { if (!reached) add(h, cost, chosen.slice(0, n)); })) add(s.harmony, s.cost, null);
-        if (reached) break;
-      }
-      // Who has begun goes on first, but there are always some who wait for a better moment.
-      const list = [...found.values()].sort((x, y) => x.cost - y.cost), sings = list.filter(({ state }) => state.notes[v]), waits = list.filter(({ state }) => !state.notes[v]);
-      here = [...sings.slice(0, most), ...waits.slice(0, most / 4)].map(({ state }) => state);
-      if (reached || !here.length) break;
-    }
-    crew = -1; whole = true;
-    return reached;
   }
 
   let net = null; // what lies ahead of the slow voices, by moment and way; Infinity: nothing
@@ -1797,11 +1851,15 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
    * nothing on it before its time is up, it starts again with a closer look, and what seemed hopeless waits at the end
    * of the line instead of being dropped.
    *
+   * `stall`: for a quick try, which ends when nothing has led any further for so long (ms) and for half as long as the
+   * way there took, and which does not start again.
    * A generator, so that whoever runs it can pause or stop it: it yields many times a second.
    */
-  function* writing({ tries = Infinity, deadline = Infinity, map = LOOKS[0].map, ...options } = {}) {
-    const report = { tried: 0, judged: 0, back: 0, deepest: 0, reached: 0, of: events.length, noWay: false, hopeless: false, complete: false };
-    const isLate = () => report.tried > tries || Date.now() > deadline, over = () => made > MEMORY || isLate();
+  function* writing({ tries = Infinity, deadline = Infinity, stall = Infinity, map = LOOKS[0].map, onProgress = null, ...options } = {}) {
+    const report = { tried: 0, judged: 0, back: 0, deepest: 0, reached: 0, blocked: null, of: events.length, noWay: false, hopeless: false, complete: false };
+    let began = 0, moved = Infinity; // when the writing began, and when it last got further
+    const isQuick = stall < Infinity, isStuck = () => Date.now() - moved > Math.max(stall, (moved - began) / 2);
+    const isLate = () => report.tried > tries || Date.now() > deadline || (isQuick && isStuck()), over = () => made > MEMORY || isLate();
     let ways = UNGUIDED, settings = null;
     for (const look of LOOKS) {
       made = 0; for (const voice of voices) voice.roots.clear(); // the whole memory for this look
@@ -1810,12 +1868,14 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
         grain = look.grain; net = events.map(() => new Map());
         const chart = yield* waysAhead(look === LOOKS[0] ? map : look.map, over);
         report.noWay = !chart.reached;
+        if (!report.deepest) report.blocked = chart.blocked;
         report.hopeless = chart.complete && (report.noWay || chart.licences > (options.atMost ?? Infinity));
         if (chart.reached) ways = chart; else ({ grain, net } = before);
-        if (report.hopeless && chart.reached) break;
+        if (report.hopeless && (chart.reached || pure)) break; // without chords there is nothing to look for
       }
-      if (!report.noWay || look.apart) settings = yield* writingOnce(options, look, ways, report, over);
-      if (settings || isLate()) break;
+      if (isQuick) began = moved = Date.now();
+      if (!report.noWay || look.apart) settings = yield* writingOnce({ ...options, onProgress: isQuick ? (k, of) => { moved = Date.now(); onProgress?.(k, of); } : onProgress }, look, ways, report, over);
+      if (settings || isLate() || isQuick) break;
     }
     return { settings: settings ?? [], report };
   }
@@ -1894,7 +1954,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     for (let k = 0, far = 1; ;) {
       const e = events[k], barline = e.offset === 0, after = events[k + 1] ?? null, level = levels[k], next = [];
       let kept = 0;
-      if (k > report.deepest) { report.deepest = k; report.reached = e.t; far = 1; onProgress?.(k + 1, events.length); }
+      if (k > report.deepest) { report.deepest = k; report.reached = e.t; report.blocked = events[k + 1]?.t ?? null; far = 1; onProgress?.(k + 1, events.length); }
       while (waiting(k) && kept < width) {
         if ((level.at & 15) === 15) { yield; if (over()) return outcome(); }
         const item = level.items[level.at]; level.items[level.at++] = null;
@@ -1937,8 +1997,8 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
 
   function finished(s) {
     const { voices: tracks } = scoreOf(s);
-    return { voices: Object.fromEntries(voices.map(v => [v.id, { role: v.role, notes: tracks[v.id].notes.map(({ pitch, startStep, durationSteps }) => ({ pitch, startStep, durationSteps })) }])),
-      harmonies: writtenOut(s.harmony).list.map(({ chord: ch, startStep, endStep }) => ({ chord: ch, startStep, endStep })), ...(answers ? { answers: voices.filter(v => v.answer).map(v => ({ voice: v.id, startStep: s.notes[v.v].begun, count: s.notes[v.v].sung, upbeat: s.notes[v.v].begun - firstOf(s.notes[v.v]) })) } : {}), cost: s.cost, green: s.green, licences: s.notes.reduce((sum, note) => sum + (note?.licences ?? 0), 0) };
+    return { voices: Object.fromEntries(voices.map(v => [v.id, { role: v.part, notes: tracks[v.id].notes.map(({ pitch, startStep, durationSteps }) => ({ pitch, startStep, durationSteps })) }])),
+      harmonies: writtenOut(s.harmony).list.map(({ chord: ch, startStep, endStep }) => ({ chord: ch, startStep, endStep })), cost: s.cost, green: s.green, licences: s.notes.reduce((sum, note) => sum + (note?.licences ?? 0), 0) };
   }
 
   /** What a beginning sounds like, for a preview: the notes of every voice and the chords. */
@@ -1979,7 +2039,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
     return makeState(s, e, h, 0, picked, 0);
   }
 
-  return { write, writing, follow, sketch, plan, singable, shapes };
+  return { write, writing, follow, sketch, plan };
 }
 
 const CLOSER = 1, GROWTH = 500, SHARE = 0.4; // how the chart grows: ways compared beyond the first one, steps for one question, part of the time
@@ -1996,10 +2056,18 @@ const SPREAD = 6, CROWD = 0.3; // the same for what is followed: per beginning t
 const WAITING = 8; // beginnings that may wait at each moment, as a multiple of the width
 const MEMORY = 1.5e6; // notes that may be remembered at a time
 const LICENCE = 1e5; // keeps to the values asked for wherever that is possible
-const ENTRY_COST = [0, 16, 12, 0, 0, 12, 16]; // for an answer on this degree above the first note of the given line: octave, fourth and fifth come first
-const TONAL_COST = 5, INVERTED_COST = 30, LATER_COST = 25; // a fifth answered with a fourth; contrary motion; a turn from further on instead of the beginning
-const TOO_SOON = 3, GOES_ALONG = 10, BEFORE_ANSWER = 12, HELD_UP = 6; // a note that the given line sings only later; every note beyond the least; every free one before the answer; a tone struck again
-const firstOf = note => { while (note.up) note = note.up; return note.start; };
+// For points of imitation: what the values of species 5 cost (by eighths), a whole bar without motion, moments in which nobody or
+// everybody moves, a third bar in the same rhythm, eighths in two voices, a close with a suspension; how many notes of each voice are tried when several move.
+const VALUE_COST = { 1: 1.5, 3: 2, 4: 0.5, 6: 0.5, 8: 1.5 }, WHOLE_COST = 9, IDLE = 9, MONOTONE = 15, TOGETHER = 6, QUICK_PAIR = 4, CLAUSE = 30, NO_TIE = 70, NO_CLOSE = 110, NO_FALL = 25, NO_RAISE = 30, TWO_THIRDS = 25, ROOM = [0, 60, 22, 12, 9, 7];
+/** What the close of a finished score lacks of the close of the time, weighed as in `flowCost`. */
+export function closeCost({ voices, activeVoiceIds, harmonies, keyCtx }) {
+  const { startStep: from, endStep: end } = harmonies.at(-2), lines = activeVoiceIds.map(id => voices[id].notes).filter(notes => notes.length > 1 && notes.at(-1).startStep === end);
+  const rise = notes => notes.at(-1).pitch % 12 === keyCtx.root ? notes.at(-1).pitch - notes.at(-2).pitch : 0, up = lines.filter(notes => rise(notes) === 1 || rise(notes) === 2);
+  const isTied = ([held, note, last]) => held?.pitch === last.pitch && held.startStep < from && held.startStep + held.durationSteps > from && held.startStep + held.durationSteps === note.startStep;
+  return (up.some(notes => isTied(notes.slice(-3))) ? 0 : up.length ? NO_TIE : NO_CLOSE) + (keyCtx.fictaRaised7Pc != null && !up.some(notes => rise(notes) === 1) ? NO_RAISE : 0)
+    + (lines.some(notes => rise(notes) === -1 || rise(notes) === -2) ? 0 : NO_FALL);
+}
+const OF_A_LINE = /^[RYG](2[1-9]|3[12])_/; // findings about a single line: §21 to §32
 const GREEN = 0.14; // what a green finding of the validator weighs beside the costs of this search
 
 /** For every pitch class the set (as bits) of those that form a false relation with it in this key (§36). */

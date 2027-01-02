@@ -109,8 +109,7 @@ const holds = (a, first) => a.red < first.red
 const improves = (a, b, first) => compare(a, b) < 0 && holds(a, first);
 
 /**
- * One walk from one setting. `held`: passages { voice, startStep, endStep } that stay as they are, by default the answers
- * to the given line (imitation.js).
+ * One walk from one setting. `held`: passages { voice, startStep, endStep } that stay as they are.
  * @returns {Promise<{ piece, changed, evaluated }>} the best score found within `budgetMs`
  */
 export async function refineScore(piece, { budgetMs = 1500, patience = null, seed = 1, limits = null, sparing = true, songs = false, held = piece.plannedEntries ?? [], shouldCancel, onPreview } = {}) {
@@ -575,8 +574,7 @@ export async function runRefineTask({ piece, budgetMs, seed, limits, sparing, so
   };
 }
 
-/** The setting `piece` with what a helper has found for it. */
-export function rebuild(piece, { notes, chords }) {
+function rebuild(piece, { notes, chords }) {
   const byId = new Map(piece.keyCtx.chords.map(chord => [chord.id, chord]));
   return replaceVoicesInPiece(piece, notes, piece.harmonies.map((h, i) => ({ ...h, chord: byId.get(chords[i]) ?? h.chord })));
 }

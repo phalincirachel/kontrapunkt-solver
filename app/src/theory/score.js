@@ -205,9 +205,9 @@ export function buildPiece({ measures, pickupSteps, finalSteps, keyCtx, voices, 
     ...(harmonicRhythm ? { harmonicRhythm } : {}),
     // The groundwork of a florid setting (species 5) already keeps to the rules of the finished one.
     ...(foundation ? { foundation } : {}),
-    // The one rest inside a voice that the user has allowed (imitation.js), so that §18 can tell it from a gap.
+    // The one rest inside a voice that the user has allowed (rest.js), so that §18 can tell it from a gap.
     ...(plannedRest ? { plannedRest } : {}),
-    // Where imitation was asked for: the passages { voice, startStep, endStep } that take up the given line (§18).
+    // Where imitation was asked for: the passages { voice, startStep, endStep } that take up the given line (§58, soggetto.js).
     ...(plannedEntries?.length ? { plannedEntries } : {}),
     ...(vocalRanges && vocalRanges !== VOCAL_RANGES ? { vocalRanges } : {}),
     keyCtx,

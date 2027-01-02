@@ -18,7 +18,7 @@ import { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expe
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole, knownVoice } from './nct.js';
 import { heldPastBar, isChoraleSong, isSongLine, notesHeldOverBars, phraseEndNotes } from '../theory/phrase.js';
 import { createDissonanceJudge, movesAsOne } from '../theory/dissonance.js';
-import { entersWithSubject, singsAlone } from '../theory/soggetto.js';
+import { quotedPassages, singsAlone } from '../theory/soggetto.js';
 
 // Rules that already report a vertical clash; Y61 stays silent on the same step.
 const VERTICAL_CLASH_RULES = new Set(['R06_NCT', 'R47_SIM_2ND', 'R54_FOURTH', 'R55_TRITONE', 'R67_VERT_DISS',
@@ -147,6 +147,14 @@ export const SUBRULE_OVERRIDES = Object.freeze({
 });
 
 /**
+ * Rules about a single line that are suspended for the notes of a soggetto which several voices sing note for note, where the user
+ * has asked for imitation (agreed on 2027-01-02: what Josquin does in his subjects is allowed there, and shown in blue). In 78 of
+ * them he repeats tones in 59 (§31), sets short notes otherwise than §21 in 24 and circles on a few tones in 14 (§32D). Rarer
+ * things, as a tritone in the line, stay warnings, and so does everything that sounds between voices.
+ */
+const SUSPENDED = new Set(['Y21_SP5_RHYTHM', 'Y21_SP5_QUAVERS', 'R31_REPEAT_RED', 'Y31_SP1_REPEAT', 'R32_MOTIF_RED.stagnation', 'Y63_SP5_RES']);
+
+/**
  * What the rules grant with a green mark only: "as seldom as possible" (§31), "in difficult cases" (§53B), "if this is
  * needed" (§53A, footnote 32), or as a wish (§35, §45). The checker reports it in green, as the rules say. A search that
  * is `sparing` does without: to it these count as warnings.
@@ -203,6 +211,10 @@ export function validatePiece(piece, {
     frontierPendingReds: 0, beforeSplitRuleCost: 0, aborted: false, emphasisCost: 0,
   };
   const clashSteps = new Set();
+  const passages = piece.plannedEntries ? quotedPassages(piece) : [], suspended = [];
+  /** Whether this finding is about the notes of the soggetto itself and one of those that are suspended there. */
+  const isSuspended = (code, id, step, voiceIds) => (SUSPENDED.has(code) || SUSPENDED.has(id)) && voiceIds.length === 1
+    && passages.some(({ voice, startStep, endStep }) => voice === voiceIds[0] && step >= startStep - startStep % barSteps && step < endStep);
   let record = null;
   const addV = (code, step, detail, voiceIds = [], subrule = null, fromStepArg = null) => {
     if (scoreFromStep > 0 && step != null && step < scoreFromStep) return;
@@ -212,6 +224,10 @@ export function validatePiece(piece, {
     if (!def) throw new Error(`Unknown rule code: ${code}`);
     if (VERTICAL_CLASH_RULES.has(code)) clashSteps.add(step);
     const id = subrule ? code + '.' + subrule : code, spared = sparing && SPARED.has(id);
+    if (passages.length && isSuspended(code, id, step, voiceIds)) {
+      if (!suspended.some(x => x.id === id && x.step === step && x.voices[0] === voiceIds[0])) suspended.push({ id, sec: def.sec, title: def.title, step, voices: voiceIds });
+      return;
+    }
     const subDef = subrule && !spared ? SUBRULE_OVERRIDES[id] : null;
     const sev = subDef?.severity ?? def.severity;
     const costVal = subDef?.cost ?? def.cost;
@@ -336,7 +352,9 @@ export function validatePiece(piece, {
 
   // Non-blocking "strict style" annotations: musically valid turns that ultra-strict style would avoid.
   const strictNotes = complete && includeStrictNotes && !tally.aborted
-    ? collectStrictStyleNotes(piece, harmonies, nctMap, quarter, barSteps, qPerBar)
+    ? [...collectStrictStyleNotes(piece, harmonies, nctMap, quarter, barSteps, qPerBar), ...suspended.map(({ id, sec, title, step, voices: voiceIds }) => ({
+      code: 'S_SOGGETTO', suspended: id, sec, severity: 'strict', cost: 0, title, step, measure: Math.floor(step / barSteps) + 1, beat: (step % barSteps) / quarter + 1,
+      location: formatLoc(step, quarter, barSteps), voices: voiceIds, detail: `${title}: im Soggetto ausgesetzt (${sec}).` }))]
     : [];
   const { redCount, yellowCount, greenCount, redCost, yellowCost, greenCost, frontierPendingReds, beforeSplitRuleCost, aborted } = tally;
   return {
@@ -391,7 +409,7 @@ function checkRhythm(ctx) {
     }
 
     // §18 No interior rests after first entry, and must reach end of piece. The text marks a further rest yellow. Only
-    // the one breath that was planned (imitation.js) counts as such; every other gap is a broken rhythm.
+    // the one breath that was planned (rest.js) counts as such; every other gap is a broken rhythm.
     for (let i = 0; i < notes.length - 1; i++) {
       const start = notes[i].endStep, end = notes[i + 1].startStep;
       if (start === end) continue;
@@ -432,9 +450,7 @@ function checkRhythm(ctx) {
     const hasPickup = Boolean(piece.pickupSteps);
     const isPickupSpan = sp => hasPickup && sp.startStep === actualStart && sp.endStep === barSteps;
     if (role === 'cantus' || role === 'sp1') {
-      // Where imitation was asked for, a voice in whole notes may rest until it enters with the subject (§18, exception).
-      const answers = role === 'sp1' && first.startStep % barSteps === 0 && entersWithSubject(piece, vId, complete);
-      if (hasCantus && first.startStep !== actualStart && !(hasPickup && first.startStep === barSteps) && !answers) {
+      if (hasCantus && first.startStep !== actualStart && !(hasPickup && first.startStep === barSteps)) {
         addV('R17_RHYTHM', actualStart, `${vName} (${role}): muss ohne Pause auf Takt 1 Schlag 1 beginnen (§18).`, [vId]);
       }
       for (const sp of notes) {

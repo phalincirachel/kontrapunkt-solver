@@ -36,7 +36,8 @@ import { wantsRewriting, writeClean } from './rewrite.js';
 import { chooseVariants, improvesDissonance, motifReply } from './variants.js';
 import { profileRank, searchWithProfile } from './profileSearch.js';
 import { solveFixedMelody } from './fixedMelody.js';
-import { shapeEntries } from './imitation.js';
+import { solveImitation, wantsImitation } from './imitation.js';
+import { allowRest } from './rest.js';
 
 const SEARCH_PROFILES = {
   fast: { skeletons: 9, structureWidth: 175, floridWidth: 60, validateTopK: 25, probeWidth: 0, deepCount: 0 },
@@ -191,6 +192,7 @@ async function refineDissonances(result, display, options, profile, progress) {
 
 export async function solveCounterpoint(options, plannedEntries = null) {
   if (plannedEntries) return solveBase(options,plannedEntries);
+  if (wantsImitation(options.voiceRoles)) return solveImitation(options);
   const started=Date.now();
   const profile=options.ruleProfile ? normalizeProfile(options.ruleProfile) : {};
   const dissonance=options.dissonance || Object.keys(profile).some(key => key.startsWith('Y61_'));
@@ -200,18 +202,6 @@ export async function solveCounterpoint(options, plannedEntries = null) {
     options.onProgress?.({ ...info, percent, elapsedMs: Date.now() - started });
   };
   const looksAgain = options.effort === 'deep' && !dissonance && !options.foundation && !options.donor;
-  const wishes = (options.imitation || options.allowInternalRests) && !options.foundation && !options.donor;
-  if (wishes && options.imitation) {
-    // All voices are written anew around their answers (imitation.js). Key, register and rhythms come from a quick setting.
-    const quick = await solvePass({ ...options, effort: 'fast', looksAgain: false, onProgress: info => progress(info, info.percent * 0.4) }, profile, dissonance);
-    progress({ phase: 'lns', message: 'Alle Stimmen setzen nacheinander mit der Melodie ein …' }, 41);
-    const answered = await shapeEntries(quick, { ...options, onProgress: share => progress({ phase: 'lns', message: 'Alle Stimmen setzen nacheinander mit der Melodie ein …' }, 41 + Math.round(58 * share)) }, profile);
-    if (!answered.entryReport.missing) {
-      Object.assign(answered, { effort: options.effort ?? 'standard', elapsedMs: Date.now() - started });
-      options.onProgress?.({ phase: 'done', percent: 100, message: 'Fertig', elapsedMs: answered.elapsedMs });
-      return answered;
-    }
-  }
   let result = await solvePass({ ...options, looksAgain, onProgress: info => progress(info, info.percent) }, profile, dissonance);
   if (!result) return null; // only an `optional` foundation may fail
   // The editor also judges simultaneous attacks. Preserve the normal winner
@@ -226,10 +216,7 @@ export async function solveCounterpoint(options, plannedEntries = null) {
     }
   }
   if (!options.foundation) reportByText(result, profile, asShown);
-  if (wishes) {
-    result = await shapeEntries(result, { ...options, imitation: false }, profile);
-    if (options.imitation) result.entryReport.missing = true;
-  }
+  if (options.allowInternalRests && !options.foundation && !options.donor) result = await allowRest(result, options, profile);
   result.effort = options.effort ?? 'standard';
   result.elapsedMs=Date.now()-started;
   options.onProgress?.({phase:'done',percent:100,message:'Fertig',elapsedMs:result.elapsedMs});

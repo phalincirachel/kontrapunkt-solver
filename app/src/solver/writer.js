@@ -890,7 +890,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
       else if (voices[v].given && !G[v]) unsure = true;
       if (C[v] && O[v]) struckTone = true;
     }
-    if (hasFlorid && !struckTone && !unsure && whole) return 'R58';
+    if (hasFlorid && !struckTone && !unsure && whole && !(answers && voices.every(({ given }, v) => given || (!P[v] && !state?.notes[v])))) return 'R58'; // alone: singsAlone
     if (!whole && !unsure && harmony.kind !== 'first' && harmony.kind !== 'last' && n >= 3) {
       // §58: the voices that are still missing here have to supply what the chord lacks.
       const third = pcs & (1 << chord.thirdPc) ? 0 : 1, root = pcs & (1 << chord.rootPc) ? 0 : 1, fif = pcs & (1 << chord.fifthPc) ? 0 : 1;
@@ -1318,7 +1318,7 @@ export function createWriter(score, { random = generator(1), noise = 2, slots = 
   function scoreOf(s) {
     s.tracks ??= Object.fromEntries(voices.map(v => [v.id, v.given ? score.voices[v.id] : trackOf(v, s.notes[v.v])]));
     const { list, atStep } = writtenOut(s.harmony);
-    const plannedEntries = answers && voices.filter(v => v.answer && !v.silence && v.role === 'sp1' && s.notes[v.v]).map(v => ({ voice: v.id, startStep: s.notes[v.v].begun }));
+    const plannedEntries = answers && voices.filter(v => v.answer).map(v => ({ voice: v.id, startStep: s.notes[v.v]?.begun ?? null }));
     return { ...score, voices: s.tracks, harmonies: list, harmonyAtStep: atStep, ...(plannedEntries?.length ? { plannedEntries } : {}), ...(rest ? { plannedRest: rest } : {}) };
   }
 

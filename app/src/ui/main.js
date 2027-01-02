@@ -9,6 +9,7 @@ import { buildKeyContext, detectKey, detectKeyFromMelody, mod12, spellPitch } fr
 import {
   PRESET_CANTUS_FIRMI,
   PRESET_MELODIES,
+  PRESET_SOGGETTI,
 } from '../io/parsers.js';
 import { initPaneLayout } from './paneLayout.js';
 import { initLegalDialog } from './legalDialog.js';
@@ -258,7 +259,12 @@ export function initApp() {
   for (const preset of PRESET_CANTUS_FIRMI) {
     cantusPresets.append(new Option(PRESET_LABELS[preset.id]?.[getLang()] || preset.name, preset.id));
   }
-  presetSelect.append(cantusPresets, floridPresets);
+  const soggettoPresets = document.createElement('optgroup');
+  soggettoPresets.label = t('presetGroupSoggetti');
+  for (const preset of PRESET_SOGGETTI) {
+    soggettoPresets.append(new Option(PRESET_LABELS[preset.id]?.[getLang()] || preset.name, preset.id));
+  }
+  presetSelect.append(cantusPresets, soggettoPresets, floridPresets);
   ensembleSelect.add(new Option(t('ensembleCustom'), ''));
   for (const preset of ENSEMBLE_PRESETS) {
     ensembleSelect.add(new Option(ENSEMBLE_PRESET_LABELS[preset.id]?.[getLang()] || preset.label, preset.id));
@@ -315,7 +321,7 @@ export function initApp() {
   });
 
   function applyPreset(id) {
-    const preset = OFFERED_MELODIES.find(item => item.id === id) ?? PRESET_CANTUS_FIRMI.find(item => item.id === id);
+    const preset = [...OFFERED_MELODIES, ...PRESET_SOGGETTI, ...PRESET_CANTUS_FIRMI].find(item => item.id === id);
     if (!preset) return;
     textDirty = false;
     importedPolyphonyTracks = null;
@@ -1116,6 +1122,7 @@ export function initApp() {
     presetSelect.options[0].textContent = t('customMelody');
     floridPresets.label = t('presetGroupMelodies');
     cantusPresets.label = t('presetGroupCantus');
+    soggettoPresets.label = t('presetGroupSoggetti');
     for (const opt of presetSelect.querySelectorAll('option[value]')) {
       if (PRESET_LABELS[opt.value]) opt.textContent = PRESET_LABELS[opt.value][lang];
     }

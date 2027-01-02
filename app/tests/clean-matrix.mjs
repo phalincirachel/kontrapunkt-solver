@@ -6,6 +6,9 @@
  *   cantus, songs         the example melodies in all ensembles of the interface
  *   imitation             like cantus, with the option "Imitation": as clean as without it, and the melody is taken up. What
  *                         the report claims must be there in the notes. All voices shall do so; how often is counted
+ *   soggetti              the example subjects in all ensembles of the interface and with florid voices, each with and
+ *                         without imitation (the filter "+" or "ohne" picks one of both)
+ *   imitation-songs       the same with the example melodies in mixed values, also with several florid voices
  *   variety               the example cantus firmi in many other ensembles: two to five voices, the cantus in any of them,
  *                         one species or several
  *   unseen, unseen-songs  melodies the program was never tuned on (tests/fixtures/unseen.mjs), in ensembles of all kinds
@@ -19,7 +22,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { PRESET_CANTUS_FIRMI, PRESET_MELODIES } from '../src/io/parsers.js';
+import { PRESET_CANTUS_FIRMI, PRESET_MELODIES, PRESET_SOGGETTI } from '../src/io/parsers.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { diatonicPos } from '../src/theory/key.js';
 import { ENSEMBLE_PRESETS } from '../src/ui/main.js';
@@ -35,6 +38,7 @@ const shortName = roles => ORDER.map(id => ({ cantus: 'c', iso: 'i', off: '-' })
 /** Ensembles beyond those of the interface; `turned` puts the cantus into another of the voices that sing. */
 const VARIETY = ['1---c', 'c---2', '3---c', 'c-4--', '--5-c', 'c-1-1', '2-1-c', 'c-2-2', '3-1-c', '4-1-c', 'c-3-2', '4-c-2', '5-1-c',
   'c-111', 'c-112', 'c-311', 'c-411', 'c-222', 'c-321', '4-2c1', 'c-341', 'c-115', 'c1111', 'c1211', 'c1131', 'c4111', 'c2222'];
+const FLORID = ['c-555', '5-55c', '5-c55', 'c---5', 'c-5-5'];
 function turned(ensemble, by) {
   const places = [...ensemble].flatMap((letter, i) => letter === '-' ? [] : [i]), letters = places.map(i => ensemble[i]), out = [...ensemble];
   places.forEach((place, i) => { out[place] = letters[(i + by) % letters.length]; });
@@ -47,6 +51,10 @@ function casesOf(group) {
     tonic: preset.suggestedTonic ?? 'auto', halfBars: preset.suggestedHarmonicRhythm === 'half-bars' });
   if (group === 'cantus') return everywhere(PRESET_CANTUS_FIRMI.map(example));
   if (group === 'imitation') return everywhere(PRESET_CANTUS_FIRMI.map(example)).map(task => ({ ...task, imitation: true }));
+  if (group === 'soggetti') return PRESET_SOGGETTI.map(example).flatMap(melody => [...ENSEMBLE_PRESETS.map(({ roles }) => shortName(roles)), ...FLORID]
+    .flatMap(ensemble => [{ ...melody, ensemble, note: '+' }, { ...melody, ensemble, note: 'ohne' }].map(task => ({ ...task, imitation: task.note === '+' }))));
+  if (group === 'imitation-songs') return PRESET_MELODIES.filter(preset => !preset.disabled).map(example)
+    .flatMap(melody => [...ENSEMBLE_PRESETS.map(({ roles }) => shortName(roles)), ...FLORID].map(ensemble => ({ ...melody, ensemble, imitation: true })));
   if (group === 'variety') return PRESET_CANTUS_FIRMI.flatMap((preset, i) => VARIETY.map((ensemble, k) => ({ ...example(preset), ensemble: turned(ensemble, i + k) })));
   if (group === 'songs') return everywhere(PRESET_MELODIES.filter(preset => !preset.disabled).map(example));
   if (group === 'unseen-songs') return everywhere([...UNSEEN_SONGS.map(song => ({ ...song, halfBars: true })), ...PRESET_MELODIES.filter(preset => preset.disabled).map(example)]);
@@ -61,7 +69,7 @@ function casesOf(group) {
  * contrary motion, or with a fifth and a fourth exchanged near the beginning. The line itself must still be the one that
  * was asked for; where it sings on, it does so in whole bars.
  */
-function falseEntries(piece, { entries, added = 0 }, pitches) {
+function falseEntries(piece, { entries, added = 0 }, pitches, melody) {
   const wrong = [], line = piece.activeVoiceIds.map(id => piece.voices[id]).find(({ role }) => role === 'cantus' || role === 'melody').notes, bar = piece.totalSteps / piece.measures;
   const tones = (notes, step, count) => { // repeated tones count once
     const out = [];
@@ -80,16 +88,21 @@ function falseEntries(piece, { entries, added = 0 }, pitches) {
     const by = line[0].pitch - pitches[0], same = pitches.every((pitch, i) => line[i]?.pitch === pitch + by);
     if (!same || line.length !== pitches.length + added || piece.measures !== line.length || line.some((note, i) => note.startStep !== i * bar || note.durationSteps !== bar)) wrong.push('Die Melodie ist nicht mehr die vorgegebene');
   }
+  if (melody) { // in mixed values it keeps every note and every length, and goes on after its last one
+    const by = line[0].pitch - melody.notes[0].pitch, scale = (piece.stepsPerQuarter ?? 1) / melody.stepsPerQuarter;
+    const same = melody.notes.every(({ pitch, startStep, durationSteps }, i) => line[i]?.pitch === pitch + by && line[i].startStep === startStep * scale && line[i].durationSteps === durationSteps * scale);
+    if (!same || by % 12 || piece.measures !== melody.measures + added || (line.length > melody.notes.length) !== (added > 0)) wrong.push('Die Melodie ist nicht mehr die vorgegebene');
+  }
   return wrong;
 }
 
-async function judge({ id, text, pitches, meter, mode, tonic, halfBars = false, ensemble, imitation }, effort) {
+async function judge({ id, text, pitches, meter, mode, tonic, halfBars = false, ensemble, imitation, note }, effort) {
   const voiceRoles = rolesOf(ensemble), given = Number(Object.keys(voiceRoles).find(voice => voiceRoles[voice] === 'cantus')), started = performance.now();
   const draft = detectAutoPickup(text ? parseMelodyDraft(text) : draftFromPitches(pitches, meter)), vocalRanges = adaptedVocalRanges(draft.notes, given);
-  const { piece, entryReport } = await solveCounterpoint({ ...makeMelodyInput(draft, halfBars), voiceRoles, ...(vocalRanges ? { vocalRanges } : {}), mode, tonic, effort, ...(imitation ? { imitation } : {}) });
+  const input = makeMelodyInput(draft, halfBars), { piece, entryReport } = await solveCounterpoint({ ...input, voiceRoles, ...(vocalRanges ? { vocalRanges } : {}), mode, tonic, effort, ...(imitation ? { imitation } : {}) });
   const { redCount: red, yellowCount: yellow, greenCount: green, violations } = validatePiece(piece, { dissonance: true }), { wrong, divided } = noteValues(piece), entries = entryReport?.entries ?? [];
-  if (imitation) wrong.push(...falseEntries(piece, entryReport, pitches), ...(entries.length ? [] : ['keine Imitation']));
-  return { id, ensemble, red, yellow, green, divided, wrong, ...(imitation ? { entries: entries.map(({ count }) => count), others: piece.activeVoiceIds.length - 1, added: entryReport.added } : {}), seconds: Math.round((performance.now() - started) / 100) / 10,
+  if (imitation) wrong.push(...falseEntries(piece, entryReport, pitches, input.fixedMelody), ...(entries.length ? [] : ['keine Imitation']));
+  return { id, ensemble, ...(note ? { note } : {}), red, yellow, green, divided, wrong, ...(imitation ? { entries: entries.map(({ count }) => count), others: piece.activeVoiceIds.length - 1, added: entryReport.added } : {}), seconds: Math.round((performance.now() - started) / 100) / 10,
     findings: violations.filter(({ severity }) => severity !== 'green').map(({ code, location }) => `${code} (${location})`) };
 }
 
@@ -98,15 +111,15 @@ if (!isMainThread) {
   parentPort.on('message', async task => parentPort.postMessage(await judge(task, workerData.effort).catch(error => ({ ...task, error: String(error.stack ?? error) }))));
 } else {
   const [group = 'cantus', effort = 'standard', jobs = '6', filter = '', out] = process.argv.slice(2);
-  const open = JSON.parse(readFileSync(new URL('./fixtures/open-cases.json', import.meta.url), 'utf8'))[group] ?? {};
+  const open = JSON.parse(readFileSync(new URL('./fixtures/open-cases.json', import.meta.url), 'utf8'))[group.replace('imitation-', '')] ?? {};
   const allowed = known => typeof known === 'number' ? [0, known] : known.match(/\d+/g).map(Number);
-  const todo = casesOf(group).filter(({ id, ensemble }) => `${id} ${ensemble}`.includes(filter)), total = todo.length, rows = [], bad = [], better = [];
+  const todo = casesOf(group).filter(({ id, ensemble, note = '' }) => filter.split(',').every(part => `${id} ${ensemble} ${note}`.includes(part))), total = todo.length, rows = [], bad = [], better = [];
   await Promise.all(Array.from({ length: Math.min(total, Number(jobs)) }, () => new Promise((done, fail) => {
     const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { effort } });
     const next = () => { const task = todo.shift(); if (task) worker.postMessage(task); else { worker.terminate(); done(); } };
     worker.on('error', fail);
     worker.on('message', row => {
-      const name = `${row.id} ${row.ensemble}`, [red, yellow] = allowed(open[name] ?? 0);
+      const name = `${row.id} ${row.ensemble}${row.note ? ' ' + row.note : ''}`, [red, yellow] = allowed(open[name] ?? 0);
       rows.push(row);
       if (row.error || row.red > red || row.wrong.length || row.yellow > yellow) bad.push(name);
       else if (row.red < red || row.yellow < yellow) better.push(name);
@@ -117,7 +130,7 @@ if (!isMainThread) {
   })));
   if (out) writeFileSync(out, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
   console.log(`${group}: ${rows.filter(row => !row.error && !row.red && !row.yellow && !row.wrong.length).length}/${total} ohne Rot und Gelb in den gewählten Notenwerten`);
-  if (group === 'imitation') console.log(`Imitation in ${rows.filter(row => row.entries?.length).length}/${total}, davon in allen Stimmen ${rows.filter(row => row.entries?.length === row.others).length}`);
+  if (rows.some(row => row.entries)) console.log(`Imitation in ${rows.filter(row => row.entries?.length).length}/${rows.filter(row => row.entries).length}, davon in allen Stimmen ${rows.filter(row => row.entries && row.entries.length === row.others).length}`);
   if (better.length) console.log('Besser als in open-cases.json vermerkt (bitte dort eintragen):', better.join(', '));
   if (bad.length) { console.error('FEHLER:', bad.join(', ')); process.exit(1); }
 }

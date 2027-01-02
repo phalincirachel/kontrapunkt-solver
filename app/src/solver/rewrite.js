@@ -98,11 +98,12 @@ function generator(seed) {
  * before its time is up, it sets out once more with other luck, unless it has as good as tried everything (`exhausted`).
  * With a `licence` it uses all its time to do with fewer and fewer warnings. As long as it has nothing at all it goes on
  * for longer: there is no way after this one, and a slow computer should not end up with a worse score. In a `hurry` the
- * first find will do. `answers`, `rest`: how the voices take up the given line (writer.js).
+ * first find will do. `answers`, `rest`: how the voices take up the given line (writer.js). `reached`: how far it got,
+ * `isOnItsWay`: it had not met a dead end yet when its time was up.
  */
 export async function writeOnce(page, { seed = 1, width, seconds, lowest = true, licence = false, sparing = false, extra = 0, map, atMost = Infinity, hurry = false, given = [], answers = null, rest = null }, { shouldCancel, onPreview, onProgress } = {}) {
   const started = Date.now();
-  let best = [], reached = 0;
+  let best = [], reached = 0, isOnItsWay = true;
   for (let turn = 0, tries = width * TRIES; ; turn++) {
     const deadline = started + seconds * 1000 * (licence && !best.length && atMost === Infinity ? LAST_CHANCE : 1);
     const writer = createWriter(page, { random: generator(seed + 1000 * turn), chordCost: chordTaste(page), lowest, licence, sparing, given, answers, rest });
@@ -119,9 +120,10 @@ export async function writeOnce(page, { seed = 1, width, seconds, lowest = true,
     const { settings, report } = result;
     tries -= report.tried;
     reached = Math.max(reached, report.reached);
+    isOnItsWay &&= !report.back;
     const exhausted = report.hopeless || report.complete;
     if (settings.length) best = settings.filter(({ licences }) => licences === settings[0].licences);
-    if ((settings.length && (hurry || best[0].licences <= 1)) || exhausted || tries <= 0 || Date.now() > deadline - 1000) return { settings: best.map(asSetting), exhausted, reached };
+    if ((settings.length && (hurry || best[0].licences <= 1)) || exhausted || tries <= 0 || Date.now() > deadline - 1000) return { settings: best.map(asSetting), exhausted, reached, isOnItsWay: isOnItsWay && !exhausted };
   }
 }
 

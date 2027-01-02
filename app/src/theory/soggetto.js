@@ -101,6 +101,54 @@ export function continuationsOf(line, bars, keyCtx, range) {
   return found.sort((a, b) => a.cost - b.cost).map(({ way }) => way.map(place => places.get(place)));
 }
 
+/**
+ * The same for a melody in mixed values. It keeps its own rhythm and sings its last bars again, or its beginning or some
+ * other bars before the two of its close, the former also on other degrees. `notes`: what it adds, `sources`: the bar each new bar comes from.
+ */
+export function returnsOf(line, bars, { bar, start, end }, keyCtx, range) {
+  const places = new Map(), pitches = line.map(note => note.pitch), low = Math.max(range.min, Math.min(...pitches) - 2), high = Math.min(range.max, Math.max(...pitches) + 2);
+  for (let p = low; p <= high; p++) if (keyCtx.baseScalePcs.includes(mod12(p))) places.set(diatonicPos(p, keyCtx), p);
+  /** What is sung from one time to another, `up` steps higher; null where the scale has no such tone. */
+  const passage = (from, to, up = 0) => {
+    if (line.some(note => note.startStep < from && endOf(note) > from)) return null; // never from the middle of a tone
+    const notes = line.filter(note => note.startStep < to && endOf(note) > from).map(note => {
+      const at = Math.max(from, note.startStep), { spelling } = note, pitch = up ? places.get(staffPosition(note, keyCtx) + up) : note.pitch;
+      return { pitch, ...(spelling && !up ? { spelling } : {}), startStep: at - from, durationSteps: Math.min(to, endOf(note)) - at };
+    });
+    const isOwn = ({ pitch }) => keyCtx.baseScalePcs.includes(mod12(pitch));
+    return !notes.length || notes.some(({ pitch }) => pitch === undefined) || (up && !line.filter(note => note.startStep < to && endOf(note) > from).every(isOwn)) ? null : { notes, from, length: to - from };
+  };
+  const joined = (a, b) => {
+    const size = Math.abs(staffPosition(a, keyCtx) - staffPosition(b, keyCtx)), semitones = Math.abs(a.pitch - b.pitch);
+    return semitones === 6 || semitones > 12 || (size > 4 && size !== 7) ? Infinity : size === 7 ? 6 : [4, 0, 1, 3, 4][size];
+  };
+  const found = new Map();
+  const sing = (passages, cost) => {
+    if (passages.some(part => !part)) return;
+    const notes = [], sources = [];
+    let at = end, before = line.at(-1);
+    for (const part of passages) {
+      cost += part.notes[0].startStep ? 0 : joined(before, part.notes[0]);
+      notes.push(...part.notes.map(note => ({ ...note, startStep: at + note.startStep })));
+      for (let step = 0; step < part.length; step += bar) sources.push(Math.floor((part.from + step) / bar));
+      at += part.length; before = part.notes.at(-1);
+    }
+    const key = notes.map(note => note.pitch + '/' + note.startStep).join();
+    if (cost < Infinity && !(found.get(key)?.cost <= cost)) found.set(key, { cost, notes, sources });
+  };
+  const length = bars * bar, close = 2 * bar, head = length - close;
+  if (end - length >= start) sing([passage(end - length, end)], 0);
+  if (head > 0) for (let from = start + ((end - start) % bar); from + head <= end - close; from += bar) {
+    sing([passage(from, from + head), passage(end - close, end)], from === start ? 2 : 5);
+    if (from === start) for (const up of [-4, -3, -2, -1, 1, 2, 3, 4]) sing([passage(from, from + head, up), passage(end - close, end)], 6 + Math.abs(up));
+  }
+  // Short melodies need more than they have: their head as a sequence, step by step or in thirds.
+  for (const part of [bar, 2 * bar]) if (head >= 2 * part && head % part === 0) for (const by of [-2, -1, 1, 2]) for (const first of [0, by]) {
+    sing([...Array.from({ length: head / part }, (_, i) => passage(start, start + part, first + i * by)), passage(end - close, end)], 9 + Math.abs(by));
+  }
+  return [...found.values()].sort((a, b) => a.cost - b.cost);
+}
+
 /** How many notes from the first one on go along with one of the shapes; `shape` is the one that does so the longest. */
 export function followsSubject(notes, shapes, keyCtx) {
   const places = subjectOf(notes).notes.map(note => staffPosition(note, keyCtx));
@@ -112,6 +160,17 @@ export function followsSubject(notes, shapes, keyCtx) {
     if (count > best.count) best = { count, shape };
   }
   return best;
+}
+
+/**
+ * §58: whether the given line is still alone at this step because the voices that were asked to imitate it have not begun.
+ * In an unfinished score `plannedEntries` also lists those whose entry is not known yet.
+ */
+export function singsAlone(piece, step) {
+  return Boolean(piece.plannedEntries?.length) && piece.activeVoiceIds.every(id => {
+    const { role, notes } = piece.voices[id];
+    return role === 'cantus' || role === 'melody' || !(notes[0]?.startStep <= step);
+  });
 }
 
 const knownShapes = new WeakMap(); // by the notes of the given line

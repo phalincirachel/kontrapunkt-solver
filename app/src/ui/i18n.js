@@ -68,6 +68,9 @@ export const ENSEMBLE_PRESET_LABELS = Object.freeze({
 
 export const PRESET_LABELS = Object.freeze({
   florid_study:                   { en: 'Florid Study in C', de: 'Floride Studie in C' },
+  soggetto_ave_maria:             { en: 'After Josquin – Ave Maria … virgo serena (C Major)', de: 'Nach Josquin – Ave Maria … virgo serena (C-Dur)' },
+  soggetto_pange_lingua:          { en: 'After Josquin – Missa Pange lingua, Kyrie (E Phrygian)', de: 'Nach Josquin – Missa Pange lingua, Kyrie (E-Phrygisch)' },
+  soggetto_christe:               { en: 'After Josquin – Missa Pange lingua, Christe (C Major)', de: 'Nach Josquin – Missa Pange lingua, Christe (C-Dur)' },
   innsbruck_ich_muss_dich_lassen: { en: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F Major, 3/4)', de: 'Heinrich Isaac – Innsbruck, ich muss dich lassen (F-Dur, 3/4)' },
   l_homme_arme:                   { en: "L'homme armé (D Dorian, 3/4)", de: "L'homme armé (D-Dorisch, 3/4)" },
   xmas_o_du_froehliche:           { en: 'Christmas – O du fröhliche (F Major)', de: 'Weihnachten – O du fröhliche (F-Dur)' },
@@ -172,6 +175,7 @@ const DICT = Object.freeze({
     presetLabel: 'Melody preset',
     customMelody: 'Custom melody',
     presetGroupMelodies: 'Melodies & Christmas Carols',
+    presetGroupSoggetti: 'Soggetti after Josquin (good for imitation)',
     presetGroupCantus: 'Cantus firmi',
     editorToolbarAria: 'Notation tools',
     modeToSelect: 'Selection mode (N)',
@@ -325,6 +329,7 @@ const DICT = Object.freeze({
     presetLabel: 'Melodievorlage',
     customMelody: 'Eigene Melodie',
     presetGroupMelodies: 'Melodien & Weihnachtslieder',
+    presetGroupSoggetti: 'Soggetti nach Josquin (gut für Imitation)',
     presetGroupCantus: 'Cantus firmi',
     editorToolbarAria: 'Notenwerkzeuge',
     modeToSelect: 'Auswahlmodus (N)',

@@ -18,7 +18,7 @@ import { mod12, analyzeInterval, diatonicPos, getIntervalLookup, pitchName, expe
 import { ensurePieceHarmonies, classifyAllVoiceNotes, isChordTonePitch, isChordToneAtStep, isFloridRole, knownVoice } from './nct.js';
 import { heldPastBar, isChoraleSong, isSongLine, notesHeldOverBars, phraseEndNotes } from '../theory/phrase.js';
 import { createDissonanceJudge, movesAsOne } from '../theory/dissonance.js';
-import { entersWithSubject } from '../theory/soggetto.js';
+import { entersWithSubject, singsAlone } from '../theory/soggetto.js';
 
 // Rules that already report a vertical clash; Y61 stays silent on the same step.
 const VERTICAL_CLASH_RULES = new Set(['R06_NCT', 'R47_SIM_2ND', 'R54_FOURTH', 'R55_TRITONE', 'R67_VERT_DISS',
@@ -830,7 +830,8 @@ function checkHarmony(ctx) {
       }
     }
 
-    if ((fixedMelody || soundingCount > 0) && !hasArticulatedChordToneOnBeat1) {
+    // Exception agreed for imitation: as long as the given line sings alone there is no chord that could be ambiguous.
+    if ((fixedMelody || soundingCount > 0) && !hasArticulatedChordToneOnBeat1 && !(soundingCount === 1 && singsAlone(piece, h.startStep))) {
       // Allow only if at least one voice holds a chord tone in first bar or only 1 sounding voice
       if (hasFloridVoice || !anyDirectChordTone) {
         addV('R58_AMBIGUOUS', h.startStep, 'Kein einziger Akkordton auf dem ersten Schlag der Harmonie (§58).');

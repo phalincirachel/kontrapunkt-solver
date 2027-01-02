@@ -1,6 +1,6 @@
 /** Imitation and the rest within a voice: what counts as an answer, what the solver delivers, what edits leave of it. */
 import assert from 'node:assert/strict';
-import { PRESET_CANTUS_FIRMI } from '../src/io/parsers.js';
+import { PRESET_CANTUS_FIRMI, PRESET_MELODIES, PRESET_SOGGETTI } from '../src/io/parsers.js';
 import { exportMidiBytes, exportMusicXML } from '../src/io/musicxml.js';
 import { importMusicXML } from '../src/io/musicxmlImport.js';
 import { importMidi } from '../src/io/timedImport.js';
@@ -9,10 +9,11 @@ import { buildKeyContext, diatonicPos } from '../src/theory/key.js';
 import { replaceVoiceInPiece } from '../src/theory/score.js';
 import { timeBounds } from '../src/theory/meter.js';
 import { checkedResult, reviseScore, spliceBars } from '../src/theory/checkedScore.js';
-import { continuationsOf, followsSubject, shapesOf, subjectOf } from '../src/theory/soggetto.js';
+import { continuationsOf, followsSubject, returnsOf, shapesOf, subjectOf } from '../src/theory/soggetto.js';
 import { identifyAnswer, shapeEntries } from '../src/solver/imitation.js';
 import { solveCounterpoint } from '../src/solver/solver.js';
 import { validatePiece } from '../src/validator/validator.js';
+import { makeMelodyInput, parseMelodyDraft } from '../src/ui/melodyDraft.js';
 import { noteValues } from './note-values.mjs';
 
 const major = buildKeyContext(0, 'major'), dorian = buildKeyContext(2, 'dorian');
@@ -47,6 +48,19 @@ for (const { id, pitches, suggestedMode } of PRESET_CANTUS_FIRMI) {
   }
 }
 
+// A melody in mixed values goes on in its own rhythm: whole bars of it, never from the middle of a tone, closing as before.
+const study = PRESET_MELODIES.find(({ id }) => id === 'florid_study'), florid = makeMelodyInput(parseMelodyDraft(study.text), false);
+for (const bars of [2, 3, 4, 5, 6, 8]) {
+  const { notes } = florid.fixedMelody, ways = returnsOf(notes, bars, { bar: 8, start: 0, end: 40 }, major, VOCAL_RANGES[0]);
+  assert.ok(ways.length >= (bars > 2 ? 2 : 1), `${bars} bars`);
+  for (const way of ways) {
+    assert.equal(way.sources.length, bars);
+    assert.deepEqual([way.notes[0].startStep, way.notes.reduce((sum, note) => sum + note.durationSteps, 0)], [40, bars * 8]);
+    assert.deepEqual(way.notes.slice(-2).map(({ pitch, durationSteps }) => [pitch, durationSteps]), [[74, 8], [72, 8]]);
+    assert.ok(way.sources[0] !== 1, 'bar 2 begins with a tied note');
+  }
+}
+
 // --- the solver: whoever asks for imitation gets it, in every voice, clean and in the values that were chosen
 const cf = PRESET_CANTUS_FIRMI.find(({ id }) => id === 'fux_d_dorian');
 const ask = (voiceRoles, options) => solveCounterpoint({ cantusPitches: cf.pitches, mode: cf.suggestedMode, effort: 'fast', voiceRoles, ...options });
@@ -67,6 +81,27 @@ for (const [name, voiceRoles] of Object.entries({ iso: { 0: 'cantus', 1: 'iso' }
     if (['whole', 'iso'].includes(name)) assert.equal(piece.voices[entry.voice].notes[0].startStep, entry.startStep, 'silent until then');
   }
   assert.equal(new Set(entries.map(({ startStep }) => startStep)).size, entries.length, 'one after the other');
+}
+
+// The same with that melody, whose first tie would be red by §58 as long as it sings alone. Five bars have no room for three florid answers.
+for (const voiceRoles of [{ 0: 'cantus', 1: 'sp5', 2: 'sp5', 3: 'sp5' }, { 0: 'sp3', 3: 'cantus' }, { 0: 'sp5', 3: 'cantus' }]) {
+  const { piece, entryReport: { entries, added } } = await solveCounterpoint({ ...florid, voiceRoles, mode: study.suggestedMode, tonic: study.suggestedTonic, effort: 'fast', imitation: true }), name = JSON.stringify(voiceRoles);
+  const { redCount, yellowCount } = validatePiece(piece, { dissonance: true }), sung = piece.voices[lineIn(piece)].notes, by = sung[0].pitch - florid.fixedMelody.notes[0].pitch;
+  assert.equal(entries.length, piece.numVoices - 1, `${name}: every voice answers`);
+  assert.deepEqual([redCount, yellowCount, noteValues(piece).wrong], [0, 0, []], name);
+  assert.deepEqual(florid.fixedMelody.notes.map(({ pitch, startStep, durationSteps }) => [pitch + by, startStep, durationSteps]), sung.slice(0, florid.fixedMelody.notes.length).map(({ pitch, startStep, durationSteps }) => [pitch, startStep, durationSteps]));
+  assert.equal(piece.measures, florid.fixedMelody.measures + added);
+}
+
+// The soggetti of the interface. The line may move by octaves to make room, but only where the user lets it.
+for (const [i, { id, text, suggestedMode, suggestedTonic }] of PRESET_SOGGETTI.entries()) {
+  const line = makeMelodyInput(parseMelodyDraft(text), true), first = line.fixedMelody.notes, autoTransposeCf = i > 0;
+  const result = await solveCounterpoint({ ...line, voiceRoles: { 0: 'cantus', 1: 'sp2', 3: 'sp3' }, mode: suggestedMode, tonic: suggestedTonic, effort: 'fast', imitation: true, autoTransposeCf });
+  const { piece, entryReport: { entries }, cantusTranspositionSemitones: by = 0 } = result, { redCount, yellowCount } = validatePiece(piece, { dissonance: true });
+  assert.equal(entries.length, 2, `${id}: every voice answers`);
+  assert.deepEqual([redCount, yellowCount, noteValues(piece).wrong], [0, 0, []], id);
+  assert.deepEqual(piece.voices[lineIn(piece)].notes.slice(0, first.length).map(({ pitch, startStep, durationSteps }) => [pitch - by, startStep, durationSteps]), first.map(({ pitch, startStep, durationSteps }) => [pitch, startStep, durationSteps]), id);
+  assert.ok(by % 12 === 0 && (autoTransposeCf || !by), id);
 }
 
 // --- §18: such a rest is allowed for the answer only, also after the score was edited

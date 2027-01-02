@@ -453,7 +453,7 @@ export const RULE_HELP_DE = {
   },
   'R58_AMBIGUOUS': {
     title: 'Die neue Harmonie ist beim Einsatz unklar',
-    text: 'Beim Akkordwechsel muss wenigstens eine Stimme einen Ton des neuen Akkords frisch ansetzen. Werden alle Töne aus der alten Harmonie gehalten oder setzen nur Durchgänge ein, bleibt der Wechsel unklar. Gib zum Beispiel dem Bass gleich auf dem ersten Schlag den neuen Grundton.',
+    text: 'Beim Akkordwechsel muss wenigstens eine Stimme einen Ton des neuen Akkords frisch ansetzen. Werden alle Töne aus der alten Harmonie gehalten oder setzen nur Durchgänge ein, bleibt der Wechsel unklar. Gib zum Beispiel dem Bass gleich auf dem ersten Schlag den neuen Grundton. Bei einer Imitation gilt das erst, wenn nach der Melodie eine zweite Stimme eingesetzt hat.',
   },
   'Y58_INCOMPLETE.inner': {
     title: 'Die Terz oder ein zweiter Akkordton fehlt',

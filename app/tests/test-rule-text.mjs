@@ -69,6 +69,20 @@ says(18, 'Counterpoint voice should always start with a rest, except for species
   assert.deepEqual(judged(gap), ['7 red'], 'and a rest later on stays what it was');
 }
 
+// §58 Agreed with the user on 2027-01-01: where imitation was asked for, the given line may tie a note over the barline as
+// long as it sings alone, for then there is no chord yet.
+says(58, 'Any chord should have at least one chord tone starting on the first beat of this chord (not tied with the previous chord and not passing downbeat dissonance)^41. If not, this chord is considered ambiguous.');
+{
+  // The line holds E over the second barline and G over the fourth.
+  const piece = score(['I', 'I', 'IV', 'I', 'V', 'I'], { 0: ['iso', whole(72, 72, 72, 72, 71, 72)], 3: ['melody', [[60, 2], [64, 4], [62, 2], [65, 2], [67, 4], [69, 2], [67, 4], [60, 4]]] });
+  const above = (...notes) => replaceVoiceInPiece(piece, 0, notes.map(([pitch, startStep, durationSteps]) => ({ pitch, startStep, durationSteps })));
+  const ambiguous = (piece, planned) => found(planned ? { ...piece, plannedEntries: [{ voice: 0, startStep: null }] } : piece, 'R58_AMBIGUOUS');
+  const late = above([72, 14, 2], [71, 16, 4], [72, 20, 4]), early = above([72, 10, 2], [72, 14, 2], [71, 16, 4], [72, 20, 4]), held = above([72, 10, 4], [72, 14, 2], [71, 16, 4], [72, 20, 4]);
+  assert.deepEqual(ambiguous(late), ['2 red', '4 red'], 'without imitation the rule stands');
+  assert.deepEqual(ambiguous(late, true), [], 'the line alone is no chord');
+  for (const begun of [early, held]) assert.deepEqual(ambiguous(begun, true), ['4 red'], 'once another voice has begun it holds, silent or not');
+}
+
 // §31 One repeated whole note
 says(31, 'Full measure length notes can be repeated or tied in first species, but it should be used as seldom as possible (one repeat within 10 consecutive notes is allowed).');
 {

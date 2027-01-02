@@ -113,6 +113,100 @@
     .coffee-support a[href]:hover { background: #e6dcc9; }
     .coffee-support svg { color: #966721; flex-shrink: 0; }
     .coffee-support svg.coffee-ext { width: 14px; height: 14px; opacity: 0.72; }
+    .solve-toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 95;
+      width: min(344px, calc(100vw - 24px));
+      padding: 12px 14px 13px;
+      border: 1px solid #8b8055;
+      border-left: 3px solid #966721;
+      border-radius: 2px;
+      background: linear-gradient(105deg, #fdfbf4, #f4f1e7);
+      color: #505956;
+      box-shadow: 0 12px 30px rgba(23, 42, 36, 0.16), 0 2px 6px rgba(23, 42, 36, 0.08);
+      font-size: 0.875rem;
+      line-height: 1.42;
+      transition: bottom 180ms ease-out;
+    }
+    .solve-toast[data-above-camera="true"] { bottom: 64px; }
+    .solve-toast-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 7px;
+    }
+    .solve-toast-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--accent-dark);
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 1.05rem;
+      font-weight: 400;
+      line-height: 1.15;
+      letter-spacing: -0.015em;
+    }
+    .solve-toast-title strong { font-weight: 400; }
+    .solve-toast-title svg {
+      width: 16px;
+      height: 16px;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .solve-toast-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: #696451;
+      flex-shrink: 0;
+    }
+    .solve-toast-close:hover {
+      background: #ede7db;
+      border-color: #c9bfa7;
+      color: var(--ink);
+    }
+    .solve-toast-body {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 9px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(139, 128, 85, 0.28);
+    }
+    .solve-toast-body p {
+      font-weight: 500;
+      letter-spacing: 0.005em;
+      text-wrap: pretty;
+    }
+    .solve-toast a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border: 1px solid #98671f;
+      border-radius: 2px;
+      background: #ede7db;
+      color: var(--ink);
+      font-size: 0.86rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .solve-toast a:hover { background: #e6dcc9; }
+    .solve-toast a svg { color: #966721; flex-shrink: 0; }
+    .solve-toast a svg.coffee-ext { width: 13px; height: 13px; opacity: 0.72; }
     .legal-footer {
       display: flex;
       flex-wrap: wrap;
@@ -418,7 +512,9 @@
     .row-split { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .tonic-control { display: flex; gap: 4px; align-items: stretch; }
     .tonic-control select { min-width: 0; flex: 1; }
-    .icon-action-btn { min-width: 34px; padding: 0 8px; flex: 0 0 auto; font-size: 0.92rem; line-height: 1; }
+    .icon-action-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; padding: 0 8px; flex: 0 0 auto; font-size: 0.92rem; line-height: 1; }
+    .btn-with-icon { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .btn-icon { width: 13px; height: 13px; display: block; flex-shrink: 0; }
     .meter-select { width: auto; min-height: 31px; padding: 3px 6px; font-weight: 700; font-size: 0.81rem; background: var(--paper); }
     .check-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; font-size: 0.78rem; line-height: 1.34; }
     .check-row input { margin-top: 2px; }
@@ -450,10 +546,9 @@
     .editor-tool { display: flex; align-items: center; justify-content: center; min-width: 31px; min-height: 31px; padding: 3px 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink); }
     .editor-tool:hover:not(:disabled) { background: #e9eee7; }
     .editor-tool[aria-pressed="true"] { background: var(--accent-light); border-color: #aac3b3; color: var(--accent-dark); }
-    .tool-symbol { height: 20px; font: 1.24rem/1 'Segoe UI Symbol', 'Noto Music', Georgia, serif; }
-    .tool-svg { width: 16px; height: 16px; display: block; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-    .editor-history .tool-svg { transform: translateY(1.25px); }
-    #melodyRemove .tool-svg { width: 22.4px; }
+    .tool-glyph { width: 18px; height: 20px; display: block; flex-shrink: 0; fill: currentColor; stroke: none; }
+    .tool-svg { width: 16px; height: 16px; display: block; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .tool-svg-wide { width: 22.4px; }
     .lang-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 9px; font-size: 0.78rem; letter-spacing: 0.03em; }
     .lang-toggle .lang-opt { color: var(--muted); font-weight: 500; }
     .lang-toggle .lang-opt.active { opacity: 1; font-weight: 700; color: var(--accent-dark); }
@@ -771,6 +866,8 @@
       .mixer-strip-name { font-size: 0.7rem; }
       .mixer-ms { gap: 3px; }
       .mixer-toggle { font-size: 0.7rem; }
+      .solve-toast { left: 12px; right: 12px; bottom: 12px; width: auto; }
+      .solve-toast[data-above-camera="true"] { bottom: 60px; }
     }
     @media (max-width: 500px) {
       .wrap { padding: 14px 12px 36px; }
@@ -791,9 +888,15 @@
       .mixer-popover, .issue-popover, dialog[open] {
         animation: reveal-panel 180ms cubic-bezier(.2,.7,.25,1);
       }
+      .solve-toast:not([hidden]) {
+        animation: solve-toast-in 240ms cubic-bezier(.15, .83, .3, 1);
+      }
       dialog[open]::backdrop { animation: dim-backdrop 180ms ease-out; }
       @keyframes reveal-panel {
         from { opacity: 0; transform: translateY(-8px); }
+      }
+      @keyframes solve-toast-in {
+        from { opacity: 0; transform: translateY(10px); }
       }
       @keyframes dim-backdrop { from { opacity: 0; } }
       @supports (interpolate-size: allow-keywords) {
@@ -825,7 +928,9 @@
       .score-editor-drawer-inner { justify-content: flex-start; }
       .score-editor-drawer.open .editor-sheet,
       .mixer-popover, .issue-popover, dialog[open], .range-popover, .editor-text,
+      .solve-toast:not([hidden]),
       details[open] > :not(summary) { animation: fade-panel 140ms ease-out; }
+      .solve-toast { transition: none; }
       @keyframes fade-panel { from { opacity: 0; } }
       .beat-guide { animation: none; }
     }
@@ -847,6 +952,10 @@
     dialog button, #scoreAssignments button { margin:4px 6px 4px 0 }
     #scoreAssignments { margin:10px 0 }
     .score-lock { fill:#087f78; stroke:none; pointer-events:none }
+    .score-imitation-band { fill: rgba(109, 63, 122, 0.085); stroke: none; pointer-events: none }
+    .score-imitation-bar { fill: #6d3f7a; stroke: none; pointer-events: none }
+    .score-imitation-flag { fill: #6d3f7a; stroke: none }
+    .score-imitation-entry { cursor: help }
     #scoreRepair { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; padding:.35rem 0 }
     #scoreComparison { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:12px 0; border-block:1px solid var(--border); margin-block:8px; }
     #scoreComparison p { flex:1 1 270px; margin:0; }
@@ -855,8 +964,6 @@
     #scoreComparison small { display:block; font-size:.84rem; color:var(--muted); }
     #scoreComparison label { display:flex; align-items:center; gap:6px; min-height:36px; font-size:.84rem; }
     #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
-    #entryReport { margin:.5rem 0; padding-left:10px; border-left:2px solid var(--accent); font-size:.835rem; line-height:1.45; color:var(--accent-dark) }
-    #resultSection[data-search] #entryReport { display:none }
     #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
     #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
     #repairStatus, #recomposeHint { font-size:.84rem; overflow-wrap:anywhere }
@@ -980,7 +1087,7 @@
           <div class="editor-toolbar" id="melodyToolbar" aria-label="Notation tools" role="group">
             <div class="editor-tools" id="melodyModeGroup" role="group">
               <button type="button" class="editor-tool" id="melodyModeToggle" aria-pressed="false" aria-label="Selection mode (N)" title="Selection mode (N)">
-                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path>
                   <path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path>
                   <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path>
@@ -996,46 +1103,60 @@
             </div>
             <div class="editor-tools" aria-label="Note values" role="group">
               <button type="button" class="editor-tool note-value" data-note-value="whole" aria-label="Whole (7)" aria-pressed="false" title="Whole (7)">
-                <span class="tool-symbol" aria-hidden="true">𝅝</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M9 7.4A5.9 4.1 0 1 0 9 15.6A5.9 4.1 0 1 0 9 7.4ZM7.69 9.03A2.3 2.8 -28 0 1 10.31 13.97A2.3 2.8 -28 0 1 7.69 9.03Z"/></svg>
               </button>
               <button type="button" class="editor-tool note-value" data-note-value="half" aria-label="Half (6)" aria-pressed="false" title="Half (6)">
-                <span class="tool-symbol" aria-hidden="true">𝅗𝅥</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M3.99 16.38A4.2 3 -25 0 1 11.61 12.82A4.2 3 -25 0 1 3.99 16.38ZM4.99 15.91A3.1 1.45 -25 0 1 10.61 13.29A3.1 1.45 -25 0 1 4.99 15.91Z"/><rect x="10.45" y="2.2" width="1.36" height="11.6" rx="0.4"/></svg>
               </button>
               <button type="button" class="editor-tool note-value" data-note-value="quarter" aria-label="Quarter (5)" aria-pressed="true" title="Quarter (5)">
-                <span class="tool-symbol" aria-hidden="true">𝅘𝅥</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><ellipse cx="7.8" cy="14.6" rx="4.2" ry="3" transform="rotate(-25 7.8 14.6)"/><rect x="10.45" y="2.2" width="1.36" height="11.6" rx="0.4"/></svg>
               </button>
               <button type="button" class="editor-tool note-value" data-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)">
-                <span class="tool-symbol" aria-hidden="true">𝅘𝅥𝅮</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><ellipse cx="6.2" cy="14.6" rx="4.1" ry="2.95" transform="rotate(-25 6.2 14.6)"/><rect x="8.76" y="2.2" width="1.35" height="11.6" rx="0.4"/><path d="M9.8 2.3C10.4 5.1 15.3 6.2 15.3 10.1C15.3 11.7 14.4 13.0 13.4 13.8C14.1 12.5 14.4 11.3 14.2 10.0C13.9 7.8 11.4 6.7 9.8 6.2Z"/></svg>
               </button>
             </div>
             <div class="editor-tools" aria-label="Dot, rest and tie" role="group">
               <button type="button" class="editor-tool" id="melodyDot" aria-label="Dot (.)" aria-pressed="false" title="Dot (.)">
-                <span class="tool-symbol" aria-hidden="true">·</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><circle cx="9" cy="10.5" r="2.2"/></svg>
               </button>
               <button type="button" class="editor-tool" id="melodyRest" aria-label="Rest (0)" title="Rest (0)">
-                <span class="tool-symbol" aria-hidden="true">𝄽</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M7.6 2.6L11.7 7.4C10.1 8.8 9.2 9.9 9.5 11.2C9.8 12.3 10.9 13.4 12.0 14.5L11.3 15.1C10.1 14.4 8.7 14.3 8.1 15.2C7.6 16.0 8.1 17.1 9.2 18.1L8.5 18.6C6.4 17.3 5.5 15.5 6.4 14.0C7.1 12.9 8.6 12.7 9.9 13.3L6.6 9.5C8.3 8.1 9.2 6.8 8.7 5.5C8.4 4.6 7.7 3.8 7.0 3.1Z"/></svg>
               </button>
               <button type="button" class="editor-tool" id="melodyTie" aria-label="Tie (T / +)" aria-pressed="false" title="Tie (T / +)">
-                <span class="tool-symbol" aria-hidden="true">⌒</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M1.6 13.0C4.9 6.8 13.1 6.8 16.4 13.0C12.9 9.7 5.1 9.7 1.6 13.0Z"/></svg>
               </button>
             </div>
             <div class="editor-tools" aria-label="Accidentals" role="group">
-              <button type="button" class="editor-tool" data-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat"><span class="tool-symbol" aria-hidden="true">♭</span></button>
-              <button type="button" class="editor-tool" data-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural"><span class="tool-symbol" aria-hidden="true">♮</span></button>
-              <button type="button" class="editor-tool" data-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp"><span class="tool-symbol" aria-hidden="true">♯</span></button>
+              <button type="button" class="editor-tool" data-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat">
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M5.6 2.2H6.95V10.5C7.9 9.5 9.2 9.1 10.3 9.4C11.9 9.8 12.6 11.4 12.1 13.2C11.5 15.1 9.5 16.5 6.4 17.7L5.6 17.2ZM6.95 11.8V16.0C8.8 15.1 10.1 14.0 10.5 12.7C10.8 11.6 10.3 10.9 9.4 10.8C8.5 10.7 7.6 11.1 6.95 11.8Z"/></svg>
+              </button>
+              <button type="button" class="editor-tool" data-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural">
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M6.1 2.4H7.35V7.5L11.9 6.3V17.6H10.65V12.5L6.1 13.7ZM7.35 9.15V11.85L10.65 10.95V8.25Z"/></svg>
+              </button>
+              <button type="button" class="editor-tool" data-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp">
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M6.1 3.4H7.3V17.4H6.1ZM10.7 2.4H11.9V16.4H10.7ZM4.1 8.1L13.9 5.7V7.6L4.1 10.0ZM4.1 12.5L13.9 10.1V12.0L4.1 14.4Z"/></svg>
+              </button>
             </div>
             <div class="editor-tools" aria-label="Transpose" role="group">
-              <button type="button" class="editor-tool" id="melodyTransposeDown" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↓</span></button>
-              <button type="button" class="editor-tool" id="melodyTransposeUp" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↑</span></button>
+              <button type="button" class="editor-tool" id="melodyTransposeDown" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M7 14l5 5 5-5"/></svg>
+              </button>
+              <button type="button" class="editor-tool" id="melodyTransposeUp" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M7 10l5-5 5 5"/></svg>
+              </button>
             </div>
             <div class="editor-tools editor-history" aria-label="Edit" role="group">
-              <button type="button" class="editor-tool" id="melodyUndo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)"><span class="tool-symbol" aria-hidden="true">↶</span></button>
-              <button type="button" class="editor-tool" id="melodyRedo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)"><span class="tool-symbol" aria-hidden="true">↷</span></button>
+              <button type="button" class="editor-tool" id="melodyUndo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+              </button>
+              <button type="button" class="editor-tool" id="melodyRedo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+              </button>
               <button type="button" class="editor-tool" id="melodyRemove" aria-label="Delete note (Del)" title="Delete note (Del)">
-                <svg class="tool-svg" viewBox="0 0 28 20" aria-hidden="true"><path d="M1 10l8-8h18v16H9ZM9 2l18 16M9 18L27 2"/></svg>
+                <svg class="tool-svg tool-svg-wide" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><path d="M1 10l8-8h18v16H9ZM9 2l18 16M9 18L27 2"/></svg>
               </button>
               <button type="button" class="editor-tool" id="melodyRemoveBar" aria-label="Delete bar (Ctrl+Del)" title="Delete bar (Ctrl+Del)">
-                <svg class="tool-svg" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 2v16M19 2v16M6 6l8 8M14 6l-8 8"/></svg>
+                <svg class="tool-svg" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M1 2v16M19 2v16M6 6l8 8M14 6l-8 8"/></svg>
               </button>
             </div>
           </div>
@@ -1048,7 +1169,7 @@
 
         <div class="editor-actions">
           <div class="btn-group" aria-label="Play or load melody" role="group">
-            <button type="button" class="btn-sm" id="melodyPlay">▷ Play melody</button>
+            <button type="button" class="btn-sm btn-with-icon" id="melodyPlay"><svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.2 2.8v10.4L12.8 8Z"/></svg><span class="btn-label">Play melody</span></button>
             <button type="button" class="btn-sm" id="melodyImport">Load file</button>
             <input type="file" id="melodyFileInput" accept=".xml,.musicxml,.mxl,.mid,.midi,.abc,.txt" aria-label="Load melody file" hidden>
             <button type="button" class="btn-sm" id="melodyTextToggle" aria-expanded="false" aria-controls="melodyTextPanel">Text notation</button>
@@ -1113,7 +1234,7 @@
                 <option value="10">Bb</option>
                 <option value="11">B</option>
               </select>
-              <button type="button" class="btn-sm icon-action-btn" id="tonicTransposeBtn" aria-label="Transpose melody to selected tonic" title="Transpose melody to selected tonic" disabled>⇄</button>
+              <button type="button" class="btn-sm icon-action-btn" id="tonicTransposeBtn" aria-label="Transpose melody to selected tonic" title="Transpose melody to selected tonic" disabled><svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4"/></svg></button>
             </div>
           </div>
         </div>
@@ -1182,8 +1303,8 @@
       <div class="toolbar">
         <div class="btn-group">
           <button type="button" class="btn-sm" id="editScoreBtn" aria-controls="scoreEditorDrawer" aria-expanded="false">Edit</button>
-          <button type="button" class="btn-sm btn-play" id="playBtn">▶ Play</button>
-          <button type="button" class="btn-sm" id="pauseAudioBtn" disabled>⏸ Pause</button>
+          <button type="button" class="btn-sm btn-play btn-with-icon" id="playBtn"><svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 2.8v10.4L13 8Z"/></svg><span class="btn-label">Play</span></button>
+          <button type="button" class="btn-sm btn-with-icon" id="pauseAudioBtn" disabled><svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3.5" y="2.8" width="3.2" height="10.4" rx="0.6"/><rect x="9.3" y="2.8" width="3.2" height="10.4" rx="0.6"/></svg><span class="btn-label">Pause</span></button>
           <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stop</button>
           <div class="mixer-wrap" id="mixerWrap">
             <button type="button" class="btn-sm mixer-btn" id="mixerBtn" aria-expanded="false" aria-controls="mixerPopover">
@@ -1222,34 +1343,66 @@
             <div class="editor-toolbar" id="scoreEditorToolbar" role="group">
               <div class="editor-tools" role="group">
                 <button type="button" class="editor-tool" data-se-action="mode" aria-pressed="true" aria-label="Write mode (N)" title="Write mode (N)">
-                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>
                 </button>
               </div>
               <div class="editor-tools" role="group">
-                <button type="button" class="editor-tool" data-se-note-value="whole" aria-label="Whole (7)" aria-pressed="false" title="Whole (7)"><span class="tool-symbol" aria-hidden="true">𝅝</span></button>
-                <button type="button" class="editor-tool" data-se-note-value="half" aria-label="Half (6)" aria-pressed="false" title="Half (6)"><span class="tool-symbol" aria-hidden="true">𝅗𝅥</span></button>
-                <button type="button" class="editor-tool" data-se-note-value="quarter" aria-label="Quarter (5)" aria-pressed="true" title="Quarter (5)"><span class="tool-symbol" aria-hidden="true">𝅘𝅥</span></button>
-                <button type="button" class="editor-tool" data-se-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)"><span class="tool-symbol" aria-hidden="true">𝅘𝅥𝅮</span></button>
+                <button type="button" class="editor-tool" data-se-note-value="whole" aria-label="Whole (7)" aria-pressed="false" title="Whole (7)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M9 7.4A5.9 4.1 0 1 0 9 15.6A5.9 4.1 0 1 0 9 7.4ZM7.69 9.03A2.3 2.8 -28 0 1 10.31 13.97A2.3 2.8 -28 0 1 7.69 9.03Z"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-note-value="half" aria-label="Half (6)" aria-pressed="false" title="Half (6)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M3.99 16.38A4.2 3 -25 0 1 11.61 12.82A4.2 3 -25 0 1 3.99 16.38ZM4.99 15.91A3.1 1.45 -25 0 1 10.61 13.29A3.1 1.45 -25 0 1 4.99 15.91Z"/><rect x="10.45" y="2.2" width="1.36" height="11.6" rx="0.4"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-note-value="quarter" aria-label="Quarter (5)" aria-pressed="true" title="Quarter (5)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><ellipse cx="7.8" cy="14.6" rx="4.2" ry="3" transform="rotate(-25 7.8 14.6)"/><rect x="10.45" y="2.2" width="1.36" height="11.6" rx="0.4"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><ellipse cx="6.2" cy="14.6" rx="4.1" ry="2.95" transform="rotate(-25 6.2 14.6)"/><rect x="8.76" y="2.2" width="1.35" height="11.6" rx="0.4"/><path d="M9.8 2.3C10.4 5.1 15.3 6.2 15.3 10.1C15.3 11.7 14.4 13.0 13.4 13.8C14.1 12.5 14.4 11.3 14.2 10.0C13.9 7.8 11.4 6.7 9.8 6.2Z"/></svg>
+                </button>
               </div>
               <div class="editor-tools" role="group">
-                <button type="button" class="editor-tool" data-se-action="dot" aria-label="Dot (.)" aria-pressed="false" title="Dot (.)"><span class="tool-symbol" aria-hidden="true">·</span></button>
-                <button type="button" class="editor-tool" data-se-action="rest" aria-label="Rest (0)" title="Rest (0)"><span class="tool-symbol" aria-hidden="true">𝄽</span></button>
-                <button type="button" class="editor-tool" data-se-action="tie" aria-label="Tie (T / +)" aria-pressed="false" title="Tie (T / +)"><span class="tool-symbol" aria-hidden="true">⌒</span></button>
+                <button type="button" class="editor-tool" data-se-action="dot" aria-label="Dot (.)" aria-pressed="false" title="Dot (.)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><circle cx="9" cy="10.5" r="2.2"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="rest" aria-label="Rest (0)" title="Rest (0)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M7.6 2.6L11.7 7.4C10.1 8.8 9.2 9.9 9.5 11.2C9.8 12.3 10.9 13.4 12.0 14.5L11.3 15.1C10.1 14.4 8.7 14.3 8.1 15.2C7.6 16.0 8.1 17.1 9.2 18.1L8.5 18.6C6.4 17.3 5.5 15.5 6.4 14.0C7.1 12.9 8.6 12.7 9.9 13.3L6.6 9.5C8.3 8.1 9.2 6.8 8.7 5.5C8.4 4.6 7.7 3.8 7.0 3.1Z"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="tie" aria-label="Tie (T / +)" aria-pressed="false" title="Tie (T / +)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M1.6 13.0C4.9 6.8 13.1 6.8 16.4 13.0C12.9 9.7 5.1 9.7 1.6 13.0Z"/></svg>
+                </button>
               </div>
               <div class="editor-tools" role="group">
-                <button type="button" class="editor-tool" data-se-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat"><span class="tool-symbol" aria-hidden="true">♭</span></button>
-                <button type="button" class="editor-tool" data-se-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural"><span class="tool-symbol" aria-hidden="true">♮</span></button>
-                <button type="button" class="editor-tool" data-se-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp"><span class="tool-symbol" aria-hidden="true">♯</span></button>
+                <button type="button" class="editor-tool" data-se-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M5.6 2.2H6.95V10.5C7.9 9.5 9.2 9.1 10.3 9.4C11.9 9.8 12.6 11.4 12.1 13.2C11.5 15.1 9.5 16.5 6.4 17.7L5.6 17.2ZM6.95 11.8V16.0C8.8 15.1 10.1 14.0 10.5 12.7C10.8 11.6 10.3 10.9 9.4 10.8C8.5 10.7 7.6 11.1 6.95 11.8Z"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M6.1 2.4H7.35V7.5L11.9 6.3V17.6H10.65V12.5L6.1 13.7ZM7.35 9.15V11.85L10.65 10.95V8.25Z"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M6.1 3.4H7.3V17.4H6.1ZM10.7 2.4H11.9V16.4H10.7ZM4.1 8.1L13.9 5.7V7.6L4.1 10.0ZM4.1 12.5L13.9 10.1V12.0L4.1 14.4Z"/></svg>
+                </button>
               </div>
               <div class="editor-tools" role="group">
-                <button type="button" class="editor-tool" data-se-action="down" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↓</span></button>
-                <button type="button" class="editor-tool" data-se-action="up" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↑</span></button>
+                <button type="button" class="editor-tool" data-se-action="down" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M7 14l5 5 5-5"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="up" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M7 10l5-5 5 5"/></svg>
+                </button>
               </div>
               <div class="editor-tools editor-history" role="group">
-                <button type="button" class="editor-tool" data-se-action="undo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)"><span class="tool-symbol" aria-hidden="true">↶</span></button>
-                <button type="button" class="editor-tool" data-se-action="redo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)"><span class="tool-symbol" aria-hidden="true">↷</span></button>
-                <button type="button" class="editor-tool" data-se-action="delete" aria-label="Delete note (Del)" title="Delete note (Del)"><span class="tool-symbol" aria-hidden="true">⌫</span></button>
-                <button type="button" class="editor-tool" data-se-action="close" aria-label="Close editor" title="Close editor"><span class="tool-symbol" aria-hidden="true">×</span></button>
+                <button type="button" class="editor-tool" data-se-action="undo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="redo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="delete" aria-label="Delete note (Del)" title="Delete note (Del)">
+                  <svg class="tool-svg tool-svg-wide" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><path d="M1 10l8-8h18v16H9ZM9 2l18 16M9 18L27 2"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="close" aria-label="Close editor" title="Close editor">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
               </div>
             </div>
             <div class="score-editor-bar-status">
@@ -1267,7 +1420,6 @@
       </div>
       <details id="scoreLocks" hidden></details>
       <details id="textureReview" hidden></details>
-      <p id="entryReport" role="status" hidden></p>
       <div id="scoreComparison" role="group" aria-labelledby="comparisonTitle" aria-live="polite" hidden></div>
       </div>
       <div id="searchPreview" role="region" aria-labelledby="searchPreviewTitle" hidden>
@@ -1324,6 +1476,34 @@
     </nav>
     <dialog id="legalDialog" aria-label="Legal"></dialog>
   </footer>
+  <aside class="solve-toast" id="solveToast" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <div class="solve-toast-head">
+      <span class="solve-toast-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9.5"/>
+          <path d="m8.5 12.4 2.4 2.4 4.8-5.1"/>
+        </svg>
+        <strong id="solveToastTitle">Counterpoint created</strong>
+      </span>
+      <button type="button" class="solve-toast-close" id="solveToastClose" aria-label="Dismiss notice" title="Dismiss notice">
+        <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="solve-toast-body">
+      <p id="solveToastText">If you enjoy the result, feel free to buy me a coffee.</p>
+      <a id="solveToastLink" href="https://paypal.me/pfalzgrafstephan/2.50EUR" target="_blank" rel="noopener noreferrer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M4 10h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h2a3 3 0 0 1 0 6h-2M2 21h17M8 7c-2-2 2-2 0-4M12 7c-2-2 2-2 0-4"/>
+        </svg>
+        <span id="solveToastLinkLabel">Buy a coffee · PayPal</span>
+        <svg class="coffee-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+          <polyline points="15 3 21 3 21 9"/>
+          <line x1="10" y1="14" x2="21" y2="3"/>
+        </svg>
+      </a>
+    </div>
+  </aside>
   <script>
     {
       const main = document.querySelector('main');

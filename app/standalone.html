@@ -76,6 +76,100 @@
     .coffee-support a[href]:hover { background: #e6dcc9; }
     .coffee-support svg { color: #966721; flex-shrink: 0; }
     .coffee-support svg.coffee-ext { width: 14px; height: 14px; opacity: 0.72; }
+    .solve-toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 95;
+      width: min(344px, calc(100vw - 24px));
+      padding: 12px 14px 13px;
+      border: 1px solid #8b8055;
+      border-left: 3px solid #966721;
+      border-radius: 2px;
+      background: linear-gradient(105deg, #fdfbf4, #f4f1e7);
+      color: #505956;
+      box-shadow: 0 12px 30px rgba(23, 42, 36, 0.16), 0 2px 6px rgba(23, 42, 36, 0.08);
+      font-size: 0.875rem;
+      line-height: 1.42;
+      transition: bottom 180ms ease-out;
+    }
+    .solve-toast[data-above-camera="true"] { bottom: 64px; }
+    .solve-toast-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 7px;
+    }
+    .solve-toast-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--accent-dark);
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 1.05rem;
+      font-weight: 400;
+      line-height: 1.15;
+      letter-spacing: -0.015em;
+    }
+    .solve-toast-title strong { font-weight: 400; }
+    .solve-toast-title svg {
+      width: 16px;
+      height: 16px;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .solve-toast-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: #696451;
+      flex-shrink: 0;
+    }
+    .solve-toast-close:hover {
+      background: #ede7db;
+      border-color: #c9bfa7;
+      color: var(--ink);
+    }
+    .solve-toast-body {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 9px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(139, 128, 85, 0.28);
+    }
+    .solve-toast-body p {
+      font-weight: 500;
+      letter-spacing: 0.005em;
+      text-wrap: pretty;
+    }
+    .solve-toast a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border: 1px solid #98671f;
+      border-radius: 2px;
+      background: #ede7db;
+      color: var(--ink);
+      font-size: 0.86rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .solve-toast a:hover { background: #e6dcc9; }
+    .solve-toast a svg { color: #966721; flex-shrink: 0; }
+    .solve-toast a svg.coffee-ext { width: 13px; height: 13px; opacity: 0.72; }
     .legal-footer {
       display: flex;
       flex-wrap: wrap;
@@ -381,7 +475,9 @@
     .row-split { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .tonic-control { display: flex; gap: 4px; align-items: stretch; }
     .tonic-control select { min-width: 0; flex: 1; }
-    .icon-action-btn { min-width: 34px; padding: 0 8px; flex: 0 0 auto; font-size: 0.92rem; line-height: 1; }
+    .icon-action-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; padding: 0 8px; flex: 0 0 auto; font-size: 0.92rem; line-height: 1; }
+    .btn-with-icon { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .btn-icon { width: 13px; height: 13px; display: block; flex-shrink: 0; }
     .meter-select { width: auto; min-height: 31px; padding: 3px 6px; font-weight: 700; font-size: 0.81rem; background: var(--paper); }
     .check-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; font-size: 0.78rem; line-height: 1.34; }
     .check-row input { margin-top: 2px; }
@@ -413,10 +509,9 @@
     .editor-tool { display: flex; align-items: center; justify-content: center; min-width: 31px; min-height: 31px; padding: 3px 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink); }
     .editor-tool:hover:not(:disabled) { background: #e9eee7; }
     .editor-tool[aria-pressed="true"] { background: var(--accent-light); border-color: #aac3b3; color: var(--accent-dark); }
-    .tool-symbol { height: 20px; font: 1.24rem/1 'Segoe UI Symbol', 'Noto Music', Georgia, serif; }
-    .tool-svg { width: 16px; height: 16px; display: block; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-    .editor-history .tool-svg { transform: translateY(1.25px); }
-    #melodyRemove .tool-svg { width: 22.4px; }
+    .tool-glyph { width: 18px; height: 20px; display: block; flex-shrink: 0; fill: currentColor; stroke: none; }
+    .tool-svg { width: 16px; height: 16px; display: block; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .tool-svg-wide { width: 22.4px; }
     .lang-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 9px; font-size: 0.78rem; letter-spacing: 0.03em; }
     .lang-toggle .lang-opt { color: var(--muted); font-weight: 500; }
     .lang-toggle .lang-opt.active { opacity: 1; font-weight: 700; color: var(--accent-dark); }
@@ -734,6 +829,8 @@
       .mixer-strip-name { font-size: 0.7rem; }
       .mixer-ms { gap: 3px; }
       .mixer-toggle { font-size: 0.7rem; }
+      .solve-toast { left: 12px; right: 12px; bottom: 12px; width: auto; }
+      .solve-toast[data-above-camera="true"] { bottom: 60px; }
     }
     @media (max-width: 500px) {
       .wrap { padding: 14px 12px 36px; }
@@ -754,9 +851,15 @@
       .mixer-popover, .issue-popover, dialog[open] {
         animation: reveal-panel 180ms cubic-bezier(.2,.7,.25,1);
       }
+      .solve-toast:not([hidden]) {
+        animation: solve-toast-in 240ms cubic-bezier(.15, .83, .3, 1);
+      }
       dialog[open]::backdrop { animation: dim-backdrop 180ms ease-out; }
       @keyframes reveal-panel {
         from { opacity: 0; transform: translateY(-8px); }
+      }
+      @keyframes solve-toast-in {
+        from { opacity: 0; transform: translateY(10px); }
       }
       @keyframes dim-backdrop { from { opacity: 0; } }
       @supports (interpolate-size: allow-keywords) {
@@ -788,7 +891,9 @@
       .score-editor-drawer-inner { justify-content: flex-start; }
       .score-editor-drawer.open .editor-sheet,
       .mixer-popover, .issue-popover, dialog[open], .range-popover, .editor-text,
+      .solve-toast:not([hidden]),
       details[open] > :not(summary) { animation: fade-panel 140ms ease-out; }
+      .solve-toast { transition: none; }
       @keyframes fade-panel { from { opacity: 0; } }
       .beat-guide { animation: none; }
     }
@@ -810,6 +915,10 @@
     dialog button, #scoreAssignments button { margin:4px 6px 4px 0 }
     #scoreAssignments { margin:10px 0 }
     .score-lock { fill:#087f78; stroke:none; pointer-events:none }
+    .score-imitation-band { fill: rgba(109, 63, 122, 0.085); stroke: none; pointer-events: none }
+    .score-imitation-bar { fill: #6d3f7a; stroke: none; pointer-events: none }
+    .score-imitation-flag { fill: #6d3f7a; stroke: none }
+    .score-imitation-entry { cursor: help }
     #scoreRepair { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; padding:.35rem 0 }
     #scoreComparison { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:12px 0; border-block:1px solid var(--border); margin-block:8px; }
     #scoreComparison p { flex:1 1 270px; margin:0; }
@@ -818,8 +927,6 @@
     #scoreComparison small { display:block; font-size:.84rem; color:var(--muted); }
     #scoreComparison label { display:flex; align-items:center; gap:6px; min-height:36px; font-size:.84rem; }
     #scoreLocks, #textureReview { margin:.5rem 0; font-size:.88rem }
-    #entryReport { margin:.5rem 0; padding-left:10px; border-left:2px solid var(--accent); font-size:.835rem; line-height:1.45; color:var(--accent-dark) }
-    #resultSection[data-search] #entryReport { display:none }
     #scoreLocks summary, #textureReview summary { cursor:pointer; padding:.35rem 0 }
     #scoreLocks button, #textureReview button { white-space:normal; text-align:left; margin:.2rem }
     #repairStatus, #recomposeHint { font-size:.84rem; overflow-wrap:anywhere }
@@ -943,7 +1050,7 @@
           <div class="editor-toolbar" id="melodyToolbar" aria-label="Notation tools" role="group">
             <div class="editor-tools" id="melodyModeGroup" role="group">
               <button type="button" class="editor-tool" id="melodyModeToggle" aria-pressed="false" aria-label="Selection mode (N)" title="Selection mode (N)">
-                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path>
                   <path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path>
                   <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path>
@@ -959,46 +1066,60 @@
             </div>
             <div class="editor-tools" aria-label="Note values" role="group">
               <button type="button" class="editor-tool note-value" data-note-value="whole" aria-label="Whole (7)" aria-pressed="false" title="Whole (7)">
-                <span class="tool-symbol" aria-hidden="true">𝅝</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M9 7.4A5.9 4.1 0 1 0 9 15.6A5.9 4.1 0 1 0 9 7.4ZM7.69 9.03A2.3 2.8 -28 0 1 10.31 13.97A2.3 2.8 -28 0 1 7.69 9.03Z"/></svg>
               </button>
               <button type="button" class="editor-tool note-value" data-note-value="half" aria-label="Half (6)" aria-pressed="false" title="Half (6)">
-                <span class="tool-symbol" aria-hidden="true">𝅗𝅥</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M3.99 16.38A4.2 3 -25 0 1 11.61 12.82A4.2 3 -25 0 1 3.99 16.38ZM4.99 15.91A3.1 1.45 -25 0 1 10.61 13.29A3.1 1.45 -25 0 1 4.99 15.91Z"/><rect x="10.45" y="2.2" width="1.36" height="11.6" rx="0.4"/></svg>
               </button>
               <button type="button" class="editor-tool note-value" data-note-value="quarter" aria-label="Quarter (5)" aria-pressed="true" title="Quarter (5)">
-                <span class="tool-symbol" aria-hidden="true">𝅘𝅥</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><ellipse cx="7.8" cy="14.6" rx="4.2" ry="3" transform="rotate(-25 7.8 14.6)"/><rect x="10.45" y="2.2" width="1.36" height="11.6" rx="0.4"/></svg>
               </button>
               <button type="button" class="editor-tool note-value" data-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)">
-                <span class="tool-symbol" aria-hidden="true">𝅘𝅥𝅮</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><ellipse cx="6.2" cy="14.6" rx="4.1" ry="2.95" transform="rotate(-25 6.2 14.6)"/><rect x="8.76" y="2.2" width="1.35" height="11.6" rx="0.4"/><path d="M9.8 2.3C10.4 5.1 15.3 6.2 15.3 10.1C15.3 11.7 14.4 13.0 13.4 13.8C14.1 12.5 14.4 11.3 14.2 10.0C13.9 7.8 11.4 6.7 9.8 6.2Z"/></svg>
               </button>
             </div>
             <div class="editor-tools" aria-label="Dot, rest and tie" role="group">
               <button type="button" class="editor-tool" id="melodyDot" aria-label="Dot (.)" aria-pressed="false" title="Dot (.)">
-                <span class="tool-symbol" aria-hidden="true">·</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><circle cx="9" cy="10.5" r="2.2"/></svg>
               </button>
               <button type="button" class="editor-tool" id="melodyRest" aria-label="Rest (0)" title="Rest (0)">
-                <span class="tool-symbol" aria-hidden="true">𝄽</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M7.6 2.6L11.7 7.4C10.1 8.8 9.2 9.9 9.5 11.2C9.8 12.3 10.9 13.4 12.0 14.5L11.3 15.1C10.1 14.4 8.7 14.3 8.1 15.2C7.6 16.0 8.1 17.1 9.2 18.1L8.5 18.6C6.4 17.3 5.5 15.5 6.4 14.0C7.1 12.9 8.6 12.7 9.9 13.3L6.6 9.5C8.3 8.1 9.2 6.8 8.7 5.5C8.4 4.6 7.7 3.8 7.0 3.1Z"/></svg>
               </button>
               <button type="button" class="editor-tool" id="melodyTie" aria-label="Tie (T / +)" aria-pressed="false" title="Tie (T / +)">
-                <span class="tool-symbol" aria-hidden="true">⌒</span>
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M1.6 13.0C4.9 6.8 13.1 6.8 16.4 13.0C12.9 9.7 5.1 9.7 1.6 13.0Z"/></svg>
               </button>
             </div>
             <div class="editor-tools" aria-label="Accidentals" role="group">
-              <button type="button" class="editor-tool" data-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat"><span class="tool-symbol" aria-hidden="true">♭</span></button>
-              <button type="button" class="editor-tool" data-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural"><span class="tool-symbol" aria-hidden="true">♮</span></button>
-              <button type="button" class="editor-tool" data-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp"><span class="tool-symbol" aria-hidden="true">♯</span></button>
+              <button type="button" class="editor-tool" data-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat">
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M5.6 2.2H6.95V10.5C7.9 9.5 9.2 9.1 10.3 9.4C11.9 9.8 12.6 11.4 12.1 13.2C11.5 15.1 9.5 16.5 6.4 17.7L5.6 17.2ZM6.95 11.8V16.0C8.8 15.1 10.1 14.0 10.5 12.7C10.8 11.6 10.3 10.9 9.4 10.8C8.5 10.7 7.6 11.1 6.95 11.8Z"/></svg>
+              </button>
+              <button type="button" class="editor-tool" data-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural">
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M6.1 2.4H7.35V7.5L11.9 6.3V17.6H10.65V12.5L6.1 13.7ZM7.35 9.15V11.85L10.65 10.95V8.25Z"/></svg>
+              </button>
+              <button type="button" class="editor-tool" data-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp">
+                <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M6.1 3.4H7.3V17.4H6.1ZM10.7 2.4H11.9V16.4H10.7ZM4.1 8.1L13.9 5.7V7.6L4.1 10.0ZM4.1 12.5L13.9 10.1V12.0L4.1 14.4Z"/></svg>
+              </button>
             </div>
             <div class="editor-tools" aria-label="Transpose" role="group">
-              <button type="button" class="editor-tool" id="melodyTransposeDown" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↓</span></button>
-              <button type="button" class="editor-tool" id="melodyTransposeUp" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↑</span></button>
+              <button type="button" class="editor-tool" id="melodyTransposeDown" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M7 14l5 5 5-5"/></svg>
+              </button>
+              <button type="button" class="editor-tool" id="melodyTransposeUp" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M7 10l5-5 5 5"/></svg>
+              </button>
             </div>
             <div class="editor-tools editor-history" aria-label="Edit" role="group">
-              <button type="button" class="editor-tool" id="melodyUndo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)"><span class="tool-symbol" aria-hidden="true">↶</span></button>
-              <button type="button" class="editor-tool" id="melodyRedo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)"><span class="tool-symbol" aria-hidden="true">↷</span></button>
+              <button type="button" class="editor-tool" id="melodyUndo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+              </button>
+              <button type="button" class="editor-tool" id="melodyRedo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)">
+                <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+              </button>
               <button type="button" class="editor-tool" id="melodyRemove" aria-label="Delete note (Del)" title="Delete note (Del)">
-                <svg class="tool-svg" viewBox="0 0 28 20" aria-hidden="true"><path d="M1 10l8-8h18v16H9ZM9 2l18 16M9 18L27 2"/></svg>
+                <svg class="tool-svg tool-svg-wide" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><path d="M1 10l8-8h18v16H9ZM9 2l18 16M9 18L27 2"/></svg>
               </button>
               <button type="button" class="editor-tool" id="melodyRemoveBar" aria-label="Delete bar (Ctrl+Del)" title="Delete bar (Ctrl+Del)">
-                <svg class="tool-svg" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 2v16M19 2v16M6 6l8 8M14 6l-8 8"/></svg>
+                <svg class="tool-svg" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M1 2v16M19 2v16M6 6l8 8M14 6l-8 8"/></svg>
               </button>
             </div>
           </div>
@@ -1011,7 +1132,7 @@
 
         <div class="editor-actions">
           <div class="btn-group" aria-label="Play or load melody" role="group">
-            <button type="button" class="btn-sm" id="melodyPlay">▷ Play melody</button>
+            <button type="button" class="btn-sm btn-with-icon" id="melodyPlay"><svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.2 2.8v10.4L12.8 8Z"/></svg><span class="btn-label">Play melody</span></button>
             <button type="button" class="btn-sm" id="melodyImport">Load file</button>
             <input type="file" id="melodyFileInput" accept=".xml,.musicxml,.mxl,.mid,.midi,.abc,.txt" aria-label="Load melody file" hidden>
             <button type="button" class="btn-sm" id="melodyTextToggle" aria-expanded="false" aria-controls="melodyTextPanel">Text notation</button>
@@ -1076,7 +1197,7 @@
                 <option value="10">Bb</option>
                 <option value="11">B</option>
               </select>
-              <button type="button" class="btn-sm icon-action-btn" id="tonicTransposeBtn" aria-label="Transpose melody to selected tonic" title="Transpose melody to selected tonic" disabled>⇄</button>
+              <button type="button" class="btn-sm icon-action-btn" id="tonicTransposeBtn" aria-label="Transpose melody to selected tonic" title="Transpose melody to selected tonic" disabled><svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4"/></svg></button>
             </div>
           </div>
         </div>
@@ -1145,8 +1266,8 @@
       <div class="toolbar">
         <div class="btn-group">
           <button type="button" class="btn-sm" id="editScoreBtn" aria-controls="scoreEditorDrawer" aria-expanded="false">Edit</button>
-          <button type="button" class="btn-sm btn-play" id="playBtn">▶ Play</button>
-          <button type="button" class="btn-sm" id="pauseAudioBtn" disabled>⏸ Pause</button>
+          <button type="button" class="btn-sm btn-play btn-with-icon" id="playBtn"><svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 2.8v10.4L13 8Z"/></svg><span class="btn-label">Play</span></button>
+          <button type="button" class="btn-sm btn-with-icon" id="pauseAudioBtn" disabled><svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3.5" y="2.8" width="3.2" height="10.4" rx="0.6"/><rect x="9.3" y="2.8" width="3.2" height="10.4" rx="0.6"/></svg><span class="btn-label">Pause</span></button>
           <button type="button" class="btn-sm" id="stopAudioBtn" disabled>Stop</button>
           <div class="mixer-wrap" id="mixerWrap">
             <button type="button" class="btn-sm mixer-btn" id="mixerBtn" aria-expanded="false" aria-controls="mixerPopover">
@@ -1185,34 +1306,66 @@
             <div class="editor-toolbar" id="scoreEditorToolbar" role="group">
               <div class="editor-tools" role="group">
                 <button type="button" class="editor-tool" data-se-action="mode" aria-pressed="true" aria-label="Write mode (N)" title="Write mode (N)">
-                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>
                 </button>
               </div>
               <div class="editor-tools" role="group">
-                <button type="button" class="editor-tool" data-se-note-value="whole" aria-label="Whole (7)" aria-pressed="false" title="Whole (7)"><span class="tool-symbol" aria-hidden="true">𝅝</span></button>
-                <button type="button" class="editor-tool" data-se-note-value="half" aria-label="Half (6)" aria-pressed="false" title="Half (6)"><span class="tool-symbol" aria-hidden="true">𝅗𝅥</span></button>
-                <button type="button" class="editor-tool" data-se-note-value="quarter" aria-label="Quarter (5)" aria-pressed="true" title="Quarter (5)"><span class="tool-symbol" aria-hidden="true">𝅘𝅥</span></button>
-                <button type="button" class="editor-tool" data-se-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)"><span class="tool-symbol" aria-hidden="true">𝅘𝅥𝅮</span></button>
+                <button type="button" class="editor-tool" data-se-note-value="whole" aria-label="Whole (7)" aria-pressed="false" title="Whole (7)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M9 7.4A5.9 4.1 0 1 0 9 15.6A5.9 4.1 0 1 0 9 7.4ZM7.69 9.03A2.3 2.8 -28 0 1 10.31 13.97A2.3 2.8 -28 0 1 7.69 9.03Z"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-note-value="half" aria-label="Half (6)" aria-pressed="false" title="Half (6)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M3.99 16.38A4.2 3 -25 0 1 11.61 12.82A4.2 3 -25 0 1 3.99 16.38ZM4.99 15.91A3.1 1.45 -25 0 1 10.61 13.29A3.1 1.45 -25 0 1 4.99 15.91Z"/><rect x="10.45" y="2.2" width="1.36" height="11.6" rx="0.4"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-note-value="quarter" aria-label="Quarter (5)" aria-pressed="true" title="Quarter (5)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><ellipse cx="7.8" cy="14.6" rx="4.2" ry="3" transform="rotate(-25 7.8 14.6)"/><rect x="10.45" y="2.2" width="1.36" height="11.6" rx="0.4"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-note-value="eighth" aria-label="Eighth (4)" aria-pressed="false" title="Eighth (4)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><ellipse cx="6.2" cy="14.6" rx="4.1" ry="2.95" transform="rotate(-25 6.2 14.6)"/><rect x="8.76" y="2.2" width="1.35" height="11.6" rx="0.4"/><path d="M9.8 2.3C10.4 5.1 15.3 6.2 15.3 10.1C15.3 11.7 14.4 13.0 13.4 13.8C14.1 12.5 14.4 11.3 14.2 10.0C13.9 7.8 11.4 6.7 9.8 6.2Z"/></svg>
+                </button>
               </div>
               <div class="editor-tools" role="group">
-                <button type="button" class="editor-tool" data-se-action="dot" aria-label="Dot (.)" aria-pressed="false" title="Dot (.)"><span class="tool-symbol" aria-hidden="true">·</span></button>
-                <button type="button" class="editor-tool" data-se-action="rest" aria-label="Rest (0)" title="Rest (0)"><span class="tool-symbol" aria-hidden="true">𝄽</span></button>
-                <button type="button" class="editor-tool" data-se-action="tie" aria-label="Tie (T / +)" aria-pressed="false" title="Tie (T / +)"><span class="tool-symbol" aria-hidden="true">⌒</span></button>
+                <button type="button" class="editor-tool" data-se-action="dot" aria-label="Dot (.)" aria-pressed="false" title="Dot (.)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><circle cx="9" cy="10.5" r="2.2"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="rest" aria-label="Rest (0)" title="Rest (0)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M7.6 2.6L11.7 7.4C10.1 8.8 9.2 9.9 9.5 11.2C9.8 12.3 10.9 13.4 12.0 14.5L11.3 15.1C10.1 14.4 8.7 14.3 8.1 15.2C7.6 16.0 8.1 17.1 9.2 18.1L8.5 18.6C6.4 17.3 5.5 15.5 6.4 14.0C7.1 12.9 8.6 12.7 9.9 13.3L6.6 9.5C8.3 8.1 9.2 6.8 8.7 5.5C8.4 4.6 7.7 3.8 7.0 3.1Z"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="tie" aria-label="Tie (T / +)" aria-pressed="false" title="Tie (T / +)">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M1.6 13.0C4.9 6.8 13.1 6.8 16.4 13.0C12.9 9.7 5.1 9.7 1.6 13.0Z"/></svg>
+                </button>
               </div>
               <div class="editor-tools" role="group">
-                <button type="button" class="editor-tool" data-se-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat"><span class="tool-symbol" aria-hidden="true">♭</span></button>
-                <button type="button" class="editor-tool" data-se-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural"><span class="tool-symbol" aria-hidden="true">♮</span></button>
-                <button type="button" class="editor-tool" data-se-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp"><span class="tool-symbol" aria-hidden="true">♯</span></button>
+                <button type="button" class="editor-tool" data-se-accidental="-1" aria-label="Flat" aria-pressed="false" title="Flat">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M5.6 2.2H6.95V10.5C7.9 9.5 9.2 9.1 10.3 9.4C11.9 9.8 12.6 11.4 12.1 13.2C11.5 15.1 9.5 16.5 6.4 17.7L5.6 17.2ZM6.95 11.8V16.0C8.8 15.1 10.1 14.0 10.5 12.7C10.8 11.6 10.3 10.9 9.4 10.8C8.5 10.7 7.6 11.1 6.95 11.8Z"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-accidental="0" aria-label="Natural" aria-pressed="true" title="Natural">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M6.1 2.4H7.35V7.5L11.9 6.3V17.6H10.65V12.5L6.1 13.7ZM7.35 9.15V11.85L10.65 10.95V8.25Z"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-accidental="1" aria-label="Sharp" aria-pressed="false" title="Sharp">
+                  <svg class="tool-glyph" viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M6.1 3.4H7.3V17.4H6.1ZM10.7 2.4H11.9V16.4H10.7ZM4.1 8.1L13.9 5.7V7.6L4.1 10.0ZM4.1 12.5L13.9 10.1V12.0L4.1 14.4Z"/></svg>
+                </button>
               </div>
               <div class="editor-tools" role="group">
-                <button type="button" class="editor-tool" data-se-action="down" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↓</span></button>
-                <button type="button" class="editor-tool" data-se-action="up" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)"><span class="tool-symbol" aria-hidden="true">↑</span></button>
+                <button type="button" class="editor-tool" data-se-action="down" aria-label="Transpose down 1 semitone (Shift: octave)" title="Transpose down 1 semitone (Shift: octave)">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M7 14l5 5 5-5"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="up" aria-label="Transpose up 1 semitone (Shift: octave)" title="Transpose up 1 semitone (Shift: octave)">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M7 10l5-5 5 5"/></svg>
+                </button>
               </div>
               <div class="editor-tools editor-history" role="group">
-                <button type="button" class="editor-tool" data-se-action="undo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)"><span class="tool-symbol" aria-hidden="true">↶</span></button>
-                <button type="button" class="editor-tool" data-se-action="redo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)"><span class="tool-symbol" aria-hidden="true">↷</span></button>
-                <button type="button" class="editor-tool" data-se-action="delete" aria-label="Delete note (Del)" title="Delete note (Del)"><span class="tool-symbol" aria-hidden="true">⌫</span></button>
-                <button type="button" class="editor-tool" data-se-action="close" aria-label="Close editor" title="Close editor"><span class="tool-symbol" aria-hidden="true">×</span></button>
+                <button type="button" class="editor-tool" data-se-action="undo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="redo" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="delete" aria-label="Delete note (Del)" title="Delete note (Del)">
+                  <svg class="tool-svg tool-svg-wide" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><path d="M1 10l8-8h18v16H9ZM9 2l18 16M9 18L27 2"/></svg>
+                </button>
+                <button type="button" class="editor-tool" data-se-action="close" aria-label="Close editor" title="Close editor">
+                  <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
               </div>
             </div>
             <div class="score-editor-bar-status">
@@ -1230,7 +1383,6 @@
       </div>
       <details id="scoreLocks" hidden></details>
       <details id="textureReview" hidden></details>
-      <p id="entryReport" role="status" hidden></p>
       <div id="scoreComparison" role="group" aria-labelledby="comparisonTitle" aria-live="polite" hidden></div>
       </div>
       <div id="searchPreview" role="region" aria-labelledby="searchPreviewTitle" hidden>
@@ -1287,6 +1439,34 @@
     </nav>
     <dialog id="legalDialog" aria-label="Legal"></dialog>
   </footer>
+  <aside class="solve-toast" id="solveToast" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <div class="solve-toast-head">
+      <span class="solve-toast-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9.5"/>
+          <path d="m8.5 12.4 2.4 2.4 4.8-5.1"/>
+        </svg>
+        <strong id="solveToastTitle">Counterpoint created</strong>
+      </span>
+      <button type="button" class="solve-toast-close" id="solveToastClose" aria-label="Dismiss notice" title="Dismiss notice">
+        <svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="solve-toast-body">
+      <p id="solveToastText">If you enjoy the result, feel free to buy me a coffee.</p>
+      <a id="solveToastLink" href="https://paypal.me/pfalzgrafstephan/2.50EUR" target="_blank" rel="noopener noreferrer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M4 10h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h2a3 3 0 0 1 0 6h-2M2 21h17M8 7c-2-2 2-2 0-4M12 7c-2-2 2-2 0-4"/>
+        </svg>
+        <span id="solveToastLinkLabel">Buy a coffee · PayPal</span>
+        <svg class="coffee-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+          <polyline points="15 3 21 3 21 9"/>
+          <line x1="10" y1="14" x2="21" y2="3"/>
+        </svg>
+      </a>
+    </div>
+  </aside>
   <script>
     {
       const main = document.querySelector('main');
@@ -28751,8 +28931,8 @@ const DICT = Object.freeze({
     redoLabel: 'Redo (Ctrl+Y)',
     deleteLabel: 'Delete note (Del)',
     deleteBarLabel: 'Delete bar (Ctrl+Del)',
-    melodyPlay: '▷ Play melody',
-    melodyStop: '■ Stop melody',
+    melodyPlay: 'Play melody',
+    melodyStop: 'Stop melody',
     melodyImport: 'Load file',
     melodyFileAria: 'Load melody file',
     melodyTextToggle: 'Text notation',
@@ -28802,9 +28982,9 @@ const DICT = Object.freeze({
     outcomeDiscarded: 'Variant discarded',
     outcomeAccepted: 'Improvement accepted',
     resultTitle: 'Score',
-    playBtn: '▶ Play',
-    pauseBtn: '⏸ Pause',
-    resumeBtn: '▶ Resume',
+    playBtn: 'Play',
+    pauseBtn: 'Pause',
+    resumeBtn: 'Resume',
     stopBtn: 'Stop',
     closeEditorLabel: 'Close editor',
     mixerBtn: 'Mixer',
@@ -28904,8 +29084,8 @@ const DICT = Object.freeze({
     redoLabel: 'Wiederholen (Strg+Y)',
     deleteLabel: 'Note löschen (Entf)',
     deleteBarLabel: 'Takt löschen (Strg+Entf)',
-    melodyPlay: '▷ Melodie anhören',
-    melodyStop: '■ Melodie stoppen',
+    melodyPlay: 'Melodie anhören',
+    melodyStop: 'Melodie stoppen',
     melodyImport: 'Datei laden',
     melodyFileAria: 'Melodiedatei laden',
     melodyTextToggle: 'Notentext',
@@ -28955,9 +29135,9 @@ const DICT = Object.freeze({
     outcomeDiscarded: 'Variante verworfen',
     outcomeAccepted: 'Verbesserung übernommen',
     resultTitle: 'Partitur',
-    playBtn: '▶ Anhören',
-    pauseBtn: '⏸ Pause',
-    resumeBtn: '▶ Weiter',
+    playBtn: 'Anhören',
+    pauseBtn: 'Pause',
+    resumeBtn: 'Weiter',
     stopBtn: 'Stopp',
     closeEditorLabel: 'Editor schließen',
     mixerBtn: 'Mixer',
@@ -29487,6 +29667,8 @@ const VOICE_PATCHES = [
 
 const VIBRATO_DELAY = 0.13;
 const VIBRATO_FADE = 0.17;
+const MASTER_GAIN = 0.24;
+const TEMPO_XFADE = 0.014;
 class CounterpointAudioPlayer {
   constructor() {
     this.ctx = null;
@@ -29495,14 +29677,18 @@ class CounterpointAudioPlayer {
     this.pausedStep = 0;
     this.currentStep = 0;
     this.startStep = 0;
+    this.startPosition = 0;
     this.lastPiece = null;
     this.lastBpm = 96;
     this.lastOpts = null;
+    this.masterNode = null;
     this.activeNodes = [];
+    this.retiringGroups = new Set();
     this.voiceGains = new Map();
     this.rafId = null;
     this.startAudioTime = 0;
     this.secondsPerStep = 0.5;
+    this.rangeStart = 0;
     this.totalSteps = 0;
     this.onStepChange = null;
     this.onEnded = null;
@@ -29522,25 +29708,64 @@ class CounterpointAudioPlayer {
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
-  _teardownAudio() {
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-    for (const node of this.activeNodes) {
+  _disposeNodes(nodes) {
+    for (const node of nodes) {
       try {
         if (typeof node.stop === 'function') node.stop();
         node.disconnect();
       } catch {}
     }
+  }
+
+  _teardownAudio() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    for (const group of this.retiringGroups) {
+      clearTimeout(group.timer);
+      this._disposeNodes(group.nodes);
+    }
+    this.retiringGroups.clear();
+    this._disposeNodes(this.activeNodes);
+    this.activeNodes = [];
+    this.masterNode = null;
+    this.voiceGains.clear();
+  }
+
+  _retireCurrentAudio(fadeStart, lookahead) {
+    const oldMaster = this.masterNode;
+    const oldNodes = this.activeNodes;
+    this.masterNode = null;
     this.activeNodes = [];
     this.voiceGains.clear();
+    if (!oldNodes.length) return;
+    if (oldMaster?.gain) {
+      const g = oldMaster.gain;
+      if (typeof g.cancelScheduledValues === 'function') g.cancelScheduledValues(fadeStart);
+      const currentVal = Number.isFinite(g.value) ? g.value : MASTER_GAIN;
+      g.setValueAtTime(currentVal, fadeStart);
+      g.linearRampToValueAtTime(0, fadeStart + TEMPO_XFADE);
+    }
+    const group = { nodes: oldNodes, timer: 0 };
+    const cleanupDelayMs = Math.ceil((lookahead + TEMPO_XFADE + 0.03) * 1000);
+    group.timer = setTimeout(() => {
+      this.retiringGroups.delete(group);
+      this._disposeNodes(group.nodes);
+    }, cleanupDelayMs);
+    group.timer?.unref?.();
+    this.retiringGroups.add(group);
   }
 
   setVoiceGain(id, value) {
     const gain = this.voiceGains.get(id);
     if (gain && this.ctx) {
-      gain.gain.setTargetAtTime(Math.max(0, Math.min(1.5, value)), this.ctx.currentTime, 0.01);
+      const clamped = Math.max(0, Math.min(1.5, value));
+      if (typeof gain.gain.setTargetAtTime === 'function') {
+        gain.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.01);
+      } else {
+        gain.gain.value = clamped;
+      }
     }
   }
 
@@ -29548,50 +29773,62 @@ class CounterpointAudioPlayer {
     this.setVoiceGain(id, muted ? 0 : 1);
   }
 
-  _clampStep(step) {
-    return Math.max(this.rangeStart, Math.min(this.totalSteps - 1, Math.floor(step)));
+  _clampBpm(bpm) {
+    const num = Number(bpm);
+    return Math.max(40, Math.min(200, Number.isFinite(num) ? num : 96));
   }
 
-  play(piece, bpm = 96, opts = {}) {
-    const { startStep = 0, onStepChange = null, onEnded = null, mutedVoices = new Set(), getVoiceGain = null } = opts;
-    const { start, end } = timeBounds(piece);
-    const rangeStart = Math.max(start, opts.rangeStart ?? start);
-    const endStep = Math.min(piece.finalSteps ? end : piece.totalSteps, opts.endStep ?? Infinity);
-    if (!Number.isInteger(rangeStart) || !Number.isInteger(endStep) || endStep <= rangeStart) {
-      throw new RangeError('Ungültiger Hörbereich.');
+  _clampStep(step) {
+    return Math.max(this.rangeStart, Math.min(this.totalSteps - 1, Math.floor(step + 1e-9)));
+  }
+
+  _currentPosition() {
+    if (!this.ctx || !(this.secondsPerStep > 0)) return this.startPosition;
+    const elapsed = Math.max(0, this.ctx.currentTime - this.startAudioTime);
+    return Math.min(this.totalSteps, this.startPosition + elapsed / this.secondsPerStep);
+  }
+
+  _scheduleFrom(startPosition, { crossfade = false, emitInitialStep = false, savedGains = null } = {}) {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     }
-    this._teardownAudio();
-    this.ensureContext();
+    const piece = this.lastPiece;
+    const { mutedVoices = new Set(), getVoiceGain = null } = this.lastOpts || {};
+    const lookahead = crossfade ? 0.005 : 0.06;
+    const now = this.ctx.currentTime + lookahead;
+    if (crossfade && this.masterNode) {
+      if (this.ctx.currentTime >= this.startAudioTime) {
+        this._retireCurrentAudio(now, lookahead);
+      } else {
+        this._disposeNodes(this.activeNodes);
+        this.activeNodes = [];
+        this.masterNode = null;
+        this.voiceGains.clear();
+      }
+    } else {
+      this._teardownAudio();
+    }
 
-    this.lastPiece = piece;
-    this.lastBpm = bpm;
-    this.lastOpts = { onStepChange, onEnded, mutedVoices, getVoiceGain, rangeStart, endStep };
-    this.onStepChange = onStepChange;
-    this.onEnded = onEnded;
-    this.secondsPerStep = 60 / Math.max(40, Math.min(200, bpm)) / (piece.stepsPerQuarter ?? 1);
-    this.rangeStart = rangeStart;
-    this.totalSteps = endStep;
-    const clampedStart = this._clampStep(startStep);
-    this.startStep = clampedStart;
-    this.currentStep = clampedStart;
-    this.pausedStep = clampedStart;
-    this.isPaused = false;
-    this.isPlaying = true;
-
-    const now = this.ctx.currentTime + 0.06;
     this.startAudioTime = now;
-    const remainingDuration = Math.max(0.05, (this.totalSteps - clampedStart) * this.secondsPerStep);
+    const remainingDuration = Math.max(0.05, (this.totalSteps - startPosition) * this.secondsPerStep);
 
     const master = this.ctx.createGain();
-    master.gain.value = 0.24;
+    master.gain.value = MASTER_GAIN;
     master.connect(this.ctx.destination);
+    this.masterNode = master;
     this.activeNodes.push(master);
 
     for (const vId of piece.activeVoiceIds) {
       const level = this.ctx.createGain();
-      level.gain.value = getVoiceGain ? Math.max(0, Math.min(1.5, getVoiceGain(vId))) : (mutedVoices.has(vId) ? 0 : 1);
+      const gainVal = getVoiceGain
+        ? Math.max(0, Math.min(1.5, getVoiceGain(vId)))
+        : savedGains?.has(vId)
+          ? Math.max(0, Math.min(1.5, savedGains.get(vId)))
+          : (mutedVoices.has(vId) ? 0 : 1);
+      level.gain.value = gainVal;
       level.connect(master);
-      this.voiceGains.set(vId,level);
+      this.voiceGains.set(vId, level);
       this.activeNodes.push(level);
       const track = piece.voices[vId];
       const patch = VOICE_PATCHES[vId] || VOICE_PATCHES[1];
@@ -29615,34 +29852,71 @@ class CounterpointAudioPlayer {
       this.activeNodes.push(vibrato);
 
       for (const span of track.notes) {
-        if (span.startStep >= endStep) break;
-        const spanEnd = Math.min(endStep, span.endStep ?? (span.startStep + span.durationSteps));
-        if (spanEnd <= clampedStart) continue;
-        const effStart = Math.max(span.startStep, clampedStart);
-        const tStart = now + (effStart - clampedStart) * this.secondsPerStep;
-        const duration = Math.max(0.02, (spanEnd - effStart) * this.secondsPerStep);
+        if (span.startStep >= this.totalSteps) break;
+        const spanEnd = Math.min(this.totalSteps, span.endStep ?? (span.startStep + span.durationSteps));
+        if (spanEnd <= startPosition) continue;
+        const continuing = crossfade && span.startStep < startPosition;
+        const effStart = Math.max(span.startStep, startPosition);
+        const rawDuration = (spanEnd - effStart) * this.secondsPerStep;
+        if (continuing && rawDuration < 0.012) continue;
+        const tStart = now + (effStart - startPosition) * this.secondsPerStep;
+        const duration = Math.max(0.02, rawDuration);
         const tEnd = tStart + duration;
-        const attack = Math.min(patch.attack, duration * 0.18);
-        const decay = Math.min(0.09, duration * 0.30);
-        const release = Math.min(patch.release, duration * 0.26);
         const osc = this.ctx.createOscillator();
         const env = this.ctx.createGain();
 
         osc.setPeriodicWave(wave);
         osc.frequency.setValueAtTime(this.midiToFreq(span.pitch), tStart);
-        env.gain.setValueAtTime(0, tStart);
-        env.gain.linearRampToValueAtTime(peak, tStart + attack);
-        env.gain.linearRampToValueAtTime(sustain, tStart + attack + decay);
-        env.gain.setValueAtTime(sustain, tEnd - release);
-        env.gain.linearRampToValueAtTime(0, tEnd);
 
-        if (duration >= VIBRATO_DELAY + VIBRATO_FADE) {
-          const depth = this.ctx.createGain();
-          depth.gain.value = 0;
-          depth.gain.setValueAtTime(0, tStart + VIBRATO_DELAY);
-          depth.gain.linearRampToValueAtTime(patch.vibratoCents, tStart + VIBRATO_DELAY + VIBRATO_FADE);
-          vibrato.connect(depth).connect(osc.detune);
-          this.activeNodes.push(depth);
+        if (continuing) {
+          const fadeIn = Math.min(TEMPO_XFADE, duration * 0.35);
+          const release = Math.min(patch.release, duration * 0.35);
+          env.gain.setValueAtTime(0, tStart);
+          env.gain.linearRampToValueAtTime(sustain, tStart + fadeIn);
+          env.gain.setValueAtTime(sustain, tEnd - release);
+          env.gain.linearRampToValueAtTime(0, tEnd);
+
+          const elapsedNote = (startPosition - span.startStep) * this.secondsPerStep;
+          if (elapsedNote >= VIBRATO_DELAY + VIBRATO_FADE) {
+            const depth = this.ctx.createGain();
+            depth.gain.value = patch.vibratoCents;
+            depth.gain.setValueAtTime(patch.vibratoCents, tStart);
+            vibrato.connect(depth).connect(osc.detune);
+            this.activeNodes.push(depth);
+          } else {
+            const delayLeft = Math.max(0, VIBRATO_DELAY - elapsedNote);
+            if (duration >= delayLeft + 0.05) {
+              const fadeLeft = Math.min(VIBRATO_FADE, duration - delayLeft);
+              const startDepth = elapsedNote > VIBRATO_DELAY
+                ? patch.vibratoCents * ((elapsedNote - VIBRATO_DELAY) / VIBRATO_FADE)
+                : 0;
+              const depth = this.ctx.createGain();
+              depth.gain.value = startDepth;
+              depth.gain.setValueAtTime(startDepth, tStart);
+              depth.gain.setValueAtTime(startDepth, tStart + delayLeft);
+              depth.gain.linearRampToValueAtTime(patch.vibratoCents, tStart + delayLeft + fadeLeft);
+              vibrato.connect(depth).connect(osc.detune);
+              this.activeNodes.push(depth);
+            }
+          }
+        } else {
+          const attack = Math.min(patch.attack, duration * 0.18);
+          const decay = Math.min(0.09, duration * 0.30);
+          const release = Math.min(patch.release, duration * 0.26);
+          env.gain.setValueAtTime(0, tStart);
+          env.gain.linearRampToValueAtTime(peak, tStart + attack);
+          env.gain.linearRampToValueAtTime(sustain, tStart + attack + decay);
+          env.gain.setValueAtTime(sustain, tEnd - release);
+          env.gain.linearRampToValueAtTime(0, tEnd);
+
+          if (duration >= VIBRATO_DELAY + VIBRATO_FADE) {
+            const depth = this.ctx.createGain();
+            depth.gain.value = 0;
+            depth.gain.setValueAtTime(0, tStart + VIBRATO_DELAY);
+            depth.gain.linearRampToValueAtTime(patch.vibratoCents, tStart + VIBRATO_DELAY + VIBRATO_FADE);
+            vibrato.connect(depth).connect(osc.detune);
+            this.activeNodes.push(depth);
+          }
         }
 
         osc.connect(env).connect(targetNode);
@@ -29652,15 +29926,15 @@ class CounterpointAudioPlayer {
       }
     }
 
-    let prevStep = -1;
-    if (this.onStepChange) {
-      this.onStepChange(clampedStart);
-      prevStep = clampedStart;
+    let prevStep = emitInitialStep ? -1 : this.currentStep;
+    if (emitInitialStep && this.onStepChange) {
+      this.onStepChange(this.startStep);
+      prevStep = this.startStep;
     }
     const tick = () => {
       if (!this.isPlaying || !this.ctx) return;
-      const elapsed = Math.max(0, this.ctx.currentTime - this.startAudioTime);
-      const curStep = clampedStart + Math.floor(elapsed / this.secondsPerStep);
+      const pos = this._currentPosition();
+      const curStep = Math.floor(pos + 1e-9);
       if (curStep >= this.totalSteps) {
         this.stop();
         if (this.onEnded) this.onEnded();
@@ -29676,13 +29950,70 @@ class CounterpointAudioPlayer {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  play(piece, bpm = 96, opts = {}) {
+    const { startStep = 0, onStepChange = null, onEnded = null, mutedVoices = new Set(), getVoiceGain = null } = opts;
+    const { start, end } = timeBounds(piece);
+    const rangeStart = Math.max(start, opts.rangeStart ?? start);
+    const endStep = Math.min(piece.finalSteps ? end : piece.totalSteps, opts.endStep ?? Infinity);
+    if (!Number.isInteger(rangeStart) || !Number.isInteger(endStep) || endStep <= rangeStart) {
+      throw new RangeError('Ungültiger Hörbereich.');
+    }
+    this._teardownAudio();
+    this.ensureContext();
+
+    const clampedBpm = this._clampBpm(bpm);
+    this.lastPiece = piece;
+    this.lastBpm = clampedBpm;
+    this.lastOpts = { onStepChange, onEnded, mutedVoices, getVoiceGain, rangeStart, endStep };
+    this.onStepChange = onStepChange;
+    this.onEnded = onEnded;
+    this.secondsPerStep = 60 / clampedBpm / (piece.stepsPerQuarter ?? 1);
+    this.rangeStart = rangeStart;
+    this.totalSteps = endStep;
+    const clampedStart = this._clampStep(startStep);
+    this.startStep = clampedStart;
+    this.startPosition = clampedStart;
+    this.currentStep = clampedStart;
+    this.pausedStep = clampedStart;
+    this.isPaused = false;
+    this.isPlaying = true;
+
+    this._scheduleFrom(clampedStart, { crossfade: false, emitInitialStep: true });
+  }
+
+  setTempo(bpm) {
+    const nextBpm = this._clampBpm(bpm);
+    if (nextBpm === this.lastBpm) return;
+    this.lastBpm = nextBpm;
+    if (!this.lastPiece) return;
+    const nextSecondsPerStep = 60 / nextBpm / (this.lastPiece.stepsPerQuarter ?? 1);
+    if (!this.isPlaying || !this.ctx) {
+      this.secondsPerStep = nextSecondsPerStep;
+      return;
+    }
+    const pos = this._currentPosition();
+    if (pos >= this.totalSteps - 1e-6) {
+      this.stop();
+      if (this.onEnded) this.onEnded();
+      return;
+    }
+    const savedGains = new Map();
+    for (const [id, gainNode] of this.voiceGains) {
+      if (Number.isFinite(gainNode?.gain?.value)) savedGains.set(id, gainNode.gain.value);
+    }
+    this.secondsPerStep = nextSecondsPerStep;
+    this.startPosition = pos;
+    this.startStep = this._clampStep(pos);
+    this.currentStep = this.startStep;
+    this._scheduleFrom(pos, { crossfade: true, emitInitialStep: false, savedGains });
+  }
+
   pause() {
     if (!this.isPlaying) return;
-    const step = this.ctx && this.secondsPerStep > 0
-      ? this.startStep + Math.floor(Math.max(0, this.ctx.currentTime - this.startAudioTime) / this.secondsPerStep)
-      : this.currentStep;
-    this.pausedStep = this._clampStep(step);
+    const pos = this._currentPosition();
+    this.pausedStep = this._clampStep(pos);
     this.currentStep = this.pausedStep;
+    this.startPosition = this.pausedStep;
     this.isPlaying = false;
     this.isPaused = true;
     this._teardownAudio();
@@ -29699,6 +30030,7 @@ class CounterpointAudioPlayer {
     const clamped = this._clampStep(step);
     this.pausedStep = clamped;
     this.currentStep = clamped;
+    this.startPosition = clamped;
     if (this.isPlaying && this.lastPiece) {
       this.play(this.lastPiece, this.lastBpm, { ...(this.lastOpts || {}), startStep: clamped });
     } else if (this.isPaused) {
@@ -29712,6 +30044,7 @@ class CounterpointAudioPlayer {
     this.pausedStep = 0;
     this.currentStep = 0;
     this.startStep = 0;
+    this.startPosition = 0;
     this._teardownAudio();
     if (this.onStepChange) this.onStepChange(-1);
   }
@@ -30853,8 +31186,8 @@ const HEADER = 55;
 const SIGNATURES = ['Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#'];
 const KEYS = { '1': 'whole', '2': 'half', '3': 'quarter', '4': 'eighth', '5': 'quarter', '6': 'half', '7': 'whole' };
 
-const HAND_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg>';
-const PENCIL_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
+const HAND_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg>';
+const PENCIL_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
 
 function clefForMelody(draft, voiceId) {
   if (voiceId === 2) return CLEFS[2];
@@ -32146,17 +32479,17 @@ function issueText(piece, issue, lang = getLang()) {
 function issueAbbr(issue, lang = getLang()) {
   if (issue.code === 'S_FICTA_LT' || issue.code === 'S_FICTA_PICARDY') return '♯';
   if (issue.code === 'S_V7_CADENCE') return 'V7';
-  if (issue.code === 'S_BROKEN_TRIAD') return '⟋';
-  if (issue.code === 'S_JEPP_Q_UPLEAP') return '↗♩';
+  if (issue.code === 'S_BROKEN_TRIAD') return '/';
+  if (issue.code === 'S_JEPP_Q_UPLEAP') return '↗\uFE0E♩';
   if (issue.code === 'S_DIATONIC_CROSS') return 'm/f';
   if (issue.code === 'S_SOGGETTO') return '§';
   if (issue.code === 'R42_PAR_5_8') return /Quint/i.test(issue.detail) ? '5∥' : '8∥';
   const n = Number(issue.code.slice(1,3));
-  if (n === 11) return '↕';
+  if (n === 11) return '↕\uFE0E';
   if (n >= 17 && n <= 23) return '♩';
-  if (n >= 24 && n <= 28) return '↗';
+  if (n >= 24 && n <= 28) return '↗\uFE0E';
   if (n === 31 || n === 32) return '↻';
-  if (n >= 37 && n <= 45) return '⇈';
+  if (n >= 37 && n <= 45) return '↑↑';
   if (n === 50) return '×';
   if (n === 53) return '1';
   if (n === 54) return '4';
@@ -32270,8 +32603,9 @@ __exports.bindIssueMarker = bindIssueMarker;
 "src/ui/scoreRenderer.js": function(__exports, __require) {
 const { eighthGrid, hitAnchor, nearestGrid, paintPicks } = __require("src/ui/staffInteraction.js");
 const { lockSteps } = __require("src/theory/locks.js");
+const { quotedPassages } = __require("src/theory/soggetto.js");
 const { barStepsFor, timeBounds, barLabel } = __require("src/theory/meter.js");
-const { spellPitch } = __require("src/theory/key.js");
+const { diatonicPos, spellPitch } = __require("src/theory/key.js");
 const { defaultKeySigAlter, sliceVoiceIntoMeasures } = __require("src/io/musicxml.js");
 const { getLang, nctLabel, t, voiceName } = __require("src/ui/i18n.js");
 const { CLEFS, bindTenorClef, createStave, createStaveNote, createNotationSurface, formatVoices, svgElement } = __require("src/ui/notation.js");
@@ -32532,7 +32866,7 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
       measure.voices.forEach((events, voiceIndex) => {
         const id = voiceIds[voiceIndex];
         let prevLabel = null;
-        events.forEach(({ event, start, label }, eventIndex) => {
+        events.forEach(({ event, start, accidental, label }, eventIndex) => {
           const note = notes[voiceIndex][eventIndex];
           const noteX = note.getAbsoluteX();
           const noteCenter = noteX + note.getGlyphWidth() / 2;
@@ -32542,6 +32876,7 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
             step: start,
             x: noteCenter,
             y: noteY,
+            hasAccidental: accidental != null,
             event,
           });
           if (event.isRest) return;
@@ -32620,11 +32955,11 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
             const [a,b]=lockSteps(piece,l);
             return step>=a && step<b;
           });
-          const label = svgElement('text',{x:beatX+6,y:baseBottomY-4,class:'score-harmony'},(locked?'▣ ':'')+harmony);
+          const label = svgElement('text',{x:beatX+6,y:baseBottomY-4,class:'score-harmony'},harmony);
           if (editChord) {
             label.setAttribute('role','button');
             label.setAttribute('tabindex','0');
-            label.setAttribute('aria-label',(lang==='de'?'Akkord bearbeiten · ':'Edit chord · ')+harmony);
+            label.setAttribute('aria-label',(lang==='de'?'Akkord bearbeiten · ':'Edit chord · ')+harmony+(locked?(lang==='de'?' (fixiert)':' (locked)'):''));
             label.onpointerdown = e=>e.stopPropagation();
             label.onclick = e=>{ e.stopPropagation(); editChord(step); };
             label.onkeydown = e=>{
@@ -32633,6 +32968,10 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
             };
           }
           svg.append(label);
+          if (locked) {
+            const lockW = Math.max(14, harmony.length * 7.5 + 4);
+            svg.append(svgElement('rect',{x:beatX+6-lockW/2,y:baseBottomY-1,width:lockW,height:3,rx:1.5,class:'score-lock'}));
+          }
         }
         const stepIssues = issuesAtStep.get(step);
         if (stepIssues && stepIssues.length > 0) {
@@ -32769,6 +33108,83 @@ function renderScore(container, piece, validation, onSelectIssue = null, preview
   }
 
   const systemGeomList = preview ? [] : previewSystems;
+  const passages = preview ? [] : quotedPassages(piece);
+  if (passages.length) {
+    const leadPassage = passages.find(p => piece.voices[p.voice]?.role === 'melody') ?? passages[0];
+    const leadFirst = (piece.voices[leadPassage.voice]?.notes ?? []).find(n => n.startStep >= leadPassage.startStep);
+    const ivNames = { 0: ['Oktave', 'octave'], 3: ['Quarte', 'fourth'], 4: ['Quinte', 'fifth'] };
+    const entryTooltip = (passage) => {
+      const isLead = passage === leadPassage;
+      const barNum = barLabel(piece, Math.floor(passage.startStep / barSteps), lang);
+      const who = `${voiceName(passage.voice, lang)} · ${t('barWord', {}, lang)} ${barNum}`;
+      if (isLead) return (lang === 'de' ? 'Thema · ' : 'Subject · ') + who;
+      const first = (piece.voices[passage.voice]?.notes ?? []).find(n => n.startStep >= passage.startStep);
+      const diff = leadFirst && first ? diatonicPos(first.pitch, key) - diatonicPos(leadFirst.pitch, key) : 0;
+      const dir = diff > 0 ? (lang === 'de' ? 'höher' : 'higher') : (lang === 'de' ? 'tiefer' : 'lower');
+      const mod = Math.abs(diff) % 7;
+      const iv = diff === 0
+        ? (lang === 'de' ? 'Einklang' : 'unison')
+        : ivNames[mod]
+          ? `${ivNames[mod][lang === 'de' ? 0 : 1]} ${dir}`
+          : '';
+      return `Imitation · ${who}${iv ? ` (${iv})` : ''}`;
+    };
+
+    for (const passage of passages) {
+      const { voice, startStep, endStep } = passage;
+      const matchingCells = getCellsForVoice(voice).filter(cell => {
+        const first = cell.measure * barSteps;
+        return first < endStep && first + barSteps > startStep;
+      });
+      const bySystem = new Map();
+      for (const cell of matchingCells) {
+        let list = bySystem.get(cell.svg);
+        if (!list) { list = []; bySystem.set(cell.svg, list); }
+        list.push(cell);
+      }
+      const isLead = passage === leadPassage;
+      for (const [svg, cells] of bySystem.entries()) {
+        const firstCell = cells[0];
+        const lastCell = cells.at(-1);
+        const firstBarStart = firstCell.measure * barSteps;
+        const lastBarStart = lastCell.measure * barSteps;
+        const isEntryStart = startStep >= firstBarStart && startStep < firstBarStart + barSteps;
+        const startOff = Math.max(0, Math.floor(startStep - firstBarStart));
+        const endOff = Math.ceil(endStep - lastBarStart);
+        const startAnchor = isEntryStart ? firstCell.anchors.find(a => a.step === startOff && !a.event?.isRest) : null;
+        const x1 = (firstCell.stepX[startOff] ?? firstCell.left) - (startAnchor?.hasAccidental ? 14 : 6);
+        const x2 = endStep >= lastBarStart + barSteps
+          ? lastCell.right - 3
+          : (lastCell.stepX[endOff] ?? lastCell.right) - 7;
+        const staffTop = firstCell.baseline - 8 * firstCell.stepHeight;
+        const staffH = 8 * firstCell.stepHeight;
+        const bandY = staffTop - 5;
+        const bandH = staffH + 10;
+        const bandW = Math.max(16, x2 - x1);
+
+        svg.prepend(svgElement('rect', {
+          x: x1, y: bandY, width: bandW, height: bandH, rx: 4,
+          class: isLead ? 'score-imitation-band score-imitation-lead' : 'score-imitation-band',
+        }));
+
+        if (isEntryStart) {
+          const mark = svgElement('g', {
+            class: isLead ? 'score-imitation-entry score-imitation-lead' : 'score-imitation-entry',
+          });
+          mark.append(
+            svgElement('title', {}, entryTooltip(passage)),
+            svgElement('rect', { x: x1, y: bandY, width: 2.6, height: bandH, rx: 1.3, class: 'score-imitation-bar' }),
+            svgElement('path', {
+              d: `M${x1} ${bandY - 6.5}L${x1 + 7} ${bandY - 3}L${x1} ${bandY + 0.5}Z`,
+              class: 'score-imitation-flag',
+            }),
+          );
+          svg.append(mark);
+        }
+      }
+    }
+  }
+
   for (const lock of locks) {
     if (lock.voice==='chord') continue;
     const [a,b]=lockSteps(piece,lock);
@@ -32951,8 +33367,8 @@ const { reviseScore, inferHarmonies, spliceBars } = __require("src/theory/checke
 const { formatSpelling, getLang, t } = __require("src/ui/i18n.js");
 const { clearDraftRange, EDITOR_DURATIONS, EDITOR_QUARTER, editTie, endStep, extractDraftRange, extractDraftBars, planBarPaste, noteAtPosition, noteAtStep, pasteDraftRange, shiftDraftRangeDiatonic, staffPosition, tieBoundary, editPickedEvents, overwriteEvent, pickedClip, transposeDraftRange } = __require("src/ui/melodyDraft.js");
 const { clientToSvgPoint, createMarqueeDrag, createBeatGuide, adjacentPick, pickAt, togglePick, getStaffClipboard, barSpan, extendByBeat, keyboardBarRange, revealBarRange, nearestMeasure, selectsWholeBars, selectStepRangeFromMarquee, setStaffClipboard } = __require("src/ui/staffInteraction.js");
-const HAND_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg>';
-const PENCIL_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
+const HAND_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"></path><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg>';
+const PENCIL_ICON_SVG = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
 const KEYS = { '1': 'whole', '2': 'half', '3': 'quarter', '4': 'eighth', '5': 'quarter', '6': 'half', '7': 'whole' };
 
 function hydrateKeyCtx(rawKeyCtx) {
@@ -34096,10 +34512,14 @@ function renderReview(result,focus,commit,play) {
       const st=p.voices[id].atStep[issue.step], info=reference.nctMap.get(id)[st.noteIndex];
       return voiceName(id)+' '+formatSpelling(st.span.spelling || spellPitch(st.pitch,p.keyCtx))+' ('+(names[info.type]??info.type)+')';
     });
-    review.append(action('▶ '+position(issue.step)+' · '+labels.join(' / '),()=>{
+    const playBtn = action('', () => {
       focus(issue);
-      play(...issueWindow(p,reference,issue));
-    }));
+      play(...issueWindow(p, reference, issue));
+    });
+    playBtn.classList.add('btn-with-icon');
+    playBtn.innerHTML = '<svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 2.8v10.4L13 8Z"/></svg>';
+    playBtn.append(document.createTextNode(position(issue.step) + ' · ' + labels.join(' / ')));
+    review.append(playBtn);
   }
   const lockList=document.getElementById('scoreLocks');
   lockList.hidden=!locks.length;
@@ -34754,6 +35174,8 @@ function initLegalDialog() {
   const privacyBtn = document.getElementById('privacyBtn');
   const coffeeLink = document.getElementById('coffeeLink');
   const coffeeLinkLabel = document.getElementById('coffeeLinkLabel');
+  const solveToastLink = document.getElementById('solveToastLink');
+  const solveToastLinkLabel = document.getElementById('solveToastLinkLabel');
   let activeSection = null;
 
   function render() {
@@ -34799,18 +35221,20 @@ function initLegalDialog() {
     if (footerNav) footerNav.setAttribute('aria-label', de ? 'Rechtliches' : 'Legal');
     if (imprintBtn) imprintBtn.textContent = de ? 'Impressum' : 'Imprint';
     if (privacyBtn) privacyBtn.textContent = de ? 'Datenschutz' : 'Privacy';
-    if (coffeeLink) {
-      coffeeLink.href = SUPPORT_URL;
-      coffeeLink.target = '_blank';
-      coffeeLink.rel = 'noopener noreferrer';
-      const externalHint = de
-        ? 'Kaffee ausgeben über PayPal (öffnet neuen Tab)'
-        : 'Buy a coffee via PayPal (opens in a new tab)';
-      coffeeLink.title = externalHint;
-      coffeeLink.setAttribute('aria-label', externalHint);
+    const externalHint = de
+      ? 'Kaffee ausgeben über PayPal (öffnet neuen Tab)'
+      : 'Buy a coffee via PayPal (opens in a new tab)';
+    const buttonText = de ? 'Kaffee ausgeben · PayPal' : 'Buy a coffee · PayPal';
+    for (const link of [coffeeLink, solveToastLink]) {
+      if (!link) continue;
+      link.href = SUPPORT_URL;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.title = externalHint;
+      link.setAttribute('aria-label', externalHint);
     }
-    if (coffeeLinkLabel) {
-      coffeeLinkLabel.textContent = de ? 'Kaffee ausgeben · PayPal' : 'Buy a coffee · PayPal';
+    for (const label of [coffeeLinkLabel, solveToastLinkLabel]) {
+      if (label) label.textContent = buttonText;
     }
     if (dialog?.open && activeSection) render();
   }
@@ -35750,8 +36174,12 @@ function initRuleMenu(onChange, saveFile, getReference = () => null) {
       range.onchange=()=>set(level.value, +range.value);
       number.oninput=()=>{ if (number.value && number.validity.valid) range.value=number.value; };
       number.onchange=()=>{if(number.value && number.validity.valid) set(level.value, +number.value); else sync();};
-      row.append(action('↺',()=>{level.value=rule.severity;set(rule.severity,rule.cost);}));
-      row.lastChild.title=tr('Regel zurücksetzen','Reset rule');
+      const resetRuleBtn = action('', () => { level.value = rule.severity; set(rule.severity, rule.cost); });
+      resetRuleBtn.classList.add('icon-action-btn');
+      resetRuleBtn.innerHTML = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+      resetRuleBtn.title = tr('Regel zurücksetzen', 'Reset rule');
+      resetRuleBtn.setAttribute('aria-label', resetRuleBtn.title);
+      row.append(resetRuleBtn);
       if (help) {
         const explanation = element('p', help.text, 'rule-explanation');
         explanation.id = 'rule-help-' + rule.id + '-' + sectionNumber;
@@ -36138,6 +36566,70 @@ const soloVoices = new Set();
 const voiceVolumes = new Map();
 const visibleSeverities = new Set(['red', 'yellow', 'green', 'strict']);
 
+const TRANSPORT_ICONS = Object.freeze({
+  playOutline: '<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.2 2.8v10.4L12.8 8Z"/></svg>',
+  play: '<svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 2.8v10.4L13 8Z"/></svg>',
+  pause: '<svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3.5" y="2.8" width="3.2" height="10.4" rx="0.6"/><rect x="9.3" y="2.8" width="3.2" height="10.4" rx="0.6"/></svg>',
+  stop: '<svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3.4" y="3.4" width="9.2" height="9.2" rx="1"/></svg>',
+});
+
+function setTransportButton(btn, iconKey, label) {
+  if (!btn) return;
+  btn.innerHTML = `${TRANSPORT_ICONS[iconKey] || ''}<span class="btn-label"></span>`;
+  btn.querySelector('.btn-label').textContent = label;
+}
+
+const SOLVE_TOAST_MS = 10000;
+const SOLVE_TOAST_RESUME_MS = 3500;
+let solveToastTimer = 0;
+let solveToastPaused = false;
+
+function localizeSolveToast() {
+  const title = document.getElementById('solveToastTitle');
+  const text = document.getElementById('solveToastText');
+  const close = document.getElementById('solveToastClose');
+  if (title) title.textContent = uiText('Kontrapunkt erstellt', 'Counterpoint created');
+  if (text) text.textContent = uiText(
+    'Wenn dir das Ergebnis gefällt, gib mir gerne einen Kaffee aus.',
+    'If you enjoy the result, feel free to buy me a coffee.');
+  if (close) {
+    const lbl = uiText('Hinweis schließen', 'Dismiss notice');
+    close.setAttribute('aria-label', lbl);
+    close.setAttribute('title', lbl);
+  }
+}
+
+function hideSolveToast() {
+  clearTimeout(solveToastTimer);
+  solveToastTimer = 0;
+  solveToastPaused = false;
+  const toast = document.getElementById('solveToast');
+  if (toast) toast.hidden = true;
+}
+
+function scheduleSolveToastHide(delayMs = SOLVE_TOAST_MS) {
+  clearTimeout(solveToastTimer);
+  if (solveToastPaused) return;
+  solveToastTimer = setTimeout(hideSolveToast, delayMs);
+}
+
+function showSolveToast() {
+  const toast = document.getElementById('solveToast');
+  if (!toast) return;
+  localizeSolveToast();
+  clearTimeout(solveToastTimer);
+  solveToastPaused = false;
+  const camera = document.getElementById('cameraBtn');
+  toast.dataset.aboveCamera = String(Boolean(camera && !camera.hidden));
+  // Retrigger subtle entrance animation cleanly when shown back-to-back.
+  if (!toast.hidden) {
+    toast.hidden = true;
+    void toast.offsetWidth;
+  }
+  toast.hidden = false;
+  scheduleSolveToastHide(SOLVE_TOAST_MS);
+}
+
 let poolWorkers = [];
 
 function canUseWorker() {
@@ -36490,8 +36982,8 @@ function initApp() {
     actions.className = 'range-popover-actions';
     const resetBtn = document.createElement('button');
     resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = `↺`;
+    resetBtn.className = 'btn-sm icon-action-btn';
+    resetBtn.innerHTML = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
     resetBtn.title = t('rangeResetLabel');
     resetBtn.setAttribute('aria-label', t('rangeResetLabel'));
     resetBtn.disabled = !customVocalRanges[vId];
@@ -36646,6 +37138,7 @@ function initApp() {
   }
   function clearFileResult() {
     if (isSolving) cancelSolve();
+    hideSolveToast();
     clearComparison();
     player.stop();
     closeIssuePopup?.();
@@ -36756,23 +37249,47 @@ function initApp() {
         editor.setPlayback(step);
         if (step < 0) {
           melodyPlayingState = false;
-          melodyPlay.textContent = t('melodyPlay');
+          setTransportButton(melodyPlay, 'playOutline', t('melodyPlay'));
         }
       },
     });
     melodyPlayingState = true;
     playbackActive = false;
     syncFollowButtons();
-    melodyPlay.textContent = t('melodyStop');
+    setTransportButton(melodyPlay, 'stop', t('melodyStop'));
     playBtn.disabled = !lastResult;
     pauseAudioBtn.disabled = true;
-    pauseAudioBtn.textContent = t('pauseBtn');
+    setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
     stopAudioBtn.disabled = true;
   });
 
-  bpmSlider.addEventListener('input', () => {
-    bpmLabel.textContent = `${bpmSlider.value} BPM`;
-  });
+  const TEMPO_DRAG_INTERVAL_MS = 45;
+  let lastTempoApplyAt = 0;
+  let pendingTempoTimer = 0;
+  const applyLiveTempo = (immediate = false) => {
+    const bpm = parseInt(bpmSlider.value, 10) || 96;
+    bpmLabel.textContent = `${bpm} BPM`;
+    clearTimeout(pendingTempoTimer);
+    pendingTempoTimer = 0;
+    if (!player.isPlaying && !player.isPaused) {
+      player.setTempo(bpm);
+      return;
+    }
+    const nowMs = performance.now();
+    const wait = immediate ? 0 : TEMPO_DRAG_INTERVAL_MS - (nowMs - lastTempoApplyAt);
+    if (wait <= 0) {
+      lastTempoApplyAt = nowMs;
+      player.setTempo(bpm);
+    } else {
+      pendingTempoTimer = setTimeout(() => {
+        pendingTempoTimer = 0;
+        lastTempoApplyAt = performance.now();
+        player.setTempo(parseInt(bpmSlider.value, 10) || 96);
+      }, wait);
+    }
+  };
+  bpmSlider.addEventListener('input', () => applyLiveTempo(false));
+  bpmSlider.addEventListener('change', () => applyLiveTempo(true));
 
   const startResultPlayback = (startAtStep = 0, piece = lastResult?.piece, endStep) => {
     if (!lastResult) return;
@@ -36780,7 +37297,7 @@ function initApp() {
     const displayed = lastResult.piece;
     playBtn.disabled = true;
     pauseAudioBtn.disabled = false;
-    pauseAudioBtn.textContent = t('pauseBtn');
+    setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
     stopAudioBtn.disabled = false;
     playbackActive = true;
     syncFollowButtons();
@@ -36804,7 +37321,7 @@ function initApp() {
         syncFollowButtons();
         playBtn.disabled = false;
         pauseAudioBtn.disabled = true;
-        pauseAudioBtn.textContent = t('pauseBtn');
+        setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
         stopAudioBtn.disabled = true;
         resultEditor?.paint();
       },
@@ -36824,7 +37341,7 @@ function initApp() {
       syncFollowButtons();
       playBtn.disabled = true;
       pauseAudioBtn.disabled = false;
-      pauseAudioBtn.textContent = t('pauseBtn');
+      setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
       stopAudioBtn.disabled = false;
       resultEditor?.paint();
     } else {
@@ -36838,14 +37355,14 @@ function initApp() {
       player.pause();
       playbackActive = false;
       syncFollowButtons();
-      pauseAudioBtn.textContent = t('resumeBtn');
+      setTransportButton(pauseAudioBtn, 'play', t('resumeBtn'));
       playBtn.disabled = false;
       resultEditor?.paint();
     } else if (player.isPaused) {
       player.resume();
       playbackActive = true;
       syncFollowButtons();
-      pauseAudioBtn.textContent = t('pauseBtn');
+      setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
       playBtn.disabled = true;
       resultEditor?.paint();
     }
@@ -36857,7 +37374,7 @@ function initApp() {
     syncFollowButtons();
     playBtn.disabled = false;
     pauseAudioBtn.disabled = true;
-    pauseAudioBtn.textContent = t('pauseBtn');
+    setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
     stopAudioBtn.disabled = true;
     resultEditor?.paint();
   });
@@ -37004,6 +37521,7 @@ function initApp() {
           stageComparison(next,'compose');
           repairStatus.textContent=uiText('Fassung B ist bereit. Fixierungen erhalten.','Version B is ready. Locks preserved.');
         }
+        showSolveToast();
         return;
       }
       const { repairScore } = await Promise.resolve().then(() => __require("src/solver/repair.js"));
@@ -37106,7 +37624,7 @@ function initApp() {
     player.stop();
     playBtn.disabled = !lastResult;
     pauseAudioBtn.disabled = true;
-    pauseAudioBtn.textContent = t('pauseBtn');
+    setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
     stopAudioBtn.disabled = true;
     const adaptedRanges = computeAdaptedVocalRanges(editor.draft, lastCantusVoice);
     const payload = {
@@ -37138,6 +37656,7 @@ function initApp() {
     document.getElementById('coffeeMessage').textContent = uiText(
       'Die App ist kostenlos. Wenn du bei ihrer Erhaltung helfen möchtest, gib mir gerne einen Kaffee aus.',
       'This app is free. If you’d like to help keep it running, you can buy me a coffee.');
+    localizeSolveToast();
     legalDialog.localize();
     langToggleBtn.setAttribute('aria-label', t('langToggleTitle'));
     langToggleBtn.setAttribute('title', t('langToggleTitle'));
@@ -37196,7 +37715,7 @@ function initApp() {
     document.getElementById('melodyRemoveBar').setAttribute('aria-label', t('deleteBarLabel'));
     document.getElementById('melodyRemoveBar').setAttribute('title', t('deleteBarLabel'));
 
-    melodyPlay.textContent = t(melodyPlayingState ? 'melodyStop' : 'melodyPlay');
+    setTransportButton(melodyPlay, melodyPlayingState ? 'stop' : 'playOutline', t(melodyPlayingState ? 'melodyStop' : 'melodyPlay'));
     document.getElementById('melodyImport').textContent = t('melodyImport');
     melodyFile.setAttribute('aria-label', t('melodyFileAria'));
     textToggle.textContent = t('melodyTextToggle');
@@ -37246,8 +37765,8 @@ function initApp() {
 
     document.getElementById('searchPreviewTitle').textContent = t('searchPreviewTitle');
     document.getElementById('resultTitle').textContent = t('resultTitle');
-    playBtn.textContent = t('playBtn');
-    pauseAudioBtn.textContent = t(player.isPaused ? 'resumeBtn' : 'pauseBtn');
+    setTransportButton(playBtn, 'play', t('playBtn'));
+    setTransportButton(pauseAudioBtn, player.isPaused ? 'play' : 'pause', t(player.isPaused ? 'resumeBtn' : 'pauseBtn'));
     stopAudioBtn.textContent = t('stopBtn');
     document.getElementById('mixerBtnLabel').textContent = t('mixerBtn');
     mixerPopover.setAttribute('aria-label', t('mixerTitle'));
@@ -37351,6 +37870,21 @@ function initApp() {
   for (const check of [halfBarHarmony, internalRestsCheck]) check.addEventListener('change', () => refreshSketch());
 
   // Initial setup
+  const solveToastEl = document.getElementById('solveToast');
+  document.getElementById('solveToastClose')?.addEventListener('click', hideSolveToast);
+  if (solveToastEl) {
+    const pauseToast = () => { solveToastPaused = true; clearTimeout(solveToastTimer); };
+    const resumeToast = () => {
+      if (solveToastEl.hidden) return;
+      if (solveToastEl.matches(':hover') || solveToastEl.contains(document.activeElement)) return;
+      solveToastPaused = false;
+      scheduleSolveToastHide(SOLVE_TOAST_RESUME_MS);
+    };
+    solveToastEl.addEventListener('pointerenter', pauseToast);
+    solveToastEl.addEventListener('focusin', pauseToast);
+    solveToastEl.addEventListener('pointerleave', resumeToast);
+    solveToastEl.addEventListener('focusout', () => setTimeout(resumeToast, 0));
+  }
   for (const id of ['badgeRed', 'badgeYellow', 'badgeGreen', 'badgeStrict']) {
     const btn = document.getElementById(id);
     if (!btn) continue;
@@ -37397,7 +37931,7 @@ function resetTransport() {
   document.getElementById('playBtn').disabled = false;
   const pauseBtn = document.getElementById('pauseAudioBtn');
   pauseBtn.disabled = true;
-  pauseBtn.textContent = t('pauseBtn');
+  setTransportButton(pauseBtn, 'pause', t('pauseBtn'));
   document.getElementById('stopAudioBtn').disabled = true;
 }
 
@@ -37407,6 +37941,8 @@ function syncFollowButtons() {
   camera.hidden = !(searching || playbackActive);
   camera.setAttribute('aria-pressed', String(followCamera));
   camera.textContent = t(followCamera ? 'cameraRelease' : 'cameraFollow');
+  const toast = document.getElementById('solveToast');
+  if (toast) toast.dataset.aboveCamera = String(!camera.hidden);
 }
 
 function effectiveVoiceGain(vId) {
@@ -37626,6 +38162,7 @@ function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
 
 
 function startSolve(payload) {
+  hideSolveToast();
   clearComparison();
   initWorker();
   isSolving = true;
@@ -37855,37 +38392,12 @@ function updateRecomposeControl(data) {
   hint.hidden = !hint.textContent;
 }
 
-/** What was imitated and who enters when (imitation.js). */
-function imitationText(piece, { notes, of, sung, hasRest, entries }, restIgnored) {
-  const { bar } = timeBounds(piece), names = [['Oktave', 'an octave'], null, null, ['Quarte', 'a fourth'], ['Quinte', 'a fifth']];
-  const where = ({ voice, startStep, steps }) => voiceName(voice) + ' ' + uiText('Takt ', 'bar ') + barLabel(piece, Math.floor(startStep / bar), getLang())
-    + (!startStep ? '' : ' (' + (steps ? uiText(`${names[Math.abs(steps) % 7][0]} ${steps > 0 ? 'höher' : 'tiefer'}`, `${names[Math.abs(steps) % 7][1]} ${steps > 0 ? 'higher' : 'lower'}`) : uiText('Einklang', 'unison')) + ')');
-  const text = [notes === of ? uiText('Alle imitierenden Stimmen singen die ganze Melodie.', 'All imitating voices sing the whole melody.')
-    : uiText(`Die imitierenden Stimmen übernehmen den Anfang der Melodie: ${notes} von ${of} Tönen.`, `The imitating voices take up the beginning of the melody: ${notes} of ${of} notes.`),
-  uiText('Einsätze: ', 'Entries: ') + entries.map(where).join(', ') + '.'];
-  if (sung < of) text.push(hasRest ? uiText('Die Melodie wird nur bis zur ersten Pause gesungen.', 'The melody is sung only up to its first rest.')
-    : uiText(`Auch die Vorgabestimme singt nur die ersten ${sung} Töne und geht dann frei weiter.`, `The given voice also sings only the first ${sung} notes and then goes on freely.`));
-  if (restIgnored) text.push(uiText('Die Option mit der Pause wirkt bei Imitation nicht.', 'The option for a rest has no effect with imitation.'));
-  return text.join(' ');
-}
-
-/** Tells where one of the voices rests (rest.js), or what was imitated. */
-function showEntries(piece, { rest, imitation, restIgnored } = {}) {
-  const output = document.getElementById('entryReport');
-  output.hidden = !rest && !imitation;
-  output.textContent = imitation ? imitationText(piece, imitation, restIgnored) : '';
-  if (!rest) return;
-  const { bar } = timeBounds(piece), step = rest.endStep, label = barLabel(piece, Math.floor(step / bar), getLang()), beat = 1 + (step % bar) / (piece.stepsPerQuarter ?? 1);
-  output.textContent = uiText('Neuer Einsatz nach einer Pause: ', 'New entry after a rest: ') + voiceName(rest.voice) + ', ' + uiText('Takt ', 'bar ') + label + uiText(', Schlag ', ', beat ') + beat.toLocaleString(getLang());
-}
-
 function refreshLocalizedResult(data) {
   document.getElementById('resultSection').removeAttribute('aria-busy');
   document.getElementById('repairStatus').textContent='';
   const custom = Object.keys(ruleMenu.current()).length>0;
   data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());
   const { piece, validation, elapsedMs, fallbackTier } = data;
-  showEntries(piece, data.entryReport);
   const blank = isUnwritten(data);
   document.getElementById('resultSection').toggleAttribute('data-blank', blank);
   const toggle = document.getElementById('referenceBtn');
@@ -38000,6 +38512,7 @@ function presentSolve(result) {
   const foundDissonance = v=>v.violations.some(x=>x.code.startsWith('Y61_'));
   base.extraDissonanceCheck=!result.dissonanceRetry && foundDissonance(base.reference) && !foundDissonance(result.reference ?? result.validation);
   presentResult(base);
+  showSolveToast();
 }
 
 function presentResult(data) {

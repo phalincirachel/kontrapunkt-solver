@@ -114,6 +114,70 @@ const soloVoices = new Set();
 const voiceVolumes = new Map();
 const visibleSeverities = new Set(['red', 'yellow', 'green', 'strict']);
 
+const TRANSPORT_ICONS = Object.freeze({
+  playOutline: '<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.2 2.8v10.4L12.8 8Z"/></svg>',
+  play: '<svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 2.8v10.4L13 8Z"/></svg>',
+  pause: '<svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3.5" y="2.8" width="3.2" height="10.4" rx="0.6"/><rect x="9.3" y="2.8" width="3.2" height="10.4" rx="0.6"/></svg>',
+  stop: '<svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3.4" y="3.4" width="9.2" height="9.2" rx="1"/></svg>',
+});
+
+function setTransportButton(btn, iconKey, label) {
+  if (!btn) return;
+  btn.innerHTML = `${TRANSPORT_ICONS[iconKey] || ''}<span class="btn-label"></span>`;
+  btn.querySelector('.btn-label').textContent = label;
+}
+
+const SOLVE_TOAST_MS = 10000;
+const SOLVE_TOAST_RESUME_MS = 3500;
+let solveToastTimer = 0;
+let solveToastPaused = false;
+
+function localizeSolveToast() {
+  const title = document.getElementById('solveToastTitle');
+  const text = document.getElementById('solveToastText');
+  const close = document.getElementById('solveToastClose');
+  if (title) title.textContent = uiText('Kontrapunkt erstellt', 'Counterpoint created');
+  if (text) text.textContent = uiText(
+    'Wenn dir das Ergebnis gefällt, gib mir gerne einen Kaffee aus.',
+    'If you enjoy the result, feel free to buy me a coffee.');
+  if (close) {
+    const lbl = uiText('Hinweis schließen', 'Dismiss notice');
+    close.setAttribute('aria-label', lbl);
+    close.setAttribute('title', lbl);
+  }
+}
+
+function hideSolveToast() {
+  clearTimeout(solveToastTimer);
+  solveToastTimer = 0;
+  solveToastPaused = false;
+  const toast = document.getElementById('solveToast');
+  if (toast) toast.hidden = true;
+}
+
+function scheduleSolveToastHide(delayMs = SOLVE_TOAST_MS) {
+  clearTimeout(solveToastTimer);
+  if (solveToastPaused) return;
+  solveToastTimer = setTimeout(hideSolveToast, delayMs);
+}
+
+function showSolveToast() {
+  const toast = document.getElementById('solveToast');
+  if (!toast) return;
+  localizeSolveToast();
+  clearTimeout(solveToastTimer);
+  solveToastPaused = false;
+  const camera = document.getElementById('cameraBtn');
+  toast.dataset.aboveCamera = String(Boolean(camera && !camera.hidden));
+  // Retrigger subtle entrance animation cleanly when shown back-to-back.
+  if (!toast.hidden) {
+    toast.hidden = true;
+    void toast.offsetWidth;
+  }
+  toast.hidden = false;
+  scheduleSolveToastHide(SOLVE_TOAST_MS);
+}
+
 let poolWorkers = [];
 
 function canUseWorker() {
@@ -467,8 +531,8 @@ export function initApp() {
     actions.className = 'range-popover-actions';
     const resetBtn = document.createElement('button');
     resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = `↺`;
+    resetBtn.className = 'btn-sm icon-action-btn';
+    resetBtn.innerHTML = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
     resetBtn.title = t('rangeResetLabel');
     resetBtn.setAttribute('aria-label', t('rangeResetLabel'));
     resetBtn.disabled = !customVocalRanges[vId];
@@ -623,6 +687,7 @@ export function initApp() {
   }
   function clearFileResult() {
     if (isSolving) cancelSolve();
+    hideSolveToast();
     clearComparison();
     player.stop();
     closeIssuePopup?.();
@@ -733,23 +798,47 @@ export function initApp() {
         editor.setPlayback(step);
         if (step < 0) {
           melodyPlayingState = false;
-          melodyPlay.textContent = t('melodyPlay');
+          setTransportButton(melodyPlay, 'playOutline', t('melodyPlay'));
         }
       },
     });
     melodyPlayingState = true;
     playbackActive = false;
     syncFollowButtons();
-    melodyPlay.textContent = t('melodyStop');
+    setTransportButton(melodyPlay, 'stop', t('melodyStop'));
     playBtn.disabled = !lastResult;
     pauseAudioBtn.disabled = true;
-    pauseAudioBtn.textContent = t('pauseBtn');
+    setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
     stopAudioBtn.disabled = true;
   });
 
-  bpmSlider.addEventListener('input', () => {
-    bpmLabel.textContent = `${bpmSlider.value} BPM`;
-  });
+  const TEMPO_DRAG_INTERVAL_MS = 45;
+  let lastTempoApplyAt = 0;
+  let pendingTempoTimer = 0;
+  const applyLiveTempo = (immediate = false) => {
+    const bpm = parseInt(bpmSlider.value, 10) || 96;
+    bpmLabel.textContent = `${bpm} BPM`;
+    clearTimeout(pendingTempoTimer);
+    pendingTempoTimer = 0;
+    if (!player.isPlaying && !player.isPaused) {
+      player.setTempo(bpm);
+      return;
+    }
+    const nowMs = performance.now();
+    const wait = immediate ? 0 : TEMPO_DRAG_INTERVAL_MS - (nowMs - lastTempoApplyAt);
+    if (wait <= 0) {
+      lastTempoApplyAt = nowMs;
+      player.setTempo(bpm);
+    } else {
+      pendingTempoTimer = setTimeout(() => {
+        pendingTempoTimer = 0;
+        lastTempoApplyAt = performance.now();
+        player.setTempo(parseInt(bpmSlider.value, 10) || 96);
+      }, wait);
+    }
+  };
+  bpmSlider.addEventListener('input', () => applyLiveTempo(false));
+  bpmSlider.addEventListener('change', () => applyLiveTempo(true));
 
   const startResultPlayback = (startAtStep = 0, piece = lastResult?.piece, endStep) => {
     if (!lastResult) return;
@@ -757,7 +846,7 @@ export function initApp() {
     const displayed = lastResult.piece;
     playBtn.disabled = true;
     pauseAudioBtn.disabled = false;
-    pauseAudioBtn.textContent = t('pauseBtn');
+    setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
     stopAudioBtn.disabled = false;
     playbackActive = true;
     syncFollowButtons();
@@ -781,7 +870,7 @@ export function initApp() {
         syncFollowButtons();
         playBtn.disabled = false;
         pauseAudioBtn.disabled = true;
-        pauseAudioBtn.textContent = t('pauseBtn');
+        setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
         stopAudioBtn.disabled = true;
         resultEditor?.paint();
       },
@@ -801,7 +890,7 @@ export function initApp() {
       syncFollowButtons();
       playBtn.disabled = true;
       pauseAudioBtn.disabled = false;
-      pauseAudioBtn.textContent = t('pauseBtn');
+      setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
       stopAudioBtn.disabled = false;
       resultEditor?.paint();
     } else {
@@ -815,14 +904,14 @@ export function initApp() {
       player.pause();
       playbackActive = false;
       syncFollowButtons();
-      pauseAudioBtn.textContent = t('resumeBtn');
+      setTransportButton(pauseAudioBtn, 'play', t('resumeBtn'));
       playBtn.disabled = false;
       resultEditor?.paint();
     } else if (player.isPaused) {
       player.resume();
       playbackActive = true;
       syncFollowButtons();
-      pauseAudioBtn.textContent = t('pauseBtn');
+      setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
       playBtn.disabled = true;
       resultEditor?.paint();
     }
@@ -834,7 +923,7 @@ export function initApp() {
     syncFollowButtons();
     playBtn.disabled = false;
     pauseAudioBtn.disabled = true;
-    pauseAudioBtn.textContent = t('pauseBtn');
+    setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
     stopAudioBtn.disabled = true;
     resultEditor?.paint();
   });
@@ -981,6 +1070,7 @@ export function initApp() {
           stageComparison(next,'compose');
           repairStatus.textContent=uiText('Fassung B ist bereit. Fixierungen erhalten.','Version B is ready. Locks preserved.');
         }
+        showSolveToast();
         return;
       }
       const { repairScore } = await import('../solver/repair.js');
@@ -1083,7 +1173,7 @@ export function initApp() {
     player.stop();
     playBtn.disabled = !lastResult;
     pauseAudioBtn.disabled = true;
-    pauseAudioBtn.textContent = t('pauseBtn');
+    setTransportButton(pauseAudioBtn, 'pause', t('pauseBtn'));
     stopAudioBtn.disabled = true;
     const adaptedRanges = computeAdaptedVocalRanges(editor.draft, lastCantusVoice);
     const payload = {
@@ -1115,6 +1205,7 @@ export function initApp() {
     document.getElementById('coffeeMessage').textContent = uiText(
       'Die App ist kostenlos. Wenn du bei ihrer Erhaltung helfen möchtest, gib mir gerne einen Kaffee aus.',
       'This app is free. If you’d like to help keep it running, you can buy me a coffee.');
+    localizeSolveToast();
     legalDialog.localize();
     langToggleBtn.setAttribute('aria-label', t('langToggleTitle'));
     langToggleBtn.setAttribute('title', t('langToggleTitle'));
@@ -1173,7 +1264,7 @@ export function initApp() {
     document.getElementById('melodyRemoveBar').setAttribute('aria-label', t('deleteBarLabel'));
     document.getElementById('melodyRemoveBar').setAttribute('title', t('deleteBarLabel'));
 
-    melodyPlay.textContent = t(melodyPlayingState ? 'melodyStop' : 'melodyPlay');
+    setTransportButton(melodyPlay, melodyPlayingState ? 'stop' : 'playOutline', t(melodyPlayingState ? 'melodyStop' : 'melodyPlay'));
     document.getElementById('melodyImport').textContent = t('melodyImport');
     melodyFile.setAttribute('aria-label', t('melodyFileAria'));
     textToggle.textContent = t('melodyTextToggle');
@@ -1223,8 +1314,8 @@ export function initApp() {
 
     document.getElementById('searchPreviewTitle').textContent = t('searchPreviewTitle');
     document.getElementById('resultTitle').textContent = t('resultTitle');
-    playBtn.textContent = t('playBtn');
-    pauseAudioBtn.textContent = t(player.isPaused ? 'resumeBtn' : 'pauseBtn');
+    setTransportButton(playBtn, 'play', t('playBtn'));
+    setTransportButton(pauseAudioBtn, player.isPaused ? 'play' : 'pause', t(player.isPaused ? 'resumeBtn' : 'pauseBtn'));
     stopAudioBtn.textContent = t('stopBtn');
     document.getElementById('mixerBtnLabel').textContent = t('mixerBtn');
     mixerPopover.setAttribute('aria-label', t('mixerTitle'));
@@ -1328,6 +1419,21 @@ export function initApp() {
   for (const check of [halfBarHarmony, internalRestsCheck]) check.addEventListener('change', () => refreshSketch());
 
   // Initial setup
+  const solveToastEl = document.getElementById('solveToast');
+  document.getElementById('solveToastClose')?.addEventListener('click', hideSolveToast);
+  if (solveToastEl) {
+    const pauseToast = () => { solveToastPaused = true; clearTimeout(solveToastTimer); };
+    const resumeToast = () => {
+      if (solveToastEl.hidden) return;
+      if (solveToastEl.matches(':hover') || solveToastEl.contains(document.activeElement)) return;
+      solveToastPaused = false;
+      scheduleSolveToastHide(SOLVE_TOAST_RESUME_MS);
+    };
+    solveToastEl.addEventListener('pointerenter', pauseToast);
+    solveToastEl.addEventListener('focusin', pauseToast);
+    solveToastEl.addEventListener('pointerleave', resumeToast);
+    solveToastEl.addEventListener('focusout', () => setTimeout(resumeToast, 0));
+  }
   for (const id of ['badgeRed', 'badgeYellow', 'badgeGreen', 'badgeStrict']) {
     const btn = document.getElementById(id);
     if (!btn) continue;
@@ -1374,7 +1480,7 @@ function resetTransport() {
   document.getElementById('playBtn').disabled = false;
   const pauseBtn = document.getElementById('pauseAudioBtn');
   pauseBtn.disabled = true;
-  pauseBtn.textContent = t('pauseBtn');
+  setTransportButton(pauseBtn, 'pause', t('pauseBtn'));
   document.getElementById('stopAudioBtn').disabled = true;
 }
 
@@ -1384,6 +1490,8 @@ function syncFollowButtons() {
   camera.hidden = !(searching || playbackActive);
   camera.setAttribute('aria-pressed', String(followCamera));
   camera.textContent = t(followCamera ? 'cameraRelease' : 'cameraFollow');
+  const toast = document.getElementById('solveToast');
+  if (toast) toast.dataset.aboveCamera = String(!camera.hidden);
 }
 
 function effectiveVoiceGain(vId) {
@@ -1603,6 +1711,7 @@ function updateVoiceRangeHints(ranges = VOCAL_RANGES) {
 
 
 function startSolve(payload) {
+  hideSolveToast();
   clearComparison();
   initWorker();
   isSolving = true;
@@ -1832,37 +1941,12 @@ function updateRecomposeControl(data) {
   hint.hidden = !hint.textContent;
 }
 
-/** What was imitated and who enters when (imitation.js). */
-function imitationText(piece, { notes, of, sung, hasRest, entries }, restIgnored) {
-  const { bar } = timeBounds(piece), names = [['Oktave', 'an octave'], null, null, ['Quarte', 'a fourth'], ['Quinte', 'a fifth']];
-  const where = ({ voice, startStep, steps }) => voiceName(voice) + ' ' + uiText('Takt ', 'bar ') + barLabel(piece, Math.floor(startStep / bar), getLang())
-    + (!startStep ? '' : ' (' + (steps ? uiText(`${names[Math.abs(steps) % 7][0]} ${steps > 0 ? 'höher' : 'tiefer'}`, `${names[Math.abs(steps) % 7][1]} ${steps > 0 ? 'higher' : 'lower'}`) : uiText('Einklang', 'unison')) + ')');
-  const text = [notes === of ? uiText('Alle imitierenden Stimmen singen die ganze Melodie.', 'All imitating voices sing the whole melody.')
-    : uiText(`Die imitierenden Stimmen übernehmen den Anfang der Melodie: ${notes} von ${of} Tönen.`, `The imitating voices take up the beginning of the melody: ${notes} of ${of} notes.`),
-  uiText('Einsätze: ', 'Entries: ') + entries.map(where).join(', ') + '.'];
-  if (sung < of) text.push(hasRest ? uiText('Die Melodie wird nur bis zur ersten Pause gesungen.', 'The melody is sung only up to its first rest.')
-    : uiText(`Auch die Vorgabestimme singt nur die ersten ${sung} Töne und geht dann frei weiter.`, `The given voice also sings only the first ${sung} notes and then goes on freely.`));
-  if (restIgnored) text.push(uiText('Die Option mit der Pause wirkt bei Imitation nicht.', 'The option for a rest has no effect with imitation.'));
-  return text.join(' ');
-}
-
-/** Tells where one of the voices rests (rest.js), or what was imitated. */
-function showEntries(piece, { rest, imitation, restIgnored } = {}) {
-  const output = document.getElementById('entryReport');
-  output.hidden = !rest && !imitation;
-  output.textContent = imitation ? imitationText(piece, imitation, restIgnored) : '';
-  if (!rest) return;
-  const { bar } = timeBounds(piece), step = rest.endStep, label = barLabel(piece, Math.floor(step / bar), getLang()), beat = 1 + (step % bar) / (piece.stepsPerQuarter ?? 1);
-  output.textContent = uiText('Neuer Einsatz nach einer Pause: ', 'New entry after a rest: ') + voiceName(rest.voice) + ', ' + uiText('Takt ', 'bar ') + label + uiText(', Schlag ', ', beat ') + beat.toLocaleString(getLang());
-}
-
 function refreshLocalizedResult(data) {
   document.getElementById('resultSection').removeAttribute('aria-busy');
   document.getElementById('repairStatus').textContent='';
   const custom = Object.keys(ruleMenu.current()).length>0;
   data.validation = evaluateProfile(data.reference,showReference ? null : ruleMenu.current());
   const { piece, validation, elapsedMs, fallbackTier } = data;
-  showEntries(piece, data.entryReport);
   const blank = isUnwritten(data);
   document.getElementById('resultSection').toggleAttribute('data-blank', blank);
   const toggle = document.getElementById('referenceBtn');
@@ -1977,6 +2061,7 @@ function presentSolve(result) {
   const foundDissonance = v=>v.violations.some(x=>x.code.startsWith('Y61_'));
   base.extraDissonanceCheck=!result.dissonanceRetry && foundDissonance(base.reference) && !foundDissonance(result.reference ?? result.validation);
   presentResult(base);
+  showSolveToast();
 }
 
 function presentResult(data) {

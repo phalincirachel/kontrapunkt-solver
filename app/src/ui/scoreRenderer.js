@@ -1,7 +1,8 @@
 import { eighthGrid, hitAnchor, nearestGrid, paintPicks } from './staffInteraction.js';
 import { lockSteps } from '../theory/locks.js';
+import { quotedPassages } from '../theory/soggetto.js';
 import { barStepsFor, timeBounds, barLabel } from '../theory/meter.js';
-import { spellPitch } from '../theory/key.js';
+import { diatonicPos, spellPitch } from '../theory/key.js';
 import { defaultKeySigAlter, sliceVoiceIntoMeasures } from '../io/musicxml.js';
 import {
   getLang, nctLabel, t, voiceName,
@@ -268,7 +269,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
       measure.voices.forEach((events, voiceIndex) => {
         const id = voiceIds[voiceIndex];
         let prevLabel = null;
-        events.forEach(({ event, start, label }, eventIndex) => {
+        events.forEach(({ event, start, accidental, label }, eventIndex) => {
           const note = notes[voiceIndex][eventIndex];
           const noteX = note.getAbsoluteX();
           const noteCenter = noteX + note.getGlyphWidth() / 2;
@@ -278,6 +279,7 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
             step: start,
             x: noteCenter,
             y: noteY,
+            hasAccidental: accidental != null,
             event,
           });
           if (event.isRest) return;
@@ -356,11 +358,11 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
             const [a,b]=lockSteps(piece,l);
             return step>=a && step<b;
           });
-          const label = svgElement('text',{x:beatX+6,y:baseBottomY-4,class:'score-harmony'},(locked?'▣ ':'')+harmony);
+          const label = svgElement('text',{x:beatX+6,y:baseBottomY-4,class:'score-harmony'},harmony);
           if (editChord) {
             label.setAttribute('role','button');
             label.setAttribute('tabindex','0');
-            label.setAttribute('aria-label',(lang==='de'?'Akkord bearbeiten · ':'Edit chord · ')+harmony);
+            label.setAttribute('aria-label',(lang==='de'?'Akkord bearbeiten · ':'Edit chord · ')+harmony+(locked?(lang==='de'?' (fixiert)':' (locked)'):''));
             label.onpointerdown = e=>e.stopPropagation();
             label.onclick = e=>{ e.stopPropagation(); editChord(step); };
             label.onkeydown = e=>{
@@ -369,6 +371,10 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
             };
           }
           svg.append(label);
+          if (locked) {
+            const lockW = Math.max(14, harmony.length * 7.5 + 4);
+            svg.append(svgElement('rect',{x:beatX+6-lockW/2,y:baseBottomY-1,width:lockW,height:3,rx:1.5,class:'score-lock'}));
+          }
         }
         const stepIssues = issuesAtStep.get(step);
         if (stepIssues && stepIssues.length > 0) {
@@ -505,6 +511,83 @@ export function renderScore(container, piece, validation, onSelectIssue = null, 
   }
 
   const systemGeomList = preview ? [] : previewSystems;
+  const passages = preview ? [] : quotedPassages(piece);
+  if (passages.length) {
+    const leadPassage = passages.find(p => piece.voices[p.voice]?.role === 'melody') ?? passages[0];
+    const leadFirst = (piece.voices[leadPassage.voice]?.notes ?? []).find(n => n.startStep >= leadPassage.startStep);
+    const ivNames = { 0: ['Oktave', 'octave'], 3: ['Quarte', 'fourth'], 4: ['Quinte', 'fifth'] };
+    const entryTooltip = (passage) => {
+      const isLead = passage === leadPassage;
+      const barNum = barLabel(piece, Math.floor(passage.startStep / barSteps), lang);
+      const who = `${voiceName(passage.voice, lang)} · ${t('barWord', {}, lang)} ${barNum}`;
+      if (isLead) return (lang === 'de' ? 'Thema · ' : 'Subject · ') + who;
+      const first = (piece.voices[passage.voice]?.notes ?? []).find(n => n.startStep >= passage.startStep);
+      const diff = leadFirst && first ? diatonicPos(first.pitch, key) - diatonicPos(leadFirst.pitch, key) : 0;
+      const dir = diff > 0 ? (lang === 'de' ? 'höher' : 'higher') : (lang === 'de' ? 'tiefer' : 'lower');
+      const mod = Math.abs(diff) % 7;
+      const iv = diff === 0
+        ? (lang === 'de' ? 'Einklang' : 'unison')
+        : ivNames[mod]
+          ? `${ivNames[mod][lang === 'de' ? 0 : 1]} ${dir}`
+          : '';
+      return `Imitation · ${who}${iv ? ` (${iv})` : ''}`;
+    };
+
+    for (const passage of passages) {
+      const { voice, startStep, endStep } = passage;
+      const matchingCells = getCellsForVoice(voice).filter(cell => {
+        const first = cell.measure * barSteps;
+        return first < endStep && first + barSteps > startStep;
+      });
+      const bySystem = new Map();
+      for (const cell of matchingCells) {
+        let list = bySystem.get(cell.svg);
+        if (!list) { list = []; bySystem.set(cell.svg, list); }
+        list.push(cell);
+      }
+      const isLead = passage === leadPassage;
+      for (const [svg, cells] of bySystem.entries()) {
+        const firstCell = cells[0];
+        const lastCell = cells.at(-1);
+        const firstBarStart = firstCell.measure * barSteps;
+        const lastBarStart = lastCell.measure * barSteps;
+        const isEntryStart = startStep >= firstBarStart && startStep < firstBarStart + barSteps;
+        const startOff = Math.max(0, Math.floor(startStep - firstBarStart));
+        const endOff = Math.ceil(endStep - lastBarStart);
+        const startAnchor = isEntryStart ? firstCell.anchors.find(a => a.step === startOff && !a.event?.isRest) : null;
+        const x1 = (firstCell.stepX[startOff] ?? firstCell.left) - (startAnchor?.hasAccidental ? 14 : 6);
+        const x2 = endStep >= lastBarStart + barSteps
+          ? lastCell.right - 3
+          : (lastCell.stepX[endOff] ?? lastCell.right) - 7;
+        const staffTop = firstCell.baseline - 8 * firstCell.stepHeight;
+        const staffH = 8 * firstCell.stepHeight;
+        const bandY = staffTop - 5;
+        const bandH = staffH + 10;
+        const bandW = Math.max(16, x2 - x1);
+
+        svg.prepend(svgElement('rect', {
+          x: x1, y: bandY, width: bandW, height: bandH, rx: 4,
+          class: isLead ? 'score-imitation-band score-imitation-lead' : 'score-imitation-band',
+        }));
+
+        if (isEntryStart) {
+          const mark = svgElement('g', {
+            class: isLead ? 'score-imitation-entry score-imitation-lead' : 'score-imitation-entry',
+          });
+          mark.append(
+            svgElement('title', {}, entryTooltip(passage)),
+            svgElement('rect', { x: x1, y: bandY, width: 2.6, height: bandH, rx: 1.3, class: 'score-imitation-bar' }),
+            svgElement('path', {
+              d: `M${x1} ${bandY - 6.5}L${x1 + 7} ${bandY - 3}L${x1} ${bandY + 0.5}Z`,
+              class: 'score-imitation-flag',
+            }),
+          );
+          svg.append(mark);
+        }
+      }
+    }
+  }
+
   for (const lock of locks) {
     if (lock.voice==='chord') continue;
     const [a,b]=lockSteps(piece,lock);

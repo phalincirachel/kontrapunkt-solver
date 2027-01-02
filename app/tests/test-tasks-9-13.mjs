@@ -246,6 +246,71 @@ function makeMxlBuffer(entries) {
     player.play(pickup, 96);
     assert.deepEqual([player.startStep, player.totalSteps], [4, 10]);
     player.stop();
+
+    // Live tempo change during playback, range playback, and paused state
+    fakeNow = 10;
+    steps.length = 0;
+    let endedCount = 0;
+    let liveGain = 0.55;
+    endTimes.length = 0;
+    player.play(res.piece, 120, {
+      startStep: 0,
+      onStepChange: s => steps.push(s),
+      onEnded: () => endedCount++,
+      getVoiceGain: () => liveGain,
+    });
+    assert.equal(player.secondsPerStep, 0.5);
+    // Advance to fractional step 1.5 (0.06s lookahead + 0.75s at 0.5s/step = 10.81s)
+    fakeNow = 10.81;
+    endTimes.length = 0;
+    player.setTempo(60); // 1.0s/step
+    assert.equal(player.isPlaying, true);
+    assert.equal(player.lastBpm, 60);
+    assert.equal(player.secondsPerStep, 1.0);
+    assert.ok(Math.abs(player.startPosition - 1.5) < 1e-6, `Expected fractional startPosition ~1.5, got ${player.startPosition}`);
+    assert.equal(steps.includes(-1), false, 'Live tempo change must not emit -1 stop cursor');
+    assert.equal(endedCount, 0, 'Live tempo change must not trigger onEnded');
+    assert.ok(player.retiringGroups.size === 1, 'Previous audio graph should retire smoothly via crossfade');
+    assert.ok([...player.voiceGains.values()].every(g => Math.abs(g.gain.value - liveGain) < 1e-6),
+      'Live voice mixer gain must be preserved across tempo changes');
+
+    // Back-to-back tempo change before the 5ms lookahead elapses must preserve fractional position and not stack unstarted graphs
+    fakeNow = 10.812;
+    player.setTempo(150); // 0.4s/step
+    assert.equal(player.lastBpm, 150);
+    assert.equal(player.secondsPerStep, 0.4);
+    assert.ok(Math.abs(player.startPosition - 1.5) < 1e-6);
+    assert.equal(player.retiringGroups.size, 1, 'Unstarted intermediate graph should be disposed instead of retired');
+
+    // Advance 0.6s at 0.4s/step = +1.5 steps -> fractional pos 3.0 -> pause lands on step 3
+    fakeNow = player.startAudioTime + 0.6;
+    player.pause();
+    assert.equal(player.isPaused, true);
+    assert.equal(player.pausedStep, 3);
+    assert.equal(player.retiringGroups.size, 0, 'Pause must clean up any retiring crossfade groups');
+
+    // Tempo change while paused updates tempo without auto-playing, and resume uses the new tempo
+    player.setTempo(80);
+    assert.equal(player.isPlaying, false);
+    assert.equal(player.isPaused, true);
+    assert.equal(player.lastBpm, 80);
+    player.resume();
+    assert.equal(player.isPlaying, true);
+    assert.equal(player.lastBpm, 80);
+    assert.equal(player.secondsPerStep, 0.75);
+    assert.equal(player.startStep, 3);
+    player.stop();
+    assert.equal(player.retiringGroups.size, 0);
+
+    // Bounded range playback respects endStep after live tempo speedup
+    fakeNow = 20;
+    player.play(res.piece, 60, { rangeStart: 2, endStep: 6 });
+    fakeNow = player.startAudioTime + 1.5; // pos = 3.5 (2.5 steps left until 6)
+    endTimes.length = 0;
+    player.setTempo(120); // 0.5s/step -> 2.5 steps left = 1.25s remaining
+    assert.ok(endTimes.length > 0 && endTimes.every(t => t <= player.startAudioTime + 2.5 * 0.5 + 1e-6),
+      'Rescheduled notes after tempo change must stay within bounded endStep');
+    player.stop();
   } finally {
     globalThis.window = origWin;
     globalThis.requestAnimationFrame = origRaf;

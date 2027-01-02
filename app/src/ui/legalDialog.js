@@ -195,6 +195,8 @@ export function initLegalDialog() {
   const privacyBtn = document.getElementById('privacyBtn');
   const coffeeLink = document.getElementById('coffeeLink');
   const coffeeLinkLabel = document.getElementById('coffeeLinkLabel');
+  const solveToastLink = document.getElementById('solveToastLink');
+  const solveToastLinkLabel = document.getElementById('solveToastLinkLabel');
   let activeSection = null;
 
   function render() {
@@ -240,18 +242,20 @@ export function initLegalDialog() {
     if (footerNav) footerNav.setAttribute('aria-label', de ? 'Rechtliches' : 'Legal');
     if (imprintBtn) imprintBtn.textContent = de ? 'Impressum' : 'Imprint';
     if (privacyBtn) privacyBtn.textContent = de ? 'Datenschutz' : 'Privacy';
-    if (coffeeLink) {
-      coffeeLink.href = SUPPORT_URL;
-      coffeeLink.target = '_blank';
-      coffeeLink.rel = 'noopener noreferrer';
-      const externalHint = de
-        ? 'Kaffee ausgeben über PayPal (öffnet neuen Tab)'
-        : 'Buy a coffee via PayPal (opens in a new tab)';
-      coffeeLink.title = externalHint;
-      coffeeLink.setAttribute('aria-label', externalHint);
+    const externalHint = de
+      ? 'Kaffee ausgeben über PayPal (öffnet neuen Tab)'
+      : 'Buy a coffee via PayPal (opens in a new tab)';
+    const buttonText = de ? 'Kaffee ausgeben · PayPal' : 'Buy a coffee · PayPal';
+    for (const link of [coffeeLink, solveToastLink]) {
+      if (!link) continue;
+      link.href = SUPPORT_URL;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.title = externalHint;
+      link.setAttribute('aria-label', externalHint);
     }
-    if (coffeeLinkLabel) {
-      coffeeLinkLabel.textContent = de ? 'Kaffee ausgeben · PayPal' : 'Buy a coffee · PayPal';
+    for (const label of [coffeeLinkLabel, solveToastLinkLabel]) {
+      if (label) label.textContent = buttonText;
     }
     if (dialog?.open && activeSection) render();
   }

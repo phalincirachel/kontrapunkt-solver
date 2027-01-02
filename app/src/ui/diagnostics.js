@@ -356,17 +356,17 @@ export function issueText(piece, issue, lang = getLang()) {
 export function issueAbbr(issue, lang = getLang()) {
   if (issue.code === 'S_FICTA_LT' || issue.code === 'S_FICTA_PICARDY') return '♯';
   if (issue.code === 'S_V7_CADENCE') return 'V7';
-  if (issue.code === 'S_BROKEN_TRIAD') return '⟋';
-  if (issue.code === 'S_JEPP_Q_UPLEAP') return '↗♩';
+  if (issue.code === 'S_BROKEN_TRIAD') return '/';
+  if (issue.code === 'S_JEPP_Q_UPLEAP') return '↗\uFE0E♩';
   if (issue.code === 'S_DIATONIC_CROSS') return 'm/f';
   if (issue.code === 'S_SOGGETTO') return '§';
   if (issue.code === 'R42_PAR_5_8') return /Quint/i.test(issue.detail) ? '5∥' : '8∥';
   const n = Number(issue.code.slice(1,3));
-  if (n === 11) return '↕';
+  if (n === 11) return '↕\uFE0E';
   if (n >= 17 && n <= 23) return '♩';
-  if (n >= 24 && n <= 28) return '↗';
+  if (n >= 24 && n <= 28) return '↗\uFE0E';
   if (n === 31 || n === 32) return '↻';
-  if (n >= 37 && n <= 45) return '⇈';
+  if (n >= 37 && n <= 45) return '↑↑';
   if (n === 50) return '×';
   if (n === 53) return '1';
   if (n === 54) return '4';

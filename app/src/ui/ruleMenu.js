@@ -327,8 +327,12 @@ export function initRuleMenu(onChange, saveFile, getReference = () => null) {
       range.onchange=()=>set(level.value, +range.value);
       number.oninput=()=>{ if (number.value && number.validity.valid) range.value=number.value; };
       number.onchange=()=>{if(number.value && number.validity.valid) set(level.value, +number.value); else sync();};
-      row.append(action('↺',()=>{level.value=rule.severity;set(rule.severity,rule.cost);}));
-      row.lastChild.title=tr('Regel zurücksetzen','Reset rule');
+      const resetRuleBtn = action('', () => { level.value = rule.severity; set(rule.severity, rule.cost); });
+      resetRuleBtn.classList.add('icon-action-btn');
+      resetRuleBtn.innerHTML = '<svg class="tool-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+      resetRuleBtn.title = tr('Regel zurücksetzen', 'Reset rule');
+      resetRuleBtn.setAttribute('aria-label', resetRuleBtn.title);
+      row.append(resetRuleBtn);
       if (help) {
         const explanation = element('p', help.text, 'rule-explanation');
         explanation.id = 'rule-help-' + rule.id + '-' + sectionNumber;

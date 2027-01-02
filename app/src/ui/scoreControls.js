@@ -202,10 +202,14 @@ export function renderReview(result,focus,commit,play) {
       const st=p.voices[id].atStep[issue.step], info=reference.nctMap.get(id)[st.noteIndex];
       return voiceName(id)+' '+formatSpelling(st.span.spelling || spellPitch(st.pitch,p.keyCtx))+' ('+(names[info.type]??info.type)+')';
     });
-    review.append(action('▶ '+position(issue.step)+' · '+labels.join(' / '),()=>{
+    const playBtn = action('', () => {
       focus(issue);
-      play(...issueWindow(p,reference,issue));
-    }));
+      play(...issueWindow(p, reference, issue));
+    });
+    playBtn.classList.add('btn-with-icon');
+    playBtn.innerHTML = '<svg class="btn-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 2.8v10.4L13 8Z"/></svg>';
+    playBtn.append(document.createTextNode(position(issue.step) + ' · ' + labels.join(' / ')));
+    review.append(playBtn);
   }
   const lockList=document.getElementById('scoreLocks');
   lockList.hidden=!locks.length;
